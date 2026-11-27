@@ -225,6 +225,7 @@ typedef struct {
 
   SkimStats *stats;            /* the 7-day history (stats.h)                 */
   SkimHdGovernor *gov;         /* adaptive RTTY: what pauses on its own       */
+  guint32         bands_used;  /* bands_in_use() as last handed to the source  */
   SkimHdGovernor *gov_fpga;    /* [thermal] fpga_limit_c: the same guard on the
                                 * Red Pitaya's FPGA °C (its own instance)     */
   SkimHdVisitors *vis;         /* [visitors]: sign-in and the visitors' log   */
@@ -509,7 +510,7 @@ static void phase_json(GString *json, Band *b) {
 
 /* The thermal guards (the CPU's, the FPGA's) have band i off now. */
 static gboolean band_shed(const Hd *h, guint i) {
-  return (h->gov && skim_hd_governor_band_shed(h->gov, i)) ||
+  return (h->gov && (skim_hd_governor_band_shed(h->gov, i) || skim_hd_governor_band_idle(h->gov, i))) ||
          (h->gov_fpga && skim_hd_governor_band_shed(h->gov_fpga, i));
 }
 
@@ -518,6 +519,7 @@ static const char *paused_why(const Hd *h, guint i, guint k) {
   if (g_atomic_int_get(&h->band[i].sched_off)) { return "schedule"; }
   if (h->gov && skim_hd_governor_band_shed(h->gov, i)) { return "thermal"; }
   if (h->gov_fpga && skim_hd_governor_band_shed(h->gov_fpga, i)) { return "fpga-hot"; }
+  if (h->gov && skim_hd_governor_band_idle(h->gov, i)) { return "idle"; }
   if (k == M_CW && h->gov && skim_hd_governor_band_load_shed(h->gov, i)) { return "v4-load"; }
   if (k == M_RTTY && h->gov && !skim_hd_governor_rtty_on(h->gov)) { return "rtty-adaptive"; }
   return NULL;
@@ -551,7 +553,8 @@ static void guards_cross(Hd *h) {
   guint32 sched = 0, cpu = 0, fpga = 0;
   for (guint i = 0; i < h->nb && i < 32; i++) {
     if (g_atomic_int_get(&h->band[i].sched_off)) { sched |= 1u << i; }
-    if (h->gov && (skim_hd_governor_band_shed(h->gov, i) || skim_hd_governor_band_load_shed(h->gov, i))) {
+    if (h->gov && (skim_hd_governor_band_shed(h->gov, i) || skim_hd_governor_band_load_shed(h->gov, i) ||
+                   skim_hd_governor_band_idle(h->gov, i))) {
       cpu |= 1u << i;
     }
     if (h->gov_fpga && skim_hd_governor_band_shed(h->gov_fpga, i)) { fpga |= 1u << i; }
@@ -561,7 +564,8 @@ static void guards_cross(Hd *h) {
 }
 
 static void bands_apply(Hd *h) {
-  if (h->src) { skim_iq_source_set_bands_active(h->src, bands_in_use(h)); }
+  h->bands_used = bands_in_use(h);
+  if (h->src) { skim_iq_source_set_bands_active(h->src, h->bands_used); }
 }
 
 /* The pipelines' paused flags as the governor has them now. */
@@ -1326,6 +1330,18 @@ static void status_build(Hd *h, gboolean print) {
                            skim_hd_rmem_max(), SKIM_HD_RMEM_WANT, SKIM_HD_RMEM_MIN);
     skim_json_append(json, skim_hd_rmem_command());
     g_string_append_c(json, '"');
+  }
+  if (h->cfg.rp_skrs) {                        /* the board's slots, band by band */
+    g_string_append(json, ",\"rp_bands\":[");
+    for (guint i = 0; i < h->nb; i++) {
+      const gboolean on = (h->bands_used >> i) & 1;
+      const char *why = on ? NULL : paused_why(h, i, M_CW);
+      if (!on && !why) { why = paused_why(h, i, M_RTTY); }
+      g_string_append_printf(json, "%s{\"band\":\"%s\",\"slots\":%u,\"on\":%s,\"why\":", i ? "," : "",
+                             h->band[i].name, h->cfg.band[i].phased ? 2u : 1u, on ? "true" : "false");
+      if (why) { g_string_append_printf(json, "\"%s\"}", why); } else { g_string_append(json, on ? "null}" : "\"unused\"}"); }
+    }
+    g_string_append_c(json, ']');
   }
   if (h->gov) { skim_hd_governor_json(h->gov, json); }   /* "rtty_adaptive" */
   if (h->gov_fpga) {                           /* its "thermal" as "fpga_thermal" */
@@ -3547,6 +3563,10 @@ int main(int argc, char **argv) {
       .probe_every_min = c->thermal_probe_every_min,
       .probe_min = c->thermal_probe_min,
       .v4_guard = c->v4_guard,
+      .idle = c->idle,
+      .idle_after_min = c->idle_after_min,
+      .idle_probe_every_min = c->idle_probe_every_min,
+      .idle_probe_min = c->idle_probe_min,
     };
     h->gov = skim_hd_governor_new(&gc, g_get_real_time() / (60 * G_USEC_PER_SEC));
     gboolean can[SKIM_HD_MAX_BANDS];

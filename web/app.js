@@ -955,6 +955,7 @@ function pausedText(why) {
   return why === 'rtty-adaptive' ? 'off: adaptive RTTY found no contest — on again for a test at the next full hour'
     : why === 'thermal' ? 'off: the CPU runs hot — the band with the fewest spots is paused until it cools'
     : why === 'v4-load' ? 'off: CW v4 cannot keep up — the v4 band with the fewest spots is paused until it can'
+    : why === 'idle' ? 'off: no spot for a long time — parked (Settings → Closed bands), tested now and then; its slots off on the skimmer\'s own bitstream'
     : why === 'fpga-hot' ? 'off: the Red Pitaya\'s FPGA runs hot — the band with the fewest spots is paused (its slots off) until it cools'
     : why === 'schedule' ? 'off: outside its UTC window (Settings → Bands, UTC) — on the skimmer\'s own bitstream its slots are off too'
     : `paused (${why})`;
@@ -963,7 +964,7 @@ function pausedText(why) {
 // guard's in amber — it is what the operator must see — adaptive RTTY's grey
 function pausedShort(why) {
   return why === 'thermal' ? '(CPU hot)' : why === 'rtty-adaptive' ? '(no contest)'
-    : why === 'v4-load' ? '(v4 load)' : why === 'schedule' ? '(schedule)' : why === 'fpga-hot' ? '(FPGA hot)' : `(${why})`;
+    : why === 'v4-load' ? '(v4 load)' : why === 'schedule' ? '(schedule)' : why === 'fpga-hot' ? '(FPGA hot)' : why === 'idle' ? '(closed)' : `(${why})`;
 }
 function offClass(why) { return why === 'thermal' || why === 'v4-load' || why === 'fpga-hot' ? 'off-hot' : 'mut'; }
 // a band's mode paused right now (status.json), for the Statistics table
@@ -2768,6 +2769,11 @@ function renderRp(x, g) {
       'the skimmer\'s bitstream: each input\'s peak over the last 5 ms; "clipped" = a full-scale sample since the board\'s last sync (a null needs both inputs unclipped)');
     tile('bitstream', `the skimmer\'s · ${r.slots || 24} slots`, 'docs/FPGA.md');
   }
+  const rb = status && status.rp_bands;
+  if (rb && rb.length) {
+    const total = rb.reduce((a, b) => a + b.slots, 0), on = rb.reduce((a, b) => a + (b.on ? b.slots : 0), 0);
+    tile('slots on', `${on} of ${total}`, 'SKRS: a band the skimmer does not use now has its slots off on the board — no DSP, no DMA, no datagram (a thermal guard, a closed band, a UTC window)');
+  }
   for (const [k, ip] of ((r && r.ips) || []).entries()) {
     const name = `IP ${k ? 'B' : 'A'}`;
     const what = ip.streaming
@@ -2777,6 +2783,12 @@ function renderRp(x, g) {
       `${ip.overflows ? ` · FIFO overflows ${ip.overflows}` : ''}${ip.orphan_stops ? ` · orphans stopped ${ip.orphan_stops}` : ''}`);
   }
   $('#rp-tiles').innerHTML = tiles.join('');
+  const slotsEl = $('#rp-slots');
+  slotsEl.hidden = !(rb && rb.length);
+  if (rb && rb.length) {
+    slotsEl.innerHTML = rb.map((b) => `<span class="rp-slot ${b.on ? 'on' : offClass(b.why)}" title="${esc(b.on ? 'on' : pausedText(b.why === 'unused' ? 'unused' : b.why))}">` +
+      `${esc(b.band)}${b.slots > 1 ? ' ×2' : ''} ${b.on ? '●' : `○ ${esc(b.why === 'unused' ? '(nothing decodes it)' : pausedShort(b.why))}`}</span>`).join('');
+  }
   const ramp = [[55, css('--ok')], [70, css('--ok')], [78, css('--warn')], [85, css('--bad')]];
   $('#legend-rptemp').innerHTML = '<span><i class="ramp" style="background:linear-gradient(90deg,var(--ok),var(--ok) 35%,var(--warn) 65%,var(--bad))"></i>FPGA, the hottest minute</span>';
   Charts.line($('#chart-rptemp'), x, g.rp_temp || x.t.map(() => null),

@@ -92,6 +92,8 @@ check "instance A answers busy: SKRS holds its slots" $?
 check "30m outside its utc= window: its slot off on the board, the other 10 streams on" $?
 [[ $(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); print([b['paused'] for b in d['bands'] if b['band']=='30m'][0])") == schedule ]]
 check "status.json: 30m paused (schedule)" $?
+[[ $(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); r={b['band']: (b['slots'], b['on'], b['why']) for b in d['rp_bands']}; print(r['30m'] == (1, False, 'schedule') and r['40m'] == (2, True, None) and sum(b['on'] for b in d['rp_bands']) == 9)") == True ]]
+check "status.json rp_bands: 30m's slot off (schedule), 40m two slots on, 9 bands on" $?
 [[ $(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['rmem_max'] == int(open('/proc/sys/net/core/rmem_max').read()) and d['rmem_min'] == 8 << 20 and 'sysctl' in d['rmem_command'])") == True ]]
 check "status.json: the UDP buffer (net.core.rmem_max) and the command that sets it" $?
 kill "$PID"; wait "$PID" 2>/dev/null; PID=

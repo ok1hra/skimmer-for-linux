@@ -87,6 +87,10 @@
  *            tested in place of the weakest now and then; fpga_limit_c
  *            (82; 0 = off): the same on the Red Pitaya's FPGA temperature,
  *            on whether enabled or not
+ *   [idle]    enabled (false), after_min (60), probe_every_min (30),
+ *            probe_min (5): a band without a spot for after_min minutes is
+ *            parked (off; on the skimmer's own bitstream its slots off),
+ *            tested every probe_every_min for probe_min (governor.h)
  *   [filter] call — only the calls that match go anywhere (empty = all):
  *            part of a call, any case; regex=true: a regular expression
  *            (PCRE, any case). Dropped where they are decoded — no station,
@@ -294,6 +298,9 @@ typedef struct {
   guint            thermal_probe_every_min;   /* 0 = no rotation              */
   guint            thermal_probe_min;
   double           thermal_fpga_limit_c;   /* the RP's FPGA guard; 0 = off      */
+  /* [idle] (governor.h): park the bands that spot nothing */
+  gboolean         idle;
+  guint            idle_after_min, idle_probe_every_min, idle_probe_min;
   /* [filter] */
   char            *filter_call;       /* as written; NULL = no filter        */
   gboolean         filter_regex;

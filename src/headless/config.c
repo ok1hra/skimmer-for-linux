@@ -132,6 +132,12 @@ static const char DEFAULT_CONFIG[] =
   "# on the skimmer's own bitstream, its slots are off — whether enabled or\n"
   "# not (the Zynq is specified to 85 C). Empty = 82, 0 = off\n"
   "#fpga_limit_c=82\n"
+  "\n[idle]\n# park the bands that spot nothing (not all are ever open at once): a band\n"
+  "# that decodes without a single CW/RTTY spot for after_min minutes is off —\n"
+  "# on the skimmer's own bitstream its slots too, so it costs neither this PC\n"
+  "# nor the Red Pitaya; every probe_every_min minutes it is on for probe_min,\n"
+  "# and stays on if it spotted. One band always stays on\n"
+  "enabled=false\n#after_min=60\n#probe_every_min=30\n#probe_min=5\n"
   "\n[archive]\n# every spot the feed sends, kept in this directory: a gzip file a UTC\n"
   "# day, YYYYMMDD-spots.gz (zcat reads it), a tab-separated line a spot;\n"
   "# empty = off\ndir=\n"
@@ -1084,6 +1090,20 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
   }
 
   {
+    /* [idle] (governor.h) */
+    double after, every, len;
+    if (!opt_bool(kf, "idle", "enabled", FALSE, &h->idle, path, error) ||
+        !opt_num(kf, "idle", "after_min", 60, 10, 1440, TRUE, &after, path, error) ||
+        !opt_num(kf, "idle", "probe_every_min", 30, 10, 1440, TRUE, &every, path, error) ||
+        !opt_num(kf, "idle", "probe_min", 5, 1, 30, TRUE, &len, path, error)) {
+      return FALSE;
+    }
+    h->idle_after_min = (guint)after;
+    h->idle_probe_every_min = (guint)every;
+    h->idle_probe_min = (guint)len;
+  }
+
+  {
     /* [rtty_palette]: the page's only, checked here so a bad value is a
      * bad config like any other */
     double bw, mx, rate, sq;
@@ -1618,6 +1638,7 @@ const char *const SKIM_HD_EDITABLE[] = {
   "record.bands", "record.minutes", "record.dir", "record.start_utc",
   "archive.dir", "visitors.login", "visitors.free_from", "thermal.enabled", "thermal.limit_c", "thermal.average_min",
   "thermal.restore_margin_c", "thermal.probe_every_min", "thermal.probe_min", "thermal.fpga_limit_c",
+  "idle.enabled", "idle.after_min", "idle.probe_every_min", "idle.probe_min",
   "filter.call", "filter.regex", "filter.mycall", "filter.mycall_diff", "filter.bad",
   "rtty_palette.open_on_spot", "rtty_palette.bandwidth", "rtty_palette.autotune", "rtty_palette.afc",
   "rtty_palette.afc_max_hz", "rtty_palette.afc_rate", "rtty_palette.reverse", "rtty_palette.usos",
