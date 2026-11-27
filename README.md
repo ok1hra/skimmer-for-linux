@@ -104,7 +104,7 @@ grown far from it:*
 - **CPU:** six 96 kHz CW bands used 70–85 % of one core on an i5-10210U.
   RTTY adds about 7.5 % of a core per band. CW v4 costs about 0.6 ms of CPU
   per keyed channel and second of audio on AVX2 (about three times v3 on a
-  busy band); Settings → Decoding measures what this machine carries. The
+  busy band); Settings → CW · RTTY measures what this machine carries. The
   older DeepCW v1 decoder needs far more (about 3 % of a core per decoding
   channel).
 
@@ -193,17 +193,30 @@ streaming from unless told to (`--take-over`).
   at 96 kHz. `[decode] suppress_cw_on_rtty=true` keeps the band's CW
   decoders off the RTTY stations it copies (an FSK tone reads as junk CW);
   off until measured live.
-- **WSPR** beside it (`[wspr] enabled=true`, Settings → WSPR): every WSPR-2
-  frequency inside a band received is decoded each even minute by WSJT-X's
+- **Which band decodes what, and when:** Settings → Bands → *Modes and
+  schedules* is a band × mode matrix (CW, RTTY, FT8, FT4, JS8, WSPR; a new
+  band has every mode on). In the file each `[bands]` line names its modes
+  (`40m=7045500 cw:v4,rtty,ft8,ft4,js8,wspr`; `none` = received, nothing
+  decoded), and `[schedule]` gives a band (`40m=`) or one of its modes
+  (`40m.rtty=`) windows: UTC (`2000-0600`) or the sun at the station's
+  locator (`sunset-60..sunrise+60`, `night`, `day`, `grayline`). A band
+  whose modes are all off — ticked off or out of their windows — is not
+  received (on the decoder bitstream its slot is off too). A file whose
+  lines name no digital mode is read as before (`[ft8] enabled` / `bands=`,
+  `[js8] enabled` / `bands=`, `[wspr] enabled`). FT8, FT4, JS8 and WSPR
+  report to PSK Reporter and WSPRnet under `[feed] call` and the first 4
+  characters of `[station] locator`.
+- **WSPR** beside it (Settings → Bands → Modes): every WSPR-2
+  frequency inside a band ticked for WSPR is decoded each even minute by WSJT-X's
   own decoder (built in as `skimmer-wsprd`) from the same IQ — no extra
   receiver. The stations heard in the last 24 h are listed under
   Statistics; `upload=true` sends the spots to [WSPRnet](https://wsprnet.org)
   under the station's call and locator. At 96 kHz from each band's low edge
   this takes 160/80/40/30/17/12 m; 20, 15 and 10 m need 192 kHz or a centre
   of their own.
-- **FT8 and FT4** beside it (`[ft8] enabled=true`, Settings → FT8 / FT4):
-  every FT8/FT4 dial frequency inside a band received (or only the bands
-  named in `bands=`) is decoded each cycle by WSJT-X's own decoders (built in
+- **FT8 and FT4** beside it (Settings → Bands → Modes; their settings in
+  Settings → FT8 · JS8 · WSPR): every FT8/FT4 dial frequency inside a band
+  ticked for them is decoded each cycle by WSJT-X's own decoders (built in
   as `skimmer-ft8d`) from the same IQ. Each station that sends is a spot on
   the telnet feed once in 10 min a band and mode, at its own frequency
   (`FT8 -12 dB CQ`, `DE` for one not calling CQ) — never on the RBN
@@ -212,8 +225,8 @@ streaming from unless told to (`--take-over`).
   **FT8 palette** shows every message of a dial as WSJT-X's Band Activity.
   A busy band (FT8 + FT4, depth 2) costs about a fifth of a core (decoder
   and DSP), measured on recorded 20 m.
-- **JS8** beside it (`[js8] enabled=true`, Settings → JS8): every JS8 dial
-  frequency inside a band received (or only the bands in `bands=`) is decoded
+- **JS8** beside it (Settings → Bands → Modes): every JS8 dial
+  frequency inside a band ticked for JS8 is decoded
   in all four submodes at once — normal 15 s, fast 10 s, turbo 6 s, slow 30 s
   (the deepest, down to −28 dB) — by JS8Call-improved's own decoder (built in
   as `skimmer-js8d`, one process a dial kept running so it combines repeated
@@ -476,7 +489,7 @@ names no engine. It needs two things this program does not contain:
 - **The model** — by e04, AGPL-3.0-only, from
   [e04/deepcw-engine](https://github.com/e04/deepcw-engine). The skimmer pins
   one commit of it and checks the sha256 of every file it fetches.
-  `--fetch-deepcw-model` (or *Download* under Settings → Decoding) puts it
+  `--fetch-deepcw-model` (or *Download* under Settings → CW · RTTY) puts it
   in `~/.local/share/skimmer-for-linux/models/deepcw/`, with its licence and
   a NOTICE beside it. A file that does not match is refused and nothing is
   written.
