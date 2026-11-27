@@ -1,6 +1,9 @@
 /* governor.c — see governor.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
 #include "governor.h"
 
+/* its log lines' prefix: "thermal", or the instance's own (the FPGA's) */
+#define TAG(g) ((g)->cfg.tag ? (g)->cfg.tag : "thermal")
+
 #include <math.h>
 #include <string.h>
 
@@ -102,14 +105,14 @@ void skim_hd_governor_set_bands(SkimHdGovernor *g, guint n, const char *const *n
   if (g->cfg.thermal) {
     guint k = 0;
     for (guint i = 0; i < g->nb; i++) { k += g->can[i]; }
-    g_message("thermal: guard on — over %.1f °C (the %u-min mean of the hottest CPU sensor) "
+    g_message("%s: guard on — over %.1f °C (the %u-min mean of %s) "
               "for %d of the last %d min pauses the band with the fewest spots a minute "
-              "(the last %d min), %u of %u bands may be paused (one always stays)", g->cfg.limit_c,
-              g->cfg.average_min, SKIM_GOV_OVER_NEED_S / 60, SKIM_GOV_OVER_S / 60,
+              "(the last %d min), %u of %u bands may be paused (one always stays)", TAG(g), g->cfg.limit_c,
+              g->cfg.average_min, g->cfg.sensor ? g->cfg.sensor : "the hottest CPU sensor", SKIM_GOV_OVER_NEED_S / 60, SKIM_GOV_OVER_S / 60,
               SKIM_GOV_SPOTS_MIN, k > 0 ? k - 1 : 0, g->nb);
     if (g->cfg.probe_every_min && g->cfg.probe_min) {
-      g_message("thermal: a band paused %u min is tested for %u min in place of the one with "
-                "the fewest spots; with more spots a minute (2 at least) they change places",
+      g_message("%s: a band paused %u min is tested for %u min in place of the one with "
+                "the fewest spots; with more spots a minute (2 at least) they change places", TAG(g),
                 g->cfg.probe_every_min, g->cfg.probe_min);
     }
   }
@@ -214,14 +217,14 @@ static gboolean rotate(SkimHdGovernor *g, gint64 minute, const guint *band_spots
     const char *pb = g->names[g->probe_band], *vb = g->names[g->probe_vs];
     if (g->probe_spots >= 2 && r > g->vs_rate) {
       s->band = g->probe_vs;                            /* the slot keeps its drop */
-      g_message("thermal: test — %s %u spots in %u min (%.1f/min) > %s %.1f/min: %s stays on, "
-                "%s paused in its place", pb, g->probe_spots, g->cfg.probe_min, r, vb, g->vs_rate,
+      g_message("%s: test — %s %u spots in %u min (%.1f/min) > %s %.1f/min: %s stays on, "
+                "%s paused in its place", TAG(g), pb, g->probe_spots, g->cfg.probe_min, r, vb, g->vs_rate,
                 pb, vb);
     } else {
       g->shed_on[g->probe_band] = TRUE;
       g->shed_on[g->probe_vs] = FALSE;
-      g_message("thermal: test — %s %u spots in %u min (%.1f/min), %s %.1f/min: %s paused again, "
-                "%s back on", pb, g->probe_spots, g->cfg.probe_min, r, vb, g->vs_rate, pb, vb);
+      g_message("%s: test — %s %u spots in %u min (%.1f/min), %s %.1f/min: %s paused again, "
+                "%s back on", TAG(g), pb, g->probe_spots, g->cfg.probe_min, r, vb, g->vs_rate, pb, vb);
     }
     s->tried = now_s;
     g->probe_k = -1;
@@ -246,7 +249,7 @@ static gboolean rotate(SkimHdGovernor *g, gint64 minute, const guint *band_spots
   g->probe_end = minute + 1 + g->cfg.probe_min;
   g->shed_on[g->probe_band] = FALSE;
   g->shed_on[vs] = TRUE;
-  g_message("thermal: test — %s on for %u min in place of %s (%.1f spots/min, the fewest)",
+  g_message("%s: test — %s on for %u min in place of %s (%.1f spots/min, the fewest)", TAG(g),
             g->names[g->probe_band], g->cfg.probe_min, g->names[vs], g->vs_rate);
   return TRUE;
 }
@@ -276,12 +279,12 @@ gboolean skim_hd_governor_temp(SkimHdGovernor *g, gint64 now_s, double temp_c) {
     if (isnan(s->drop_c) && now_s - s->at >= SKIM_GOV_NEXT_S) {
       s->drop_c = s->at_c - g->mean;
       if (s->drop_c > 0) {
-        g_message("thermal: %s paused %d min: %.1f → %.1f °C (−%.1f °C); it comes back once "
-                  "the mean stays ≤ %.1f °C for %d min", g->names[s->band], SKIM_GOV_NEXT_S / 60,
+        g_message("%s: %s paused %d min: %.1f → %.1f °C (−%.1f °C); it comes back once "
+                  "the mean stays ≤ %.1f °C for %d min", TAG(g), g->names[s->band], SKIM_GOV_NEXT_S / 60,
                   s->at_c, g->mean, s->drop_c, lim - need_c(g, s), SKIM_GOV_RESTORE_S / 60);
       } else {
-        g_message("thermal: %s paused %d min: %.1f → %.1f °C, no measurable drop (counted as "
-                  "%.0f °C)", g->names[s->band], SKIM_GOV_NEXT_S / 60, s->at_c, g->mean,
+        g_message("%s: %s paused %d min: %.1f → %.1f °C, no measurable drop (counted as "
+                  "%.0f °C)", TAG(g), g->names[s->band], SKIM_GOV_NEXT_S / 60, s->at_c, g->mean,
                   SKIM_GOV_MIN_DROP_C);
       }
     }
@@ -311,13 +314,13 @@ gboolean skim_hd_governor_temp(SkimHdGovernor *g, gint64 now_s, double temp_c) {
         g->shed_on[b] = TRUE;
         g->last_change = now_s;
         changed = TRUE;
-        g_message("thermal: %.1f °C (the %u-min mean) over %.1f °C for %.1f of the last %d "
-                  "min — %s paused (%.1f spots/min in the last %d min, the fewest)", g->mean,
+        g_message("%s: %.1f °C (the %u-min mean) over %.1f °C for %.1f of the last %d "
+                  "min — %s paused (%.1f spots/min in the last %d min, the fewest)", TAG(g), g->mean,
                   g->cfg.average_min, lim, g->on / 60.0, SKIM_GOV_OVER_S / 60, g->names[b],
                   rate(g, (guint)b), SKIM_GOV_SPOTS_MIN);
       } else if (g->probe_k < 0 && !g->told_none) {
         g->told_none = TRUE;
-        g_warning("thermal: %.1f °C over %.1f °C, and only one band is left — it stays on",
+        g_warning("%s: %.1f °C over %.1f °C, and only one band is left — it stays on", TAG(g),
                   g->mean, lim);
       }
     }
@@ -331,7 +334,7 @@ gboolean skim_hd_governor_temp(SkimHdGovernor *g, gint64 now_s, double temp_c) {
   }
   if (!g->below_since) { g->below_since = now_s; }
   if (now_s - g->below_since >= SKIM_GOV_RESTORE_S && now_s - g->last_change >= SKIM_GOV_RESTORE_S) {
-    g_message("thermal: %.1f °C ≤ %.1f − %.1f °C for %d min — %s back on", g->mean, lim,
+    g_message("%s: %.1f °C ≤ %.1f − %.1f °C for %d min — %s back on", TAG(g), g->mean, lim,
               need_c(g, s), SKIM_GOV_RESTORE_S / 60, g->names[s->band]);
     g->shed_on[s->band] = FALSE;
     g->nshed--;

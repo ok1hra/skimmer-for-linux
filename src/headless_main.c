@@ -3539,6 +3539,8 @@ int main(int argc, char **argv) {
       /* the FPGA's guard: the thermal guard alone, on the board's reading
        * (Dan, 2026-11-27: the own bitstream ran the Zynq to 86 °C) */
       const SkimHdGovernorConfig gf = {
+        .tag = "fpga-thermal",
+        .sensor = "the Red Pitaya's FPGA",
         .thermal = TRUE,
         .limit_c = c->thermal_fpga_limit_c,
         .average_min = c->thermal_average_min,

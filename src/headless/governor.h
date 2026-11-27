@@ -80,6 +80,10 @@ typedef struct {
   guint    probe_every_min;            /* a paused band tested after (0: never) */
   guint    probe_min;                  /* … for this long (0: never)            */
   gboolean v4_guard;                   /* the v4 load guard                     */
+  const char *tag;                     /* the log lines' prefix (NULL: thermal) */
+  const char *sensor;                  /* what it reads (NULL: the hottest CPU
+                                        * sensor) — a second instance on the
+                                        * Red Pitaya's FPGA, 2026-11-27        */
 } SkimHdGovernorConfig;
 
 /* the guard's clock (s): over the limit OVER_NEED_S of the last OVER_S

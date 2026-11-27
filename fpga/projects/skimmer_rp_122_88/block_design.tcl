@@ -1,7 +1,7 @@
 # The skimmer's own bitstream for the STEMlab 122.88-16 (docs/FPGA.md).
 #
 # N slots (a multiple of 4), each: input select → NCO × mixer → CIC ÷8
-# (4 stages, per I and Q); then CICs ÷20 (6 stages) each shared by 8 of
+# (3 stages, per I and Q); then CICs ÷20 (6 stages) each shared by 8 of
 # those channels; all slots through one time-shared FIR ÷2 (384 kHz) and
 # three half-bands ÷2 (192, 96, 48 kHz), unity gain; the packer takes each
 # slot at its own rate into tagged 64-bit words, the DMA writer puts them
@@ -27,10 +27,10 @@ if {![info exists N]} {
 # the mixer's output, the first CIC's input: whole bytes (an AXIS tdata
 # narrower than its bytes would leave the padding unconnected)
 if {![info exists MIX_W]} {
-  set MIX_W [expr {[info exists ::env(SKR_MIX_W)] ? $::env(SKR_MIX_W) : 24}]
+  set MIX_W [expr {[info exists ::env(SKR_MIX_W)] ? $::env(SKR_MIX_W) : 16}]
 }
 set VERSION_MAJOR 0
-set VERSION_MINOR 4
+set VERSION_MINOR 5
 
 if {$N % 4 != 0} { error "N must be a multiple of 4 (8 channels a shared CIC)" }
 set CH [expr {2 * $N}]
@@ -209,11 +209,14 @@ for {set s 0} {$s < $N} {incr s} {
       CLK pll_0/clk_out1
     }
 
-    # Create cic_compiler: ÷8, 122.88 → 15.36 MS/s
+    # Create cic_compiler: ÷8, 122.88 → 15.36 MS/s. 0.5: 3 stages (alias
+    # rejection at the 384-k edge 113 dB, was 151) on a 16-bit mixer (was
+    # 24: its quantization is 21 dB under the ADC's own noise in a CW
+    # channel) — a slot cost 0.73 °C on rp-f08908, the CIC half of it
     cell xilinx.com:ip:cic_compiler cic_$c {
       INPUT_DATA_WIDTH.VALUE_SRC USER
       FILTER_TYPE Decimation
-      NUMBER_OF_STAGES 4
+      NUMBER_OF_STAGES 3
       SAMPLE_RATE_CHANGES Fixed
       FIXED_OR_INITIAL_RATE 8
       INPUT_SAMPLE_FREQUENCY 122.88
