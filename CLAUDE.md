@@ -261,6 +261,19 @@ here; what was done and why is in git.
   stand-in. The FPGA thermal guard runs on SKRS only (on Pavel's bitstream
   a pause did not cool the board: 82.6 → 82.8 °C). The waterfall's RTTY,
   FT8, JS8 buttons show only where the band shown decodes that mode.
+- **Settings for a newcomer** (v0.9.1, 2026-11-27, Dan's picks A B C E G H
+  I of a novice review): class `adv` marks the expert settings, hidden
+  until "advanced settings" (`advApply`, localStorage `skadv`; hidden ones
+  keep their values; a tab left empty hides); the guide opens by itself
+  while `feed.call` is empty; GET `/api/radios` (managers, a broadcast, 1 s
+  on the main loop) behind Settings → Radio → Find Red Pitayas and the
+  guide's first step; a band ticked on with IP A full goes on IP B when the
+  board has one (agent or b_host) and nothing else holds it (`b8Room`);
+  `inlineWarn` puts a warning beside an upload/RBN without call or
+  locator, a sun schedule without a locator, SKRS on Pavel's bitstream;
+  the RTTY palette's ⚙ keeps its settings per browser over the
+  [rtty_palette] defaults (Settings keeps open_on_spot only); CW v2 and
+  DeepCW v1 are advanced choices.
 - **`meson test` = 51 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
   only with gfortran, `js8` only with C++20 + Boost headers). `headless-mock` runs

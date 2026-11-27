@@ -2371,6 +2371,32 @@ static char *radios_lines(const char *prefix) {
   return g_string_free(o, FALSE);
 }
 
+/* GET /api/radios (managers): the Red Pitayas a broadcast finds on the LAN
+ * (1 s on the main loop, as the LAN search) — Settings → Radio → Find. */
+static char *web_radios(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
+  (void)q; (void)who; (void)st; (void)type; (void)user;
+  GArray *found = skim_iq_source_hpsdr_discover();
+  GString *o = g_string_new("{\"radios\":[");
+  for (guint i = 0; i < found->len; i++) {
+    const SkimHpsdrFound *f = &g_array_index(found, SkimHpsdrFound, i);
+    const guint8 *m = f->info.mac;
+    g_string_append_printf(o, "%s{\"host\":\"%s\",\"name\":\"", i ? "," : "", f->host);
+    skim_json_append(o, f->info.name[0] ? f->info.name : "HPSDR");
+    g_string_append_printf(o, "\",\"nrx\":%u,\"busy\":%s,\"mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"agent\":%s",
+                           f->info.nrx, f->info.busy ? "true" : "false", m[0], m[1], m[2], m[3], m[4], m[5],
+                           f->info.agent ? "true" : "false");
+    if (f->info.agent) {
+      g_string_append_printf(o, ",\"agent_version\":\"%u.%u\",\"inst\":%u,\"peer\":\"%s\",\"slots\":%u",
+                             f->info.agent_major, f->info.agent_minor, f->info.agent_inst, f->info.agent_peer,
+                             f->info.agent_slots);
+    }
+    g_string_append_c(o, '}');
+  }
+  g_array_unref(found);
+  g_string_append(o, "]}");
+  return g_string_free(o, FALSE);
+}
+
 /* --find-radios */
 /* --- the Red Pitaya over SSH (rp_manage.h) ------------------------------------- */
 
@@ -3923,7 +3949,7 @@ int main(int argc, char **argv) {
       .v4bench = web_v4bench,
       .update = web_update, .update_post = web_update_post,
       .redpitaya = web_redpitaya, .redpitaya_post = web_redpitaya_post,
-      .ppm = web_ppm, .ppm_post = web_ppm_post,
+      .ppm = web_ppm, .ppm_post = web_ppm_post, .radios = web_radios,
       .phase = web_phase_get, .phase_post = web_phase_post, .phase_hist = web_phase_hist,
       .waterfall = web_waterfall,
       .user = h,

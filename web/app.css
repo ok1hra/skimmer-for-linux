@@ -875,3 +875,19 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 .dxc .c-ab { white-space: nowrap; color: var(--fg); }
 .dxc .c-ab svg { vertical-align: middle; }
 .dxc .c-ab line.mid { stroke: var(--faint); stroke-width: 1; }
+.rp-gear { background: none; border: 0; color: var(--mut); cursor: pointer; font-size: 14px; padding: 0 4px; }
+.rp-gear:hover { color: var(--fg); }
+.rp-set { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--mut); }
+.rp-set[hidden] { display: none; }
+.rp-set label { display: inline-flex; align-items: center; gap: 4px; }
+.rp-set input[type=number] { width: 52px; }
+
+/* basic / advanced settings (Dan, 2026-11-27): the expert ones hidden, their values kept */
+#settings:not(.adv-on) .adv { display: none !important; }
+.adv-tg { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mut); cursor: pointer; }
+.find-r { margin: 4px 0 2px; }
+.radio-list { display: grid; gap: 4px; margin: 6px 0; }
+.radio-row { text-align: left; background: var(--deep); border: 1px solid var(--ln); color: var(--fg); padding: 6px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+.radio-row:hover { border-color: var(--accent); }
+.radio-row .ok { color: var(--ok); } .radio-row .warn { color: var(--warn); }
+small.inline-w { display: block; color: var(--warn); margin: 0 0 6px; font-size: 12px; }

@@ -1811,7 +1811,7 @@ function bandRow(b, may, rx, rate) {
     `<td class="skrs-only"><select data-k="rate"${dis} title="the band's own rate; default = Red Pitaya → Rate"><option value="">default (${bandRate() / 1000} k)</option>` +
       [48000, 96000, 192000, 384000].filter((r) => r !== bandRate()).map((r) => `<option value="${r}">${r / 1000} k</option>`).join('') +
       `</select></td>` +
-    `<td><input data-k="worker" value="${esc(b.worker || '')}" list="worker-names" size="8" placeholder="this PC"${dis}></td>` +
+    `<td class="adv"><input data-k="worker" value="${esc(b.worker || '')}" list="worker-names" size="8" placeholder="this PC"${dis}></td>` +
     `<td>${b.seg ? '' : `<button type="button" data-a="del" title="remove this band of your own"${may ? '' : ' disabled'}>✕</button>`}</td>`;
   tr.dataset.modes = JSON.stringify(modesPick(b));
   tr.querySelector('select[data-k=ip]').value = ip;
@@ -2162,6 +2162,7 @@ on('#matrix', 'change', (e) => {
   mxSet(e.target.dataset.band, (m) => { m[k] = e.target.checked; });
   drawMatrix();
   wsprShow();
+  inlineWarn();
 });
 on('#matrix', 'click', (e) => {
   const col = e.target.closest('.mx-col');
@@ -2187,7 +2188,7 @@ function mxOpen(btn) {
   $('#mx-pop-eng').hidden = mode !== 'cw';
   if (mode === 'cw') {
     $('#mx-pop-engine').innerHTML = `<option value="">${esc(defaultEngineText())}</option><option value="v3">v3.1</option>` +
-      '<option value="v4">v4.0 DeepCW</option><option value="v2">v2</option><option value="deepcw">DeepCW v1 (not tested)</option>';
+      '<option value="v4">v4.0 DeepCW</option><option class="adv" value="v2">v2</option><option class="adv" value="deepcw">DeepCW v1 (not tested)</option>';
     $('#mx-pop-engine').value = m.engine || '';
   }
   $('#mx-pop-sched').value = (m.sched || {})[mode] || '';
@@ -2233,6 +2234,14 @@ addEventListener('keydown', (e) => {
 // a band of its own renamed: its row in the matrix follows
 on('#band-rows', 'input', (e) => { if (e.target.dataset && e.target.dataset.k === 'name') drawMatrix(); });
 
+// IP B has a receiver free (another program not holding it)
+function b8Room(list) {
+  const known = !!(($('[name="rp.b_host"]').value || '').trim() || (rp.d && rp.d.ips && rp.d.ips[1] && rp.d.ips[1].host));
+  if (!known) return false;                          // no second IP known (no decoder agent, no address)
+  const busyB = rp.d && rp.d.ips && rp.d.ips[1] && rp.d.ips[1].state === 'busy' && !list.some((b) => b.on && (b.ip === 'b' || b.ip === 'ab'));
+  const usedB = list.reduce((t, b) => t + (b.on ? ((b.ip === 'b' || b.ip === 'ab') ? 1 : 0) + (b.ip === 'b' && b.input === 12 ? 1 : 0) : 0), 0);
+  return !busyB && usedB < maxOn('b');
+}
 // ticking a band on or off renumbers the receivers; a ninth stays off
 on('#band-rows', 'change', (e) => {
   const k = e.target.dataset && e.target.dataset.k;
@@ -2260,6 +2269,13 @@ on('#band-rows', 'change', (e) => {
     }
     const full = ip === 'ab' ? ['a', 'b'].find((x) => list.reduce((t, b) => t + uses(b, x), 0) > maxOn(x))
       : list.reduce((t, b) => t + uses(b, ip), 0) > maxOn(ip) ? ip : null;
+    // a band ticked on with IP A full: IP B takes it when it has room (Dan,
+    // 2026-11-27 — 12 m used to stay off with the board's second IP empty)
+    if (k === 'on' && e.target.checked && full === 'a' && ip === 'a' && rpOn() && !rpSplit() && b8Room(list)) {
+      tr.querySelector('[data-k=ip]').value = 'b';
+      drawBands(readBands(), `IP A is full — ${rowName(tr)} goes on IP B (the board's second address)`);
+      return;
+    }
     if ((k !== 'on' || e.target.checked) && full) {
       if (k === 'on') e.target.checked = false;
       else if (k === 'input') e.target.value = '1';
@@ -2480,6 +2496,13 @@ function fillSettings(d) {
   rpRefresh();
   ppmRefresh();
   showPane(setPane);
+  advApply();
+  inlineWarn();
+  // a new skimmer (no call yet): the setup guide opens by itself, once a visit
+  if (d.may_change && !(d.values['feed.call'] || '').trim() && !wzAuto) {
+    wzAuto = true;
+    setTimeout(wzOpen, 300);
+  }
 }
 
 function formBody() {
@@ -3096,6 +3119,7 @@ function rpRender() {
     }).join('');
   }
   rpDiagram();
+  inlineWarn();
 }
 async function rpRefresh() {
   clearTimeout(rp.timer);
@@ -3246,7 +3270,7 @@ function renderRp(x, g) {
 const WZ_STEPS = ['radio', 'ant', 'share', 'bands', 'modes', 'station', 'plan'];
 const WZ_BANDS = SEG_BANDS.map((b) => b[0]);
 const WZ_CPU = { cw: 0.13, rtty: 0.075, ft8: 0.12, ft4: 0.08, js8: 0.03, wspr: 0.02 };   // cores a band at 96 kHz, rough
-let wzAt = 0;
+let wzAt = 0, wzAuto = false;
 const wzVal = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
 function wzState() {
   return {
@@ -3290,6 +3314,7 @@ function wzShow() {
   $('#wz-back').disabled = wzAt === 0;
   $('#wz-next').textContent = step === 'plan' ? 'Put it in the settings' : 'Next';
   $('#wz-host-l').hidden = st.src !== 'hpsdr-p1';
+  $('#wz-find-b').hidden = st.src !== 'hpsdr-p1';
   $('#wz-n2-l').hidden = st.ant !== 2;
   $('#wz-phase-q').hidden = st.ant !== 2;
   const plan = wzPlan(st);
@@ -3454,3 +3479,108 @@ async function ppmRefresh() {
   if (!cfg.data || !cfg.data.may_change || !$('#ppm-start')) return;
   try { ppmShow(await getJSON('api/ppm')); } catch (e) { /* an older skimmer */ }
 }
+
+// ---- basic / advanced settings (Settings: "advanced settings") ----
+// The expert settings (class adv) stay hidden until asked for; hidden, they
+// keep their values and still go into the file. The choice is this
+// browser's. A tab left with nothing on it hides too.
+function advApply() {
+  let on = false;
+  try { on = localStorage.getItem('skadv') === '1'; } catch (e) { /* private window */ }
+  const box = $('#adv-on');
+  if (box) box.checked = on;
+  const f = $('#settings');
+  if (!f) return;
+  f.classList.toggle('adv-on', on);
+  for (const b of document.querySelectorAll('#set-tabs button[data-pane]')) {
+    const pane = document.querySelector(`.set-pane[data-pane="${b.dataset.pane}"]`);
+    if (!pane || b.classList.contains('rp-only')) continue;
+    const parts = [...pane.querySelectorAll('fieldset, details')];
+    b.hidden = !on && parts.length > 0 && parts.every((x) => x.classList.contains('adv') || x.closest('.adv'));
+  }
+}
+on('#adv-on', 'change', () => {
+  try { localStorage.setItem('skadv', $('#adv-on').checked ? '1' : '0'); } catch (e) { /* private window */ }
+  advApply();
+  if (setPane && document.querySelector(`#set-tabs button[data-pane="${setPane}"]`).hidden) showPane('radio');
+});
+advApply();
+
+// ---- Settings → Radio → Find Red Pitayas ----
+on('#radio-find', 'click', async () => {
+  const msg = $('#radio-find-msg'), list = $('#radio-list');
+  msg.textContent = 'looking…';
+  list.innerHTML = '';
+  try {
+    const d = await getJSON('api/radios');
+    const here = ($('[name="radio.host"]').value.split(',')[0] || '').split('@')[0].trim();
+    msg.textContent = d.radios.length ? `${d.radios.length} found — a click puts it in Hosts`
+      : 'none answered — is it on, on this network? One on another subnet: type its address';
+    list.innerHTML = d.radios.map((r) => `<button type="button" class="radio-row" data-host="${esc(r.host)}"${r.agent && r.inst === 1 ? ' title="the board\'s second IP — Hosts takes the first"' : ''}>` +
+      `<b>${esc(r.host)}</b> <span class="mut">${esc(r.name)} · ${r.nrx} RX${r.agent ? ` · decoder agent ${esc(r.agent_version)}${r.inst === 1 ? ' · second IP' : ''}${r.slots ? ' · decoder bitstream' : ''}` : ''}</span> ` +
+      `<span class="${r.busy ? 'warn' : 'ok'}">${r.busy ? (r.host === here ? 'streaming (this skimmer, or another program)' : 'busy — another program streams from it') : 'free'}</span></button>`).join('');
+  } catch (e) { msg.textContent = e.message; }
+});
+on('#radio-list', 'click', (e) => {
+  const b = e.target.closest('.radio-row');
+  if (!b) return;
+  const h = $('[name="radio.host"]'), cur = h.value.split(',')[0] || '', ppm = /@[+-]?[\d.]+/.exec(cur);
+  h.value = `${b.dataset.host}${ppm && cur.startsWith(b.dataset.host) ? ppm[0] : ''}`;
+  h.dispatchEvent(new Event('input', { bubbles: true }));
+  $('#radio-find-msg').textContent = `${b.dataset.host} put in Hosts — Save and restart to use it`;
+});
+
+// ---- warnings where the field is (Dan, 2026-11-27: G) ----
+// A setting that needs another one says so beside itself, at once — not
+// only when Save is refused.
+function warnAt(el, id, text) {
+  if (!el) return;
+  let w = document.getElementById(id);
+  if (!text) { if (w) w.remove(); return; }
+  if (!w) { w = document.createElement('small'); w.id = id; w.className = 'warn inline-w'; el.after(w); }
+  w.textContent = text;
+}
+function inlineWarn() {
+  if (!cfg.data) return;
+  const val = (n) => (($(`[name="${n}"]`) || {}).value || '').trim();
+  const chk = (n) => !!($(`[name="${n}"]`) || {}).checked;
+  const call = val('feed.call'), loc = val('station.locator');
+  const need = !call || !loc ? `needs ${[!call ? 'Feed → Call' : '', !loc ? 'Feed → Locator' : ''].filter(Boolean).join(' and ')}` : '';
+  for (const [n, id] of [['ft8.upload', 'w-ft8up'], ['js8.upload', 'w-js8up'], ['wspr.upload', 'w-wsprup']]) {
+    const box = $(`[name="${n}"]`);
+    warnAt(box && box.closest('label'), id, chk(n) && need ? `the upload ${need}` : '');
+  }
+  const rbn = $('[name="rbn.enabled"]');
+  warnAt(rbn && rbn.closest('label'), 'w-rbn', chk('rbn.enabled') && !call ? 'the RBN needs Feed → Call (the spots go out under it)' : '');
+  // the matrix: a sun window without a locator
+  const sun = readBands().some((b) => b.on && Object.values(b.sched || {}).some((w) => { const p = schedParse(w); return p && schedSun(p); }));
+  warnAt($('#matrix'), 'w-sun', sun && !loc ? 'a schedule follows the sun, and the sun needs Feed → Locator' : '');
+  // SKRS without the decoder bitstream on the board
+  const b = rp.d && rp.d.board, st = $('[name="rp.stream"]');
+  warnAt(st && st.closest('label'), 'w-skrs', skrsOn() && rp.d && rp.d.connected && b && b.installed && b.fpga !== 'skimmer'
+    ? 'the board runs Pavel Demin\'s bitstream — Red Pitaya → Install the agent + the decoder bitstream, then save' : '');
+}
+on('#settings', 'input', inlineWarn);
+on('#settings', 'change', inlineWarn);
+on('#wz-find', 'click', async () => {
+  const msg = $('#wz-find-msg'), list = $('#wz-radios');
+  msg.textContent = 'looking…';
+  list.innerHTML = '';
+  try {
+    const d = await getJSON('api/radios');
+    const first = d.radios.filter((r) => !(r.agent && r.inst === 1));   // a board's second IP: not a board of its own
+    msg.textContent = first.length ? 'a click takes it' : 'none answered — type its address';
+    list.innerHTML = first.map((r) => `<button type="button" class="radio-row" data-host="${esc(r.host)}"><b>${esc(r.host)}</b> ` +
+      `<span class="mut">${esc(r.name)} · ${r.nrx} RX${r.agent ? ` · decoder agent ${esc(r.agent_version)}` : ''}</span> ` +
+      `<span class="${r.busy ? 'warn' : 'ok'}">${r.busy ? 'streaming now' : 'free'}</span></button>`).join('');
+    // a board streaming to another program: the guide's next question answers itself
+    const pick = (host) => {
+      $('#wz-host').value = host;
+      const r = d.radios.find((x) => x.host === host);
+      const peer = r && r.agent && d.radios.find((x) => x.host === r.peer);
+      if (peer && peer.busy) for (const i of document.querySelectorAll('input[name="wz-share"]')) i.checked = i.value === '1';
+      msg.textContent = `${host} taken`;
+    };
+    list.onclick = (e) => { const b = e.target.closest('.radio-row'); if (b) pick(b.dataset.host); };
+  } catch (e) { msg.textContent = e.message; }
+});
