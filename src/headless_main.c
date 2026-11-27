@@ -544,6 +544,22 @@ static guint32 bands_in_use(Hd *h) {
   return m;
 }
 
+/* Each guard learns what is off for other reasons: the other guard's
+ * pauses, the utc= windows (so the FPGA's guard does not pick the band the
+ * CPU's just paused — 2026-11-27 both took 6 m, and the board stayed hot). */
+static void guards_cross(Hd *h) {
+  guint32 sched = 0, cpu = 0, fpga = 0;
+  for (guint i = 0; i < h->nb && i < 32; i++) {
+    if (g_atomic_int_get(&h->band[i].sched_off)) { sched |= 1u << i; }
+    if (h->gov && (skim_hd_governor_band_shed(h->gov, i) || skim_hd_governor_band_load_shed(h->gov, i))) {
+      cpu |= 1u << i;
+    }
+    if (h->gov_fpga && skim_hd_governor_band_shed(h->gov_fpga, i)) { fpga |= 1u << i; }
+  }
+  if (h->gov) { skim_hd_governor_set_off_elsewhere(h->gov, sched | fpga); }
+  if (h->gov_fpga) { skim_hd_governor_set_off_elsewhere(h->gov_fpga, sched | cpu); }
+}
+
 static void bands_apply(Hd *h) {
   if (h->src) { skim_iq_source_set_bands_active(h->src, bands_in_use(h)); }
 }
@@ -556,6 +572,7 @@ static void pause_apply(Hd *h) {
     }
     g_atomic_int_set(&h->band[i].ft8_paused, band_shed(h, i) || g_atomic_int_get(&h->band[i].sched_off));
   }
+  guards_cross(h);
   bands_apply(h);
 }
 

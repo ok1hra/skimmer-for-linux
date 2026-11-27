@@ -9,6 +9,8 @@
  * tested in place of the weakest, the two swapped when it spots more).
  * The v4 load guard: late minutes pause the quietest v4 band, one stays,
  * calm minutes bring them back last-in first-out, v3 bands never go.
+ * Two guards side by side (the CPU's, the FPGA's): a band off elsewhere is
+ * not picked — the next quietest is.
  *
  * Part of skimmer-for-linux. GPL-3.0-or-later.
  */
@@ -374,12 +376,33 @@ static void load_guard(void) {
   skim_hd_governor_free(g);
 }
 
+static void elsewhere(void) {
+  printf("two guards side by side\n");
+  SkimHdGovernorConfig c = { .thermal = TRUE, .limit_c = 85, .average_min = 1, .restore_margin_c = 3,
+                             .tag = "fpga-thermal", .sensor = "the Red Pitaya's FPGA" };
+  SkimHdGovernor *g = skim_hd_governor_new(&c, AT(10, 0));
+  const char *names[] = { "80m", "40m", "20m" };
+  const gboolean can[] = { TRUE, TRUE, TRUE };
+  skim_hd_governor_set_bands(g, 3, names, can);
+  const guint spots[] = { 20, 5, 90 };
+  for (int m = 0; m < 30; m++) { skim_hd_governor_minute(g, AT(10, m), 0, spots); }
+  now = AT(10, 30) * 60;
+  skim_hd_governor_set_off_elsewhere(g, 1u << 1);               /* 40m: the CPU's guard has it */
+  run(g, 90, 60 + 180);
+  check("40m off elsewhere: this guard pauses 80m, the next quietest",
+        skim_hd_governor_band_shed(g, 0) && !skim_hd_governor_band_shed(g, 1));
+  check("… and with 80m and 40m off, 20m stays (one band always does)",
+        !run(g, 90, 1200) && !skim_hd_governor_band_shed(g, 2));
+  skim_hd_governor_free(g);
+}
+
 int main(void) {
   g_log_set_default_handler(quiet, NULL);
   rtty();
   thermal();
   rotation();
   load_guard();
+  elsewhere();
   printf("%d/%d checks passed\n", checks - fails, checks);
   return fails ? 1 : 0;
 }

@@ -31,6 +31,8 @@ struct _SkimHdGovernor {
   char      names[SKIM_GOV_MAX_BANDS][16];
   gboolean  can[SKIM_GOV_MAX_BANDS];
   gboolean  shed_on[SKIM_GOV_MAX_BANDS];
+  gboolean  off_else[SKIM_GOV_MAX_BANDS];  /* off for another reason (the other
+                                        * guard, a schedule): not ours to pick */
   guint     spots[SKIM_GOV_MAX_BANDS][SKIM_GOV_SPOTS_MIN];   /* a ring a band  */
   gboolean  live[SKIM_GOV_MAX_BANDS][SKIM_GOV_SPOTS_MIN];    /* … on that minute */
   guint     spos;
@@ -130,7 +132,7 @@ gboolean skim_hd_governor_minute(SkimHdGovernor *g, gint64 minute, guint rtty_sp
   g->spos = (g->spos + 1) % SKIM_GOV_SPOTS_MIN;               /* the 30-min ring */
   for (guint i = 0; i < g->nb; i++) {
     g->spots[i][g->spos] = band_spots ? band_spots[i] : 0;
-    g->live[i][g->spos] = !(g->cfg.thermal && g->shed_on[i]) && !g->load_on[i];
+    g->live[i][g->spos] = !(g->cfg.thermal && g->shed_on[i]) && !g->load_on[i] && !g->off_else[i];
   }
   const gboolean rot = rotate(g, minute, band_spots);
   if (!g->cfg.rtty_adaptive) { return rot; }
@@ -190,7 +192,7 @@ static int weakest(const SkimHdGovernor *g, guint keep) {
   guint live = 0;
   double low = INFINITY;
   for (guint i = 0; i < g->nb; i++) {
-    if (!g->can[i] || g->shed_on[i] || g->load_on[i]) { continue; }
+    if (!g->can[i] || g->shed_on[i] || g->load_on[i] || g->off_else[i]) { continue; }
     live++;
     const double r = rate(g, i);
     if (r <= low) { low = r; best = (int)i; }
@@ -372,7 +374,7 @@ static int weakest_v4(const SkimHdGovernor *g) {
   guint live = 0;
   double low = INFINITY;
   for (guint i = 0; i < g->nb; i++) {
-    if (!g->v4[i] || g->load_on[i] || (g->cfg.thermal && g->shed_on[i])) { continue; }
+    if (!g->v4[i] || g->load_on[i] || (g->cfg.thermal && g->shed_on[i]) || g->off_else[i]) { continue; }
     live++;
     const double r = rate(g, i);
     if (r <= low) { low = r; best = (int)i; }
@@ -515,4 +517,8 @@ void skim_hd_governor_json(const SkimHdGovernor *g, GString *out) {
     }
     g_string_append(out, "]}");
   }
+}
+
+void skim_hd_governor_set_off_elsewhere(SkimHdGovernor *g, guint32 bands) {
+  for (guint i = 0; i < g->nb; i++) { g->off_else[i] = (bands >> i) & 1; }
 }

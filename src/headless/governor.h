@@ -119,6 +119,12 @@ gboolean skim_hd_governor_minute(SkimHdGovernor *g, gint64 minute, guint rtty_sp
  * was paused or came back. */
 gboolean skim_hd_governor_temp(SkimHdGovernor *g, gint64 now_s, double temp_c);
 
+/* The bands off now for another reason (another instance's guard — the
+ * CPU's and the FPGA's run side by side, 2026-11-27 —, a utc= window): it
+ * picks none of them to pause, to test or to swap, and their minutes off
+ * do not count against their spots. Before each call, as it changes. */
+void skim_hd_governor_set_off_elsewhere(SkimHdGovernor *g, guint32 bands);
+
 /* The thermal guard pauses band i now. */
 gboolean skim_hd_governor_band_shed(const SkimHdGovernor *g, guint i);
 
