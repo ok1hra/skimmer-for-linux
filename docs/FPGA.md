@@ -235,7 +235,10 @@ right before):
 - **SKRS, the skimmer's stream** (P1 cannot mix rates): control `SKRC` to
   port 1025 of eth0 — start (n streams: id, Hz, rate 0 = 48 … 3 = 384 k,
   input 1|2), stop, keep-alive every second (5 s without one = stopped;
-  no orphan can outlive its client). Data `SKRS` from that port, a
+  no orphan can outlive its client), active (cmd 4, and in every
+  keep-alive: a mask of the streams that run — one that does not keeps
+  its slot, but the slot is off: no DSP, no DMA, no datagram; on again it
+  starts at its new index, a pair switched on together coherent). Data `SKRS` from that port, a
   datagram a stream: id, rate, flags (samples lost before it; IN1/IN2
   clipped since the sync), epoch (the syncs), the hardware index of its
   first sample, up to 240 samples of 24-bit I/Q, RF-inverted as P1
@@ -244,7 +247,12 @@ right before):
   instant. Slots come from 16 … 23 first, then from an instance no P1
   client streams on, which then answers busy and ignores a start.
   The marked discovery reply names the slots (byte 0x21) and the port
-  (0x22–0x23). Engine client: `src/engine/rp_stream.c`.
+  (0x22–0x23). Engine client: `src/engine/rp_stream.c` — its receive
+  thread only receives (recvmmsg) and hands each stream to one of 4 work
+  threads: with every band on one thread it never left its drain, the
+  keep-alive stopped and the board ended the streams (2026-11-27). The
+  kernel's buffer is `net.core.rmem_max` (208 kB on Debian, ≈ 30 ms of 13
+  streams); a larger one (`sysctl net.core.rmem_max=16777216`) is taken.
 - **The skimmer** (`[rp] stream=skrs`): every band one stream at its own
   rate (`rate=48|96|192|384` in `[bands]`, else `[radio] rate`) and input
   (`in=`), a phased band (`ip=ab` or `in=12`) two at its rate, lined up by
@@ -260,13 +268,43 @@ right before):
 
 ## Heat
 
-On 2026-11-27 morning: stock at the same load (agent 0.5, SkimSrv 8 ×
-96 k + 2 × 96 k) read 80.6–81.6 °C on the XADC; ours (10 slots active)
-went 79.7 → 83.4 °C in 11 min, still creeping — ≈ +2–3 °C. Vivado
-estimates 3.20 W against stock's 2.84 W at default activity; idle slots
-are silent. The board was at 87 °C on 2026-11-24 on stock; the Zynq's
-commercial grade is specified to 85 °C junction. A fan on the heatsink is
-cheap insurance, and with all 24 slots on it should be there.
+The first estimate (+2–3 °C over stock, 2026-11-27 morning) was wrong: it
+compared a board still warming with ~13 slots on. Live with 21 slots (10
+bands, 160/80/40 m phased, SkimSrv's 8 on P1) 0.3 passed 85 °C in 2 min
+and kept rising. Measured on rp-f08908 the same afternoon (heatsink just
+cleaned, its fan as it is; XADC, steady after 8–10 min; `skrf spin` = the
+slots running with the DMA off, `run` = with the DMA and the ARM reading):
+
+| | °C |
+|---|---|
+| Pavel's bitstream, no server | 68.3 |
+| Pavel's, agent 0.5, 10 receivers streaming | ≈ 79.5 |
+| 0.4 held (run = 0) | 65.3 |
+| 0.4, 8 slots spinning | 73.8 |
+| 0.4, 24 slots spinning | 85.5 |
+| 0.4, 24 slots + DMA + ARM | 87.2 |
+| 0.5, 24 slots + DMA + ARM | 83.5–83.9 |
+
+So the heat is in the slots: ≈ 0.73 °C an active slot in 0.4 (the DDS,
+its mixers, the first CICs), ≈ 2.7 °C the shared filters, ≈ 1.7 °C the
+DMA and the ARM's read. Vivado's estimate at default activity is about
+half of what real air toggles. What came off:
+
+- 0.4: no DAC — 0.3's OUT1 tone clocked it at 245.76 MHz all the time
+  (0.19 W of FPGA I/O by the estimate, plus the DAC chip beside it); a
+  slot that is off holds its DDS in reset (its input is zero already), so
+  an unused slot costs nearly nothing; `power_opt_design`.
+- 0.5: the mixer 16 bits (its quantization lands 21 dB under the ADC's own
+  noise in a CW channel) into a 3-stage first CIC (alias rejection at the
+  384-k edge 113 dB, was 151): ≈ 0.58 °C a slot. The noise floor stayed
+  stock's within the ±0.7 dB live air allows, orientation and levels too.
+
+And the skimmer spares the board what it does not use (Dan, 2026-11-27):
+a band it does not decode — paused by a thermal guard, the v4 load guard,
+outside its `utc=` window — has its slots off on the board (SKRC 4, the
+agent's slot off: no DSP, no DMA, no datagram); `[thermal] fpga_limit_c`
+(82 °C) runs the thermal guard a second time on the board's own reading.
+The Zynq's commercial grade is specified to 85 °C junction.
 
 ## Steps
 
@@ -278,7 +316,7 @@ cheap insurance, and with all 24 slots on it should be there.
 | S3 | the bitstream on the board from RAM, `rp/spike/skrf` | **done** (above): rates, identity of twin slots, orientation, the noise floor = stock's, the read cost. The OUT1 loop is still to do: it needs a cable at the bench |
 | S4 | agent 0.6: the new bitstream, P1 on slots, SKRS | **done**; live on the board 11 min with SkimSrv and the service |
 | S5 | the skimmer: SKRS client and source, config, Settings | **done** in code and gates; Statistics' clips/peaks are not shown yet |
-| S6 | installed by the skimmer (the .bit shipped like the agent), the new-user install check, live with every band | after CQWW (2026-11-28/29), Dan's go |
+| S6 | installed by the skimmer (the .bit shipped like the agent), the new-user install check, live with every band | 2026-11-27: the upgrade from agent 0.5 and the new-user install (password once, reboot, host key kept) pass on rp-f08908; `install-stock` failed (agent 0.6 died on Pavel's bitstream: fixed); live with all bands too hot with 0.3/0.4 (Heat), 0.5 + the bands' slots off when unused running |
 
 Vivado runs on hra2 with the skimmer service stopped (and is restarted
 after each run); never during a contest.

@@ -203,9 +203,17 @@ here; what was done and why is in git.
   on hra2 with the service stopped) builds `skimmer_rp_122_88`: 24 slots,
   each its own input, frequency and rate, two CICs + time-shared FIR and
   half-bands at unity gain, a DMA ring, a hardware index in every word,
-  ADC peaks/clips, an OUT1 tone. Agent 0.6 (`--fpga auto|stock|skrf`,
-  `--sim-skrf`) serves P1 on its slots and SKRS (`src/engine/rp_stream.c`;
-  `[rp] stream=skrs`, a band's `rate=`). Settings → Red Pitaya installs it
+  ADC peaks/clips (0.5: no DAC, a 16-bit mixer into a 3-stage CIC, an
+  unused slot's DDS held — it ran the Zynq past 85 °C: FPGA.md "Heat").
+  Agent 0.6 (`--fpga auto|stock|skrf`, `--sim-skrf`) serves P1 on its
+  slots and SKRS (`src/engine/rp_stream.c`: recvmmsg + 4 work threads;
+  `[rp] stream=skrs`, a band's `rate=`). A band the skimmer does not use
+  costs the board nothing (Dan, 2026-11-27): `bands_in_use()` (a decoder
+  running, an FT8/JS8/WSPR dial, a waterfall viewer, a worker, a
+  recording) → the source → SKRC 4, the slot off. A band's `utc=HHMM-HHMM`
+  pauses it outside the window ("schedule"); `[thermal] fpga_limit_c` (82)
+  is the thermal guard once more on the board's FPGA reading (a second
+  governor, "fpga-hot"). Settings → Red Pitaya installs it
   (the .bit in `fpga/bin/`, shipped like the agent; `--redpitaya
   install-fpga|install-stock`); Statistics shows the ADC peaks and clips.
 - **`meson test` = 49 gates** (DeepCW skips without the model, golden skips
