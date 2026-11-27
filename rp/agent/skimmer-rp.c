@@ -579,11 +579,15 @@ static void sk_program(void) {
       if ((*in->sel >> r) & 1) { ins |= 1u << s; }
     }
   }
+  /* the new phase increments first (apply: the rising edge), then the
+   * slots on: from bitstream 0.4 a slot that is off holds its DDS in reset,
+   * so one switched on starts at phase 0 with its new frequency that cycle
+   * — slots switched on by one write (a phased pair) are coherent */
+  sk.cfg[0] = sk.ctrl | 2u;
+  sk.cfg[0] = sk.ctrl;
   sk.cfg[1] = ins;
   sk.cfg[2] = ena;
   for (int r = 0; r < 4; r++) { sk.cfg[3 + r] = mask[r]; }
-  sk.cfg[0] = sk.ctrl | 2u;          /* apply: the rising edge */
-  sk.cfg[0] = sk.ctrl;
   pthread_mutex_unlock(&sk.lock);
 }
 
@@ -754,7 +758,7 @@ static void sk_init(int sim) {
     sk.sim_ring = calloc(1, SK_RING_SIZE);
     sk.ring = sk.sim_ring;
     sk.sim_sts[0] = SK_MAGIC;
-    sk.sim_sts[1] = 24u << 24 | 24u << 16 | 3u;
+    sk.sim_sts[1] = 24u << 24 | 24u << 16 | 4u;
   } else {
     int fd = open("/dev/mem", O_RDWR | O_SYNC);
     if (fd < 0) { perror("/dev/mem"); exit(1); }
