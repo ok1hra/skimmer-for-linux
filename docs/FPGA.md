@@ -160,15 +160,16 @@ builds it and writes its cost into `tmp/NAME.summary`.
     minor, 15:8 major, 23:16 the mixer's width, 31:24 N); the agent
     refuses a bitstream it does not know, and the stock one is told apart
     by its absence.
-11. **OUT1 test tone (optional).** One more NCO into Pavel's
+11. **OUT1 test tone (optional; 0.3 only).** One more NCO into Pavel's
     `axis_red_pitaya_dac`: frequency, amplitude (0 = off). For the bench
-    only (`docs/PHASING.md`, "Calibration").
+    only (`docs/PHASING.md`, "Calibration"). Gone in 0.4: the DAC clocked
+    for it all the time heated the board ("Heat").
 
 Registers (cfg at 0x40000000, 32-bit words): 0 control (bit 0 run, 1
 apply, 2 DMA on, 3 cacheable), 1 input (bit s = slot s on IN2), 2 enable,
 3–6 the rate masks (384, 192, 96, 48 k), 7 the shifts (bits 4:0, 12:8,
-20:16, 28:24), 8 the ring's base, 9 the tone's phase increment, 10 its
-amplitude, 11 + s slot s's phase increment (f / 122.88 MHz · 2³²). Status
+20:16, 28:24), 8 the ring's base, 9 and 10 unused (0.3: the tone's
+phase increment and amplitude), 11 + s slot s's phase increment (f / 122.88 MHz · 2³²). Status
 at 0x41000000: 0 `SKRF`, 1 version, 2 the writer's burst counter, 3 flags,
 4 peaks (15:0 IN1, 31:16 IN2), 5–6 the tick count.
 
@@ -313,7 +314,7 @@ The Zynq's commercial grade is specified to 85 °C junction.
 | S0 | `fpga/`: the parts of red-pitaya-notes the build needs (cores, scripts, cfg; MIT, pinned in `fpga/VENDOR.md`), Pavel's project built from our tree | **done** 2026-11-27: the same utilisation, timing met |
 | S1 | the slot design synthesised and implemented | **done**: N = 24 (table above; the single CIC left 96 % of the slices, two CICs 90 %) |
 | S2 | the new blocks in Verilog with xsim testbenches | **done** for the packer (`fpga/sim/skr_pack_tb.sv`: format, rates, rounding, shifts, saturation, vector numbers, ticks, clips; a wrong shift fails it). The Xilinx IP chain was checked on the board instead (S3) |
-| S3 | the bitstream on the board from RAM, `rp/spike/skrf` | **done** (above): rates, identity of twin slots, orientation, the noise floor = stock's, the read cost. The OUT1 loop is still to do: it needs a cable at the bench |
+| S3 | the bitstream on the board from RAM, `rp/spike/skrf` | **done** (above): rates, identity of twin slots, orientation, the noise floor = stock's, the read cost. The OUT1 loop was not done (no cable at the bench) and the tone left in 0.4 |
 | S4 | agent 0.6: the new bitstream, P1 on slots, SKRS | **done**; live on the board 11 min with SkimSrv and the service |
 | S5 | the skimmer: SKRS client and source, config, Settings | **done** in code and gates; Statistics' clips/peaks are not shown yet |
 | S6 | installed by the skimmer (the .bit shipped like the agent), the new-user install check, live with every band | 2026-11-27: the upgrade from agent 0.5 and the new-user install (password once, reboot, host key kept) pass on rp-f08908; `install-stock` failed (agent 0.6 died on Pavel's bitstream: fixed); live with all bands too hot with 0.3/0.4 (Heat), 0.5 + the bands' slots off when unused running |

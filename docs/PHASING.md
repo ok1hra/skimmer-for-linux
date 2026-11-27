@@ -137,6 +137,11 @@ NCO reset's own test), and gives a self-test of the whole chain. Not in
 operation: the inputs sit on antennas, so injecting needs a coupler on each
 input; the tone would occupy a frequency, show up in the skimmer as a
 carrier, and leak to the antenna as a (tiny) emission.
+It was in bitstream 0.3 and left in 0.4 (2026-11-27): clocking the DAC
+for it all the time heated a board that already ran at the Zynq's limit
+(`docs/FPGA.md`, "Heat"), and nobody had a cable at the bench. Should the
+bench measurement be wanted, it comes back as a bitstream of its own, the
+DAC clocked only there.
 
 ## The combiner, per channel
 
@@ -525,7 +530,8 @@ every HF band from both inputs does not fit the stock 16 DDCs), and it
 comes in behind the same interfaces. Required of it for phasing: the
 common NCO reset and apply strobe, the hardware sample counter in the
 stream, equal frequency and rate for a pair, ADC overload per input
-("Calibration" above); optional: the OUT1 test tone for the bench.
+("Calibration" above); optional: the OUT1 test tone for the bench (in
+0.3 only, removed for its heat).
 
 - **The sample index is an interface, not an implementation.** The
   skimmer aligns the two streams by (epoch, sample index) from the stream.
@@ -627,6 +633,8 @@ What the air taught, and what changed for it:
 - Does the phase offset between the two instances change at a retune? F0
   could not tell. With adaptive weights it does not matter, but Fixed mode
   would need re-tuning after each retune. The FPGA of our own resets both
-  NCOs together, and its OUT1 tone measures exactly this on the bench.
+  NCOs together (from 0.4 a pair switched on together starts at phase 0
+  on one clock); measuring it on the bench needs the OUT1 tone, which
+  left with 0.4 (above).
 - The channelizer's real CPU cost per band, measured on this machine:
   that decides how many bands can be phased at once.
