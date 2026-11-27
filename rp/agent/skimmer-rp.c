@@ -58,6 +58,7 @@
 #endif
 #include <poll.h>
 #include <pthread.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -171,13 +172,29 @@ static void logf_(const char *fmt, ...) {
 /* --fpga: which bitstream the board runs (start.sh loaded it) */
 static int fpga_opt = 0;             /* 0 auto, 1 stock, 2 skrf, 3 skrf simulated */
 
+/* auto's look at SK_STS_ADDR: on Pavel's bitstream nothing answers there and
+ * the read is a synchronous external abort — SIGBUS (seen on rp-f08908,
+ * 2026-11-27: agent 0.6 died at once on his bitstream) — so it is caught */
+static sigjmp_buf probe_jb;
+static void probe_bus(int sig) { (void)sig; siglongjmp(probe_jb, 1); }
+
 static void hw_map(void) {
   if (fpga_opt == 0 && !hw.sim) {    /* auto: the skimmer's bitstream says SKRF */
     int fd = open("/dev/mem", O_RDWR | O_SYNC);
     if (fd < 0) { perror("/dev/mem"); exit(1); }
     volatile uint32_t *st = mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, SK_STS_ADDR);
-    fpga_opt = st != MAP_FAILED && st[0] == 0x46524B53u ? 2 : 1;
-    if (st != MAP_FAILED) { munmap((void *)st, 4096); }
+    volatile uint32_t magic = 0;
+    if (st != MAP_FAILED) {
+      struct sigaction sa, old;
+      memset(&sa, 0, sizeof(sa));
+      sa.sa_handler = probe_bus;
+      sigemptyset(&sa.sa_mask);
+      sigaction(SIGBUS, &sa, &old);
+      if (sigsetjmp(probe_jb, 1) == 0) { magic = st[0]; }
+      sigaction(SIGBUS, &old, NULL);
+      munmap((void *)st, 4096);
+    }
+    fpga_opt = magic == 0x46524B53u ? 2 : 1;
     close(fd);
   }
   if (fpga_opt >= 2) {               /* registers are shadows; the slots get them */
