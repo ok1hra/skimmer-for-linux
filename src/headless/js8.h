@@ -101,6 +101,7 @@ typedef struct {
   gboolean    serve;                   /* a helper kept running a dial          */
   double      clean_quality;           /* quality ≥ this = a clean frame        */
   const char *const *bands;            /* [js8] bands: NULL = all received      */
+  const gboolean *band_on;             /* the matrix: per receiver (NULL = .bands) */
   const char *dir;                     /* state dir; work = <dir>/js8           */
   const char *decoder;                 /* NULL = skim_js8_find_decoder()        */
   const char *keep_wav;                /* <dir>/<band>-<sub>/…wav, bench only   */

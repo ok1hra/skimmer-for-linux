@@ -33,13 +33,20 @@ static const char DEFAULT_CONFIG[] =
   "clock_ppm=0\n"
   "\n[bands]\n"
   "# name=centre Hz [modes], in receiver order (RX1 first). At 96 kHz a band\n"
-  "# spans its centre +-48 kHz. modes: cw, rtty (cw:v2 = the v0.7 decoder,\n"
-  "# cw:v4 = DeepCW v2 narrow, cw:deepcw = DeepCW v1); off keeps the band\n"
-  "# here without receiving it. At most 8 on — the Red Pitaya has 8 receivers: to have\n"
-  "# 12 m, take off from it and put it on another band.\n"
-  "160m=1845500 cw,rtty\n80m=3545500 cw,rtty\n40m=7045500 cw,rtty\n"
-  "30m=10125000 cw,rtty\n20m=14045500 cw,rtty\n17m=18113500 cw,rtty\n"
-  "15m=21045500 cw,rtty\n10m=28045500 cw,rtty\n12m=24915500 cw,rtty,off\n"
+  "# spans its centre +-48 kHz. modes (the band x mode matrix of Settings ->\n"
+  "# Bands): cw, rtty, ft8, ft4, js8, wspr (cw:v2 = the v0.7 decoder, cw:v4 =\n"
+  "# DeepCW v2 narrow, cw:deepcw = DeepCW v1); none = received, nothing\n"
+  "# decoded; off keeps the band here without receiving it. At most 8 on — the\n"
+  "# Red Pitaya has 8 receivers: to have 12 m, take off from it and put it on\n"
+  "# another band.\n"
+  "160m=1845500 cw,rtty,ft8,ft4,js8,wspr\n80m=3545500 cw,rtty,ft8,ft4,js8,wspr\n"
+  "40m=7045500 cw,rtty,ft8,ft4,js8,wspr\n30m=10125000 cw,rtty,ft8,ft4,js8,wspr\n"
+  "20m=14045500 cw,rtty,ft8,ft4,js8,wspr\n17m=18113500 cw,rtty,ft8,ft4,js8,wspr\n"
+  "15m=21045500 cw,rtty,ft8,ft4,js8,wspr\n10m=28045500 cw,rtty,ft8,ft4,js8,wspr\n"
+  "12m=24915500 cw,rtty,ft8,ft4,js8,wspr,off\n"
+  "\n[schedule]\n# when a band (40m=…) or one of its modes (40m.rtty=…) decodes: UTC\n"
+  "# windows (2000-0600) and the sun at [station] locator (sunset-60..sunrise+60,\n"
+  "# night, day, grayline), \",\" between them; none = always\n"
   "\n[decode]\n# v3 (classical, weak-signal front end), v4 (DeepCW v2 narrow, neural, on\n"
   "# the CPU: 3-5 dB more sensitive, far more under fading, ~3x v3's CPU on a\n"
   "# keyed channel), v2 (classical, as in v0.7) or deepcw (DeepCW v1: needs\n"
@@ -427,7 +434,12 @@ char *skim_hd_band_modes(const SkimHdBand *b, SkimCwEngine dflt) {
     if (b->cw_engine != dflt) { g_string_append_printf(s, ":%s", engine_name(b->cw_engine)); }
   }
   if (b->rtty) { g_string_append_printf(s, "%srtty", s->len ? "," : ""); }
-  if (b->off) { g_string_append_printf(s, "%soff", s->len ? "," : ""); }
+  if (b->ft8) { g_string_append_printf(s, "%sft8", s->len ? "," : ""); }
+  if (b->ft4) { g_string_append_printf(s, "%sft4", s->len ? "," : ""); }
+  if (b->js8) { g_string_append_printf(s, "%sjs8", s->len ? "," : ""); }
+  if (b->wspr) { g_string_append_printf(s, "%swspr", s->len ? "," : ""); }
+  if (!s->len) { g_string_append(s, "none"); }
+  if (b->off) { g_string_append(s, ",off"); }
   if (b->worker[0]) { g_string_append_printf(s, " @%s", b->worker); }
   if (b->phased && b->same_ip) {
     if (b->ip) { g_string_append(s, " ip=b"); }
@@ -442,18 +454,37 @@ char *skim_hd_band_modes(const SkimHdBand *b, SkimCwEngine dflt) {
   if (b->phase_mode >= 0) {
     g_string_append_printf(s, " phase=%s", phase_mode_name((SkimPhaseMode)b->phase_mode));
   }
-  if (b->utc_from >= 0) {
-    g_string_append_printf(s, " utc=%02d%02d-%02d%02d", b->utc_from / 60, b->utc_from % 60,
-                           b->utc_to / 60, b->utc_to % 60);
-  }
   return g_string_free(s, FALSE);
 }
 
-gboolean skim_hd_band_scheduled_off(const SkimHdBand *b, guint m) {
-  if (b->utc_from < 0) { return FALSE; }
-  const guint f = (guint)b->utc_from, t = (guint)b->utc_to;
-  const gboolean in = f < t ? (m >= f && m < t) : (m >= f || m < t);
-  return !in;
+const char *const SKIM_HD_MODE_KEY[SKIM_HD_SCHED_N] = { "", "cw", "rtty", "ft8", "ft4", "js8", "wspr" };
+
+guint skim_hd_band_mode_bits(const SkimHdBand *b) {
+  return (b->cw ? 1u << SKIM_HD_M_CW : 0) | (b->rtty ? 1u << SKIM_HD_M_RTTY : 0) |
+         (b->ft8 ? 1u << SKIM_HD_M_FT8 : 0) | (b->ft4 ? 1u << SKIM_HD_M_FT4 : 0) |
+         (b->js8 ? 1u << SKIM_HD_M_JS8 : 0) | (b->wspr ? 1u << SKIM_HD_M_WSPR : 0);
+}
+
+gboolean skim_hd_config_sun(const SkimHdConfig *c, gint64 t, int *rise, int *set) {
+  if (!c->sun_known) {
+    *rise = 360;
+    *set = 1080;
+    return FALSE;
+  }
+  skim_sun_times(t, c->sun_lat, c->sun_lon, rise, set);
+  return TRUE;
+}
+
+guint skim_hd_band_sched_off(const SkimHdBand *b, int m, int rise, int set) {
+  const guint modes = skim_hd_band_mode_bits(b);
+  guint off = 0;
+  if (!skim_sched_on(&b->sched[SKIM_HD_SCHED_BAND], m, rise, set)) { off = (1u << SKIM_HD_SCHED_N) - 1; }
+  for (guint k = SKIM_HD_M_CW; k < SKIM_HD_SCHED_N; k++) {
+    if ((modes & (1u << k)) && !skim_sched_on(&b->sched[k], m, rise, set)) { off |= 1u << k; }
+  }
+  off &= modes | 1u;
+  if (modes && (off & modes) == modes) { off |= 1u; }   /* nothing left on: the band off */
+  return off;
 }
 
 char *skim_hd_config_set_phase(const char *text, gsize len, const char *band, gint mode,
@@ -513,12 +544,20 @@ char *skim_hd_config_set_phase(const char *text, gsize len, const char *band, gi
   return out;
 }
 
+/* Is name in list (NULL = every name)? */
+static gboolean name_listed(char **list, const char *name) {
+  if (!list) { return TRUE; }
+  for (char **x = list; *x; x++) {
+    if (strcmp(*x, name) == 0) { return TRUE; }
+  }
+  return FALSE;
+}
+
 /* "<centre Hz> [mode,mode…]" */
 static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
                            SkimCwEngine dflt, const char *path, GError **error) {
   g_strlcpy(b->name, name, sizeof(b->name));
   b->phase_mode = -1;
-  b->utc_from = b->utc_to = -1;
   b->fixed_gain_db = b->fixed_phase_deg = NAN;
   for (guint k = 0; k < 3; k++) { b->mem[k][0] = b->mem[k][1] = NAN; }
   char *v = g_strstrip(g_strdup(value));
@@ -557,6 +596,16 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
         b->cw = TRUE;
       } else if (g_strcmp0(t, "rtty") == 0) {
         b->rtty = TRUE;
+      } else if (g_strcmp0(t, "ft8") == 0) {
+        b->ft8 = b->digi_named = TRUE;
+      } else if (g_strcmp0(t, "ft4") == 0) {
+        b->ft4 = b->digi_named = TRUE;
+      } else if (g_strcmp0(t, "js8") == 0) {
+        b->js8 = b->digi_named = TRUE;
+      } else if (g_strcmp0(t, "wspr") == 0) {
+        b->wspr = b->digi_named = TRUE;
+      } else if (g_strcmp0(t, "none") == 0) {
+        b->digi_named = TRUE;                   /* nothing decoded: the matrix's empty row */
       } else if (g_strcmp0(t, "off") == 0) {
         b->off = TRUE;
       } else if (g_strcmp0(t, "ip=a") == 0 || g_strcmp0(t, "ip=b") == 0) {
@@ -590,21 +639,16 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
         }
       } else if (g_str_has_prefix(t, "utc=")) {
         /* received only in this UTC window (HHMM-HHMM or HH-HH; across
-         * midnight too): outside it the band is paused — "schedule" —
-         * and on the skimmer's bitstream its slots are off (Dan,
-         * 2026-11-27) */
-        guint h1 = 0, m1 = 0, h2 = 0, m2 = 0;
+         * midnight too) — the band's schedule, as [schedule] <band>= (Dan,
+         * 2026-11-27); outside it the band is paused and on the skimmer's
+         * bitstream its slots are off */
         const char *v = t + 4;
         const gsize l = strlen(v);
-        gboolean got = FALSE;
-        if (l == 9 && v[4] == '-' && sscanf(v, "%2u%2u-%2u%2u", &h1, &m1, &h2, &m2) == 4) { got = TRUE; }
-        else if (l == 5 && v[2] == '-' && sscanf(v, "%2u-%2u", &h1, &h2) == 2) { got = TRUE; }
-        if (!got || h1 > 24 || h2 > 24 || m1 > 59 || m2 > 59 || (h1 == 24 && m1) || (h2 == 24 && m2) ||
-            (h1 * 60 + m1) % 1440 == (h2 * 60 + m2) % 1440) {
+        const gboolean shape = (l == 9 && v[4] == '-') || (l == 5 && v[2] == '-');
+        if (!shape || !skim_sched_parse(v, &b->sched[SKIM_HD_SCHED_BAND], NULL) ||
+            b->sched[SKIM_HD_SCHED_BAND].w[0].from.min == b->sched[SKIM_HD_SCHED_BAND].w[0].to.min) {
+          memset(&b->sched[SKIM_HD_SCHED_BAND], 0, sizeof b->sched[0]);
           ok = bad(error, path, "band %s: %s (utc=HHMM-HHMM or HH-HH, two different times)", name, t);
-        } else {
-          b->utc_from = (gint16)((h1 * 60 + m1) % 1440);
-          b->utc_to = (gint16)((h2 * 60 + m2) % 1440);
         }
       } else if (g_str_has_prefix(t, "phase=")) {
         SkimPhaseMode pm;
@@ -614,12 +658,13 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
           b->phase_mode = (gint)pm;
         }
       } else {
-        ok = bad(error, path, "band %s: mode \"%s\" (cw, cw:v3, cw:v4, cw:v2, cw:deepcw, rtty, off, "
+        ok = bad(error, path, "band %s: mode \"%s\" (cw, cw:v3, cw:v4, cw:v2, cw:deepcw, rtty, ft8, "
+                 "ft4, js8, wspr, none, off, "
                  "@worker, ip=a|b|ab, in=1|2, rate=…, phase=…, utc=…)", name, t);
       }
     }
     g_strfreev(m);
-    if (ok && !b->cw && !b->rtty) {           /* "off" / "@x" / ip= alone: CW, as no modes */
+    if (ok && !b->cw && !b->rtty && !b->digi_named) {   /* "off" / "@x" / ip= alone: CW */
       b->cw = TRUE;
       b->cw_engine = dflt;
     }
@@ -920,6 +965,7 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
         return FALSE;
       }
       g_strlcpy(h->locator, loc, sizeof(h->locator));
+      h->sun_known = skim_locator_latlon(h->locator, &h->sun_lat, &h->sun_lon);
       g_free(loc);
     }
   }
@@ -1178,16 +1224,11 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
       g_free(wc); g_free(wl); g_free(wu);
       return FALSE;
     }
-    h->wspr_call = wc && *wc ? g_strdup(wc) : NULL;
-    g_strlcpy(h->wspr_locator, wl ? wl : "", sizeof h->wspr_locator);
+    /* [wspr] call / locator of before are read and left: every decoder
+     * reports under [feed] call and [station] locator's 4 characters
+     * (Dan, 2026-11-27) */
     h->wspr_upload_url = wu && *wu ? g_strdup(wu) : NULL;
     g_free(wc); g_free(wl); g_free(wu);
-    const char *rc = h->wspr_call ? h->wspr_call : h->feed_call;
-    const char *rl = h->wspr_locator[0] ? h->wspr_locator : h->locator;
-    if (h->wspr && h->wspr_upload && (!rc || !*rc || !rl[0])) {
-      return bad(error, path, "[wspr] upload: WSPRnet needs the receiver's call and locator — "
-                              "[wspr] call (or [feed] call) and [wspr] locator (or [station] locator)");
-    }
   }
 
   {
@@ -1250,19 +1291,12 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
       g_free(fc); g_free(fl); g_free(fh);
       return FALSE;
     }
-    h->ft8_call = fc && *fc ? g_strdup(fc) : NULL;
-    g_strlcpy(h->ft8_locator, fl ? fl : "", sizeof h->ft8_locator);
+    /* [ft8] call / locator of before: left, as [wspr]'s */
     if (colon) {
       h->ft8_pskr_host = g_strndup(fh, (gsize)(colon - fh));
       h->ft8_pskr_port = (guint)port;
     }
     g_free(fc); g_free(fl); g_free(fh);
-    const char *rc = h->ft8_call ? h->ft8_call : h->feed_call;
-    const char *rl = h->ft8_locator[0] ? h->ft8_locator : h->locator;
-    if (h->ft8 && h->ft8_upload && (!rc || !*rc || !rl[0])) {
-      return bad(error, path, "[ft8] upload: PSK Reporter needs the receiver's call and locator — "
-                              "[ft8] call (or [feed] call) and [ft8] locator (or [station] locator)");
-    }
   }
 
   {
@@ -1320,12 +1354,6 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
       g_strfreev(v);
     }
     g_free(jb);
-    const char *rc = h->ft8_call ? h->ft8_call : h->feed_call;
-    const char *rl = h->ft8_locator[0] ? h->ft8_locator : h->locator;
-    if (h->js8 && h->js8_upload && (!rc || !*rc || !rl[0])) {
-      return bad(error, path, "[js8] upload: PSK Reporter needs the receiver's call and locator — "
-                              "[ft8] call (or [feed] call) and [ft8] locator (or [station] locator)");
-    }
   }
 
   {
@@ -1440,6 +1468,20 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
 
   gsize n = 0;
   char **keys = g_key_file_get_keys(kf, "bands", &n, NULL);   /* file order */
+  /* the matrix: once a band line names a digital mode (or none), the lines
+   * decide what each band decodes; before that [ft8] enabled / bands,
+   * [js8] enabled / bands and [wspr] enabled did (a file of v0.9.0's
+   * predecessors keeps doing what it did) */
+  for (gsize i = 0; keys && i < n && !h->digi_matrix; i++) {
+    char *v = g_key_file_get_value(kf, "bands", keys[i], NULL);
+    char **tk = g_strsplit_set(v ? v : "", ", \t", -1);
+    for (char **t = tk; *t && !h->digi_matrix; t++) {
+      h->digi_matrix = !strcmp(*t, "ft8") || !strcmp(*t, "ft4") || !strcmp(*t, "js8") ||
+                       !strcmp(*t, "wspr") || !strcmp(*t, "none");
+    }
+    g_strfreev(tk);
+    g_free(v);
+  }
   for (gsize i = 0; keys && i < n && ok; i++) {
     if (h->nlisted == SKIM_HD_MAX_LISTED) {
       ok = bad(error, path, "band %s: %d [bands] lines at most", keys[i], SKIM_HD_MAX_LISTED);
@@ -1449,6 +1491,27 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     char *v = g_key_file_get_value(kf, "bands", keys[i], NULL);
     ok = band_parse(b, keys[i], v, h->engine, path, error);
     g_free(v);
+    if (ok && !h->digi_matrix) {               /* the old way: [ft8], [js8], [wspr] */
+      b->ft8 = h->ft8 && h->ft8_ft8 && name_listed(h->ft8_bands, b->name);
+      b->ft4 = h->ft8 && h->ft8_ft4 && name_listed(h->ft8_bands, b->name);
+      b->js8 = h->js8 && name_listed(h->js8_bands, b->name);
+      b->wspr = h->wspr;
+    }
+    for (guint k = 0; ok && k < SKIM_HD_SCHED_N; k++) {   /* [schedule] <band>[.<mode>] */
+      char *key = k ? g_strdup_printf("%s.%s", b->name, SKIM_HD_MODE_KEY[k]) : g_strdup(b->name);
+      if (given(kf, "schedule", key, NULL)) {
+        char *sv = g_key_file_get_string(kf, "schedule", key, NULL), *why = NULL;
+        if (!skim_sched_parse(sv, &b->sched[k], &why)) {
+          ok = bad(error, path, "[schedule] %s: %s", key, why);
+        } else if (skim_sched_uses_sun(&b->sched[k]) && !h->sun_known) {
+          ok = bad(error, path, "[schedule] %s = %s: sunrise and sunset need the station's place — "
+                   "[station] locator", key, sv);
+        }
+        g_free(why);
+        g_free(sv);
+      }
+      g_free(key);
+    }
     for (guint k = 0; ok && k < h->nlisted; k++) {
       if (strcmp(h->listed[k].name, keys[i]) == 0) {
         ok = bad(error, path, "band %s twice", keys[i]);
@@ -1561,6 +1624,50 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     h->band[h->nb++] = *b;
   }
   g_strfreev(keys);
+  {                                            /* [schedule]: each key a band (and mode) listed */
+    gsize ns = 0;
+    char **sk = g_key_file_get_keys(kf, "schedule", &ns, NULL);
+    for (gsize i = 0; ok && sk && i < ns; i++) {
+      char *dot = strrchr(sk[i], '.');
+      char *bn = dot ? g_strndup(sk[i], (gsize)(dot - sk[i])) : g_strdup(sk[i]);
+      gboolean found = FALSE, mode_ok = !dot;
+      for (guint k = 1; dot && k < SKIM_HD_SCHED_N; k++) { mode_ok |= strcmp(dot + 1, SKIM_HD_MODE_KEY[k]) == 0; }
+      for (guint k = 0; k < h->nlisted && !found; k++) { found = strcmp(h->listed[k].name, bn) == 0; }
+      if (!found || !mode_ok) {
+        ok = bad(error, path, "[schedule] %s: %s", sk[i],
+                 !found ? "no such band in [bands]" : "a mode is cw, rtty, ft8, ft4, js8 or wspr");
+      }
+      g_free(bn);
+    }
+    g_strfreev(sk);
+  }
+  if (ok) {                                    /* what runs, from the bands received */
+    gboolean a8 = FALSE, a4 = FALSE, aj = FALSE, aw = FALSE;
+    for (guint i = 0; i < h->nb; i++) {
+      a8 |= h->band[i].ft8;
+      a4 |= h->band[i].ft4;
+      aj |= h->band[i].js8;
+      aw |= h->band[i].wspr;
+    }
+    for (guint i = 0; i < h->nlisted; i++) {
+      for (guint k = 0; k < SKIM_HD_SCHED_N; k++) { h->any_sched |= h->listed[i].sched[k].n > 0; }
+    }
+    if (h->digi_matrix) {
+      h->ft8 = a8 || a4;
+      h->ft8_ft8 = a8;
+      h->ft8_ft4 = a4;
+      h->js8 = aj;
+      h->wspr = aw;
+    }
+    const gboolean nocall = !h->feed_call || !*h->feed_call || !h->locator[0];
+    if (((h->ft8 && h->ft8_upload) || (h->js8 && h->js8_upload)) && nocall) {
+      ok = bad(error, path, "PSK Reporter ([ft8] / [js8] upload) needs the station's call and "
+               "locator — [feed] call and [station] locator");
+    } else if (h->wspr && h->wspr_upload && nocall) {
+      ok = bad(error, path, "WSPRnet ([wspr] upload) needs the station's call and locator — "
+               "[feed] call and [station] locator");
+    }
+  }
   /* a worker learns its bands from its hub: none of its own is fine */
   if (ok && h->nlisted == 0 && h->source != SKIM_HD_SOURCE_HUB) {
     ok = bad(error, path, "no [bands] entries");
@@ -1589,16 +1696,16 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     ok = bad(error, path, "every band is ip=b — then IP B is the only one: put its address in "
              "[radio] host and drop ip=b");
   }
-  /* [js8] bands: each a band received */
-  for (char **x = h->js8_bands; ok && x && *x; x++) {
+  /* [js8] bands: each a band received (the old way only) */
+  for (char **x = h->digi_matrix ? NULL : h->js8_bands; ok && x && *x; x++) {
     gboolean found = FALSE;
     for (guint i = 0; i < h->nb && !found; i++) { found = strcmp(h->band[i].name, *x) == 0; }
     if (!found && h->source != SKIM_HD_SOURCE_HUB) {
       ok = bad(error, path, "[js8] bands: \"%s\" is no band received ([bands])", *x);
     }
   }
-  /* [ft8] bands: each a band received */
-  for (char **x = h->ft8_bands; ok && x && *x; x++) {
+  /* [ft8] bands: each a band received (the old way only) */
+  for (char **x = h->digi_matrix ? NULL : h->ft8_bands; ok && x && *x; x++) {
     gboolean found = FALSE;
     for (guint i = 0; i < h->nb && !found; i++) { found = strcmp(h->band[i].name, *x) == 0; }
     if (!found && h->source != SKIM_HD_SOURCE_HUB) {
@@ -1650,7 +1757,7 @@ gboolean skim_hd_config_load(SkimHdConfig *cfg, const char *path, GError **error
 const char *const SKIM_HD_EDITABLE[] = {
   "radio.type", "radio.host", "radio.rate", "radio.clock_ppm", "rp.mode", "rp.stream", "rp.b_host", "rp.b_rate",
   "rp.in1_name", "rp.in2_name",
-  "bands",
+  "bands", "schedule",
   "decode.engine", "decode.log", "decode.suppress_cw_on_rtty", "decode.rtty_adaptive",
   "decode.rtty_adaptive_spots", "decode.rtty_adaptive_minutes", "decode.v4_workers", "decode.v4_guard",
   "feed.call", "feed.port", "feed.rtty", "feed.address",
@@ -1711,11 +1818,12 @@ char *skim_hd_config_apply_form(const char *text, gsize len, GHashTable *form,
       g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
                   "\"%s\" is not a setting the page may change", key);
       ok = FALSE;
-    } else if (strcmp(key, "bands") == 0) {
-      /* the whole group, in receiver order */
+    } else if (strcmp(key, "bands") == 0 || strcmp(key, "schedule") == 0) {
+      /* the whole group: [bands] in receiver order, [schedule] as the matrix has it */
+      const char *grp = key;
       gsize n = 0;
-      char **old = g_key_file_get_keys(kf, "bands", &n, NULL);
-      for (gsize i = 0; old && i < n; i++) { g_key_file_remove_key(kf, "bands", old[i], NULL); }
+      char **old = g_key_file_get_keys(kf, grp, &n, NULL);
+      for (gsize i = 0; old && i < n; i++) { g_key_file_remove_key(kf, grp, old[i], NULL); }
       g_strfreev(old);
       char **lines = g_strsplit_set(val, "\r\n", -1);
       for (char **l = lines; *l && ok; l++) {
@@ -1724,12 +1832,13 @@ char *skim_hd_config_apply_form(const char *text, gsize len, GHashTable *form,
         char *eq = strchr(line, '=');
         if (!eq || eq == line) {
           g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
-                      "band \"%s\": name=centre Hz [modes]", line);
+                      grp[0] == 'b' ? "band \"%s\": name=centre Hz [modes]"
+                                    : "schedule \"%s\": band[.mode]=windows", line);
           ok = FALSE;
           break;
         }
         *eq = '\0';
-        g_key_file_set_value(kf, "bands", g_strstrip(line), g_strstrip(eq + 1));
+        g_key_file_set_value(kf, grp, g_strstrip(line), g_strstrip(eq + 1));
       }
       g_strfreev(lines);
     } else if (strpbrk(val, "\r\n")) {

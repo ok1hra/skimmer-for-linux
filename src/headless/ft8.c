@@ -279,6 +279,7 @@ struct _Job {
 struct _SkimHdFt8 {
   char    *dir, *work, *decoder;
   gboolean ft8, ft4;
+  volatile gint paused[16];             /* per receiver: bit 0 FT8, bit 1 FT4 (a schedule) */
   guint    depth;
   double   lo_hz, hi_hz;
   SkimHdFt8SpotCb spot;
@@ -518,8 +519,9 @@ SkimHdFt8 *skim_hd_ft8_new(const SkimHdFt8Config *cfg, guint nb, const char *con
     for (const char *const *x = cfg->bands; x && *x && !want; x++) {
       want = names && names[b] && strcmp(names[b], *x) == 0;
     }
+    const guint bm = cfg->band_modes ? cfg->band_modes[b] : (f->ft8 ? 1u : 0) | (f->ft4 ? 2u : 0);
     for (const SkimFt8Dial *d = SKIM_FT8_DIALS; want && d->band; d++) {
-      if ((d->mode == SKIM_FT8_MODE_FT8 && !f->ft8) || (d->mode == SKIM_FT8_MODE_FT4 && !f->ft4) ||
+      if ((d->mode == SKIM_FT8_MODE_FT8 && !(bm & 1)) || (d->mode == SKIM_FT8_MODE_FT4 && !(bm & 2)) ||
           !skim_ft8_covers(centres[b], rates[b], d->dial_hz, f->lo_hz, f->hi_hz) ||
           f->nslots >= SKIM_FT8_MAX_SLOTS) {
         continue;
@@ -622,9 +624,16 @@ void skim_hd_ft8_push(SkimHdFt8 *f, guint b, const float *iq, guint n) {
 
 void skim_hd_ft8_push_at(SkimHdFt8 *f, guint b, const float *iq, guint n, gint64 now) {
   if (!f || b >= G_N_ELEMENTS(f->by_band) || !f->by_band[b]) { return; }
+  const guint p = (guint)g_atomic_int_get(&f->paused[b]);
   for (guint k = 0; k < f->by_band[b]->len; k++) {
-    skim_ft8_rx_feed(((Slot *)f->by_band[b]->pdata[k])->rx, iq, n, now);
+    Slot *s = f->by_band[b]->pdata[k];
+    if (p & (s->mode == SKIM_FT8_MODE_FT4 ? 2u : 1u)) { continue; }
+    skim_ft8_rx_feed(s->rx, iq, n, now);
   }
+}
+
+void skim_hd_ft8_pause(SkimHdFt8 *f, guint b, guint mask) {
+  if (f && b < G_N_ELEMENTS(f->paused)) { g_atomic_int_set(&f->paused[b], (gint)mask); }
 }
 
 char *skim_hd_ft8_dials_text(SkimHdFt8 *f) {
@@ -734,5 +743,11 @@ char *skim_hd_ft8_decodes_json(SkimHdFt8 *f, double dial_hz, gint64 since_ms) {
 
 /* Does receiver b hold one of its dials (its IQ is wanted)? */
 gboolean skim_hd_ft8_band_used(SkimHdFt8 *f, guint b) {
-  return f && b < G_N_ELEMENTS(f->by_band) && f->by_band[b] && f->by_band[b]->len > 0;
+  if (!f || b >= G_N_ELEMENTS(f->by_band) || !f->by_band[b]) { return FALSE; }
+  const guint p = (guint)g_atomic_int_get(&f->paused[b]);
+  for (guint k = 0; k < f->by_band[b]->len; k++) {
+    const Slot *s = f->by_band[b]->pdata[k];
+    if (!(p & (s->mode == SKIM_FT8_MODE_FT4 ? 2u : 1u))) { return TRUE; }
+  }
+  return FALSE;
 }

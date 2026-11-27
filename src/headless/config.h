@@ -157,6 +157,7 @@
 #include <glib.h>
 
 #include "engine/pipeline.h"
+#include "headless/schedule.h"
 
 G_BEGIN_DECLS
 
@@ -166,6 +167,16 @@ G_BEGIN_DECLS
 #define SKIM_HD_SLOTS     24          /* the skimmer's own bitstream's DDCs (SKRS) */
 #define SKIM_HD_MAX_LISTED 32         /* [bands] lines, the ones off included */
 #define SKIM_HD_HOST_AUTO "auto"      /* [radio] host: what a broadcast finds */
+
+/* The band × mode matrix (Dan, 2026-11-27): the modes a band decodes and
+ * each one's schedule. SKIM_HD_SCHED_BAND = the band as a whole. */
+enum {
+  SKIM_HD_SCHED_BAND = 0,
+  SKIM_HD_M_CW, SKIM_HD_M_RTTY, SKIM_HD_M_FT8, SKIM_HD_M_FT4, SKIM_HD_M_JS8, SKIM_HD_M_WSPR,
+  SKIM_HD_SCHED_N
+};
+/* "", "cw", "rtty", "ft8", "ft4", "js8", "wspr" — the [schedule] keys' suffixes */
+extern const char *const SKIM_HD_MODE_KEY[SKIM_HD_SCHED_N];
 
 typedef enum {
   SKIM_HD_SOURCE_HPSDR_P1 = 0,
@@ -196,9 +207,10 @@ typedef struct {
                                        * IN1 and IN2 (same_ip)               */
   gboolean     same_ip;
   gint         phase_mode;            /* phase=: a SkimPhaseMode, -1 = [phase] */
-  gint16       utc_from, utc_to;      /* utc=HHMM-HHMM: received only then
-                                       * (minutes of the UTC day; the window
-                                       * may cross midnight; -1 = always)   */
+  gboolean     ft8, ft4, js8, wspr;   /* the digital modes on its dials      */
+  gboolean     digi_named;            /* the line names one (or "none")      */
+  SkimSchedule sched[SKIM_HD_SCHED_N];/* [schedule] <band>[.<mode>] (utc= is
+                                       * the band's): none = always          */
   double       fixed_gain_db;         /* [phase.<band>]: mode fixed's weight  */
   double       fixed_phase_deg;       /* (NAN = [phase]'s)                     */
   double       mem[3][2];             /* m1..m3: gain dB, phase ° (NAN none)   */
@@ -272,6 +284,13 @@ typedef struct {
   guint            rbn_delay_s;
   /* [station] */
   char             locator[8];        /* "JN18EU", "" = not set              */
+  gboolean         sun_known;         /* … a locator: the sun's place        */
+  double           sun_lat, sun_lon;  /* its square's centre (4 characters)  */
+  /* [schedule] / the matrix */
+  gboolean         digi_matrix;       /* a band line names a digital mode:
+                                       * the lines decide, not [ft8] enabled,
+                                       * [ft8]/[js8] bands, [wspr] enabled  */
+  gboolean         any_sched;         /* some band or mode has a schedule    */
   /* [hub] */
   char            *hub_name;          /* never NULL                          */
   int              hub_port;          /* 0 = no hub server                   */
@@ -424,7 +443,8 @@ char *skim_hd_config_worker_fragment(const char *hub_text, gsize len, const char
 char *skim_hd_config_worker_merge(const char *own, gsize own_len, const char *frag,
                                   gsize frag_len, GError **error);
 
-/* "cw", "cw:deepcw,rtty", "cw,off" … — the band's modes as the ini writes them. */
+/* "cw", "cw:deepcw,rtty,ft8", "none,off" … — the band's modes as the ini writes them
+ * (its schedules are [schedule]'s, not on the line). */
 char *skim_hd_band_modes(const SkimHdBand *b, SkimCwEngine dflt);
 
 /* The phasing panel's Save (docs/PHASING.md): text (an ini) with band's
@@ -451,7 +471,14 @@ void skim_hd_config_set_known(gboolean (*known)(const char *call));
 /* Does the call pass [filter]? (TRUE without one.) Thread-safe. */
 gboolean skim_hd_config_call_pass(const SkimHdConfig *cfg, const char *call);
 
-/* Band b is outside its utc= window at UTC minute-of-day m (0–1439). */
-gboolean skim_hd_band_scheduled_off(const SkimHdBand *b, guint m);
+/* Sunrise and sunset at the station on the UTC day of unix time t (minutes
+ * of the UTC day, schedule.h); FALSE (and 360/1080) without a locator. */
+gboolean skim_hd_config_sun(const SkimHdConfig *c, gint64 t, int *rise, int *set);
+/* What band b's schedules have off at UTC minute m with that day's sun: bit
+ * k = SKIM_HD_SCHED_BAND / SKIM_HD_M_* (a mode it does not decode is never
+ * off; bit 0 also when every mode it decodes is off). */
+guint skim_hd_band_sched_off(const SkimHdBand *b, int m, int rise, int set);
+/* The modes band b decodes, as SKIM_HD_M_* bits. */
+guint skim_hd_band_mode_bits(const SkimHdBand *b);
 
 G_END_DECLS

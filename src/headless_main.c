@@ -155,7 +155,10 @@ typedef struct {
   gint          remote_prev[M_N];   /* main loop: at the last minute's end    */
   guint         shed_s;        /* main loop: the minute's s the thermal guard had it off */
   volatile gint ft8_paused;    /* the thermal guard has the band off: no FT8 (nor JS8) either */
-  volatile gint sched_off;     /* outside its utc= window: nothing decodes it */
+  volatile gint sched_off;     /* its schedule has it off (or every mode it
+                                * decodes): nothing decodes it               */
+  volatile gint mode_off;      /* the modes its schedules have off now
+                                * (1 << SKIM_HD_M_*)                          */
   /* a phased band's own IQ from both antennas (band_combine.h; source thread) */
   SkimBandCombine *bc;
   float        *bc_y;          /* the combination of the block in hand        */
@@ -450,12 +453,16 @@ static void rx_iq2_cb(guint i, const float *iq, const float *iq_b, guint n, doub
   const float *band_iq = iq;                   /* what the band's own IQ is */
   if (h->cfg.band[i].phased) { band_iq = phase_band_iq(b, iq, iq_b, n, rate); }
   skim_hd_waterfall_push(h->wf, i, band_iq, n, rate, centre);   /* nothing unless watched */
-  if (g_atomic_int_get(&b->sched_off)) { return; }   /* outside its utc= window: watched only */
-  skim_hd_wspr_push(h->wspr, i, band_iq, n);   /* nothing without a WSPR dial */
-  if (h->ft8 && !g_atomic_int_get(&b->ft8_paused)) {   /* … an FT8/FT4 dial; off with the */
-    skim_hd_ft8_push(h->ft8, i, band_iq, n);            /* thermal guard's band          */
+  if (g_atomic_int_get(&b->sched_off)) { return; }   /* outside its schedule: watched only */
+  const guint mo = (guint)g_atomic_int_get(&b->mode_off);
+  if (!(mo & (1u << SKIM_HD_M_WSPR))) {
+    skim_hd_wspr_push(h->wspr, i, band_iq, n); /* nothing without a WSPR dial */
   }
-  if (h->js8 && !g_atomic_int_get(&b->ft8_paused)) {   /* … a JS8 dial, the same       */
+  if (h->ft8 && !g_atomic_int_get(&b->ft8_paused)) {   /* … an FT8/FT4 dial; off with the */
+    skim_hd_ft8_push(h->ft8, i, band_iq, n);            /* thermal guard's band (and FT8 /
+                                                         * FT4 by their schedules inside) */
+  }
+  if (h->js8 && !g_atomic_int_get(&b->ft8_paused) && !(mo & (1u << SKIM_HD_M_JS8))) {
     skim_hd_js8_push(h->js8, i, band_iq, n);
   }
   if (b->worker) {                             /* decoded on another PC     */
@@ -517,6 +524,9 @@ static gboolean band_shed(const Hd *h, guint i) {
 /* Why the governor pauses mode k of band i now (NULL: it runs). */
 static const char *paused_why(const Hd *h, guint i, guint k) {
   if (g_atomic_int_get(&h->band[i].sched_off)) { return "schedule"; }
+  if ((guint)g_atomic_int_get(&h->band[i].mode_off) & (1u << (k == M_CW ? SKIM_HD_M_CW : SKIM_HD_M_RTTY))) {
+    return "schedule";
+  }
   if (h->gov && skim_hd_governor_band_shed(h->gov, i)) { return "thermal"; }
   if (h->gov_fpga && skim_hd_governor_band_shed(h->gov_fpga, i)) { return "fpga-hot"; }
   if (h->gov && skim_hd_governor_band_idle(h->gov, i)) { return "idle"; }
@@ -538,8 +548,10 @@ static guint32 bands_in_use(Hd *h) {
     const gboolean shed = band_shed(h, i) || g_atomic_int_get(&b->sched_off);
     for (guint k = 0; k < M_N && !use; k++) { use = b->dec[k].p && !paused_why(h, i, k); }
     if (!use && !shed) {
-      use = skim_hd_ft8_band_used(h->ft8, i) || skim_hd_js8_band_used(h->js8, i) ||
-            skim_hd_wspr_band_used(h->wspr, i);
+      const guint mo = (guint)g_atomic_int_get(&b->mode_off);
+      use = skim_hd_ft8_band_used(h->ft8, i) ||
+            (skim_hd_js8_band_used(h->js8, i) && !(mo & (1u << SKIM_HD_M_JS8))) ||
+            (skim_hd_wspr_band_used(h->wspr, i) && !(mo & (1u << SKIM_HD_M_WSPR)));
     }
     if (use) { m |= 1u << i; }
   }
@@ -575,24 +587,40 @@ static void pause_apply(Hd *h) {
       if (h->band[i].dec[k].p) { g_atomic_int_set(&h->band[i].dec[k].paused, paused_why(h, i, k) != NULL); }
     }
     g_atomic_int_set(&h->band[i].ft8_paused, band_shed(h, i) || g_atomic_int_get(&h->band[i].sched_off));
+    const guint mo = (guint)g_atomic_int_get(&h->band[i].mode_off);
+    skim_hd_ft8_pause(h->ft8, i, (mo & (1u << SKIM_HD_M_FT8) ? 1u : 0) | (mo & (1u << SKIM_HD_M_FT4) ? 2u : 0));
   }
   guards_cross(h);
   bands_apply(h);
 }
 
-/* utc= windows: a band that left or entered its window now (once a second). */
+/* [schedule] (the matrix's windows, utc= too): a band or a mode that left
+ * or entered its window now (once a second; the sun at the station). */
 static void schedule_tick(Hd *h) {
-  const guint m = (guint)((g_get_real_time() / (60 * G_USEC_PER_SEC)) % 1440);
+  if (!h->cfg.any_sched) { return; }
+  const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
+  const int m = (int)((now / 60) % 1440);
+  int rise, set;
+  skim_hd_config_sun(&h->cfg, now, &rise, &set);
   gboolean changed = FALSE;
   for (guint i = 0; i < h->nb; i++) {
-    const gint off = skim_hd_band_scheduled_off(&h->cfg.band[i], m);
-    if (off != g_atomic_int_get(&h->band[i].sched_off)) {
-      g_atomic_int_set(&h->band[i].sched_off, off);
-      g_message("schedule: %s %s (utc=%02d%02d-%02d%02d)", h->band[i].name,
-                off ? "outside its window — paused" : "in its window — on", h->cfg.band[i].utc_from / 60,
-                h->cfg.band[i].utc_from % 60, h->cfg.band[i].utc_to / 60, h->cfg.band[i].utc_to % 60);
-      changed = TRUE;
+    const guint off = skim_hd_band_sched_off(&h->cfg.band[i], m, rise, set);
+    const gint band_off = (off & 1u) != 0;
+    const guint was = (guint)g_atomic_int_get(&h->band[i].mode_off);
+    const gint was_band = g_atomic_int_get(&h->band[i].sched_off);
+    if (band_off == was_band && (off & ~1u) == was) { continue; }
+    for (guint k = SKIM_HD_SCHED_BAND; k < SKIM_HD_SCHED_N; k++) {
+      const gboolean now_off = k ? (off & (1u << k)) != 0 : band_off;
+      const gboolean then_off = k ? (was & (1u << k)) != 0 : was_band;
+      if (now_off == then_off) { continue; }
+      char *w = skim_sched_text(&h->cfg.band[i].sched[k]);
+      g_message("schedule: %s%s%s %s (%s)", h->band[i].name, k ? " " : "", SKIM_HD_MODE_KEY[k],
+                now_off ? "outside its window — paused" : "in its window — on", *w ? w : "every mode off");
+      g_free(w);
     }
+    g_atomic_int_set(&h->band[i].mode_off, (gint)(off & ~1u));
+    g_atomic_int_set(&h->band[i].sched_off, band_off);
+    changed = TRUE;
   }
   if (changed) { pause_apply(h); }
 }
@@ -1897,6 +1925,39 @@ static char *web_status(GHashTable *q, SkimHdWebWho who, guint *st, const char *
     g_free(body);
     body = g_string_free(a, FALSE);
   }
+  /* the matrix's schedules: today's sun at the station (its 4-character
+   * square, as public as the locator already is) and what each band's
+   * schedules have off now — "sched_off":{"40m":["band"|"rtty",…]} */
+  if (body[0] == '{') {
+    GString *a = g_string_new("{\"sun\":");
+    int rise, set;
+    if (skim_hd_config_sun(&h->cfg, g_get_real_time() / G_USEC_PER_SEC, &rise, &set)) {
+      g_string_append_printf(a, "{\"rise_min\":%d,\"set_min\":%d}", rise, set);
+    } else {
+      g_string_append(a, "null");
+    }
+    g_string_append(a, ",\"sched_off\":{");
+    gboolean fb = TRUE;
+    for (guint i = 0; i < h->nb; i++) {
+      const guint mo = (guint)g_atomic_int_get(&h->band[i].mode_off);
+      const gboolean bo = g_atomic_int_get(&h->band[i].sched_off) != 0;
+      if (!mo && !bo) { continue; }
+      g_string_append_printf(a, "%s\"", fb ? "" : ",");
+      skim_json_append(a, h->band[i].name);
+      g_string_append(a, "\":[");
+      gboolean fm = TRUE;
+      for (guint k = 0; k < SKIM_HD_SCHED_N; k++) {
+        if (k ? !(mo & (1u << k)) : !bo) { continue; }
+        g_string_append_printf(a, "%s\"%s\"", fm ? "" : ",", k ? SKIM_HD_MODE_KEY[k] : "band");
+        fm = FALSE;
+      }
+      g_string_append_c(a, ']');
+      fb = FALSE;
+    }
+    g_string_append_printf(a, "}%s%s", body[1] == '}' ? "" : ",", body + 1);
+    g_free(body);
+    body = g_string_free(a, FALSE);
+  }
   return body;
 }
 
@@ -2075,12 +2136,18 @@ static char *web_config(GHashTable *q, SkimHdWebWho who, guint *st, const char *
                              b->phased && !b->same_ip ? "ab" : b->ip ? "b" : "a",
                              b->phased && b->same_ip ? 12u : b->input + 1u, b->own_rate,
                              b->phase_mode >= 0 ? skim_phase_mode_name((SkimPhaseMode)b->phase_mode) : "");
-      if (b->utc_from >= 0) {
-        g_string_append_printf(o, ",\"utc\":\"%02d%02d-%02d%02d\"}", b->utc_from / 60, b->utc_from % 60,
-                               b->utc_to / 60, b->utc_to % 60);
-      } else {
-        g_string_append(o, ",\"utc\":\"\"}");
+      g_string_append_printf(o, ",\"ft8\":%s,\"ft4\":%s,\"js8\":%s,\"wspr\":%s,\"sched\":{",
+                             b->ft8 ? "true" : "false", b->ft4 ? "true" : "false",
+                             b->js8 ? "true" : "false", b->wspr ? "true" : "false");
+      gboolean sf = TRUE;
+      for (guint k = 0; k < SKIM_HD_SCHED_N; k++) {
+        if (!b->sched[k].n) { continue; }
+        char *w = skim_sched_text(&b->sched[k]);
+        json_kv(o, k ? SKIM_HD_MODE_KEY[k] : "band", w, !sf);
+        sf = FALSE;
+        g_free(w);
       }
+      g_string_append(o, "}}");
     }
     g_string_append_c(o, ']');
     skim_hd_config_clear(&c);
@@ -3641,6 +3708,18 @@ int main(int argc, char **argv) {
     pause_apply(h);
   }
 
+  /* the decoders report under the station's call and its locator's 4
+   * characters (Dan, 2026-11-27: "dekodéry si mají vzít call a locator (4
+   * znaky) z globálního nastavení"), on the bands the matrix gives them */
+  char loc4[5] = "";
+  g_strlcpy(loc4, c->locator, sizeof loc4);
+  gboolean wspr_on[SKIM_HD_MAX_BANDS], js8_on[SKIM_HD_MAX_BANDS];
+  guint8 ft8_modes[SKIM_HD_MAX_BANDS];
+  for (guint i = 0; i < h->nb; i++) {
+    wspr_on[i] = c->band[i].wspr;
+    js8_on[i] = c->band[i].js8;
+    ft8_modes[i] = (guint8)((c->band[i].ft8 ? 1u : 0) | (c->band[i].ft4 ? 2u : 0));
+  }
   if (c->wspr) {                               /* [wspr]: before the web page reads it */
     double centres[SKIM_HD_MAX_BANDS], rates[SKIM_HD_MAX_BANDS];
     for (guint i = 0; i < h->nb; i++) {
@@ -3649,8 +3728,9 @@ int main(int argc, char **argv) {
     }
     char *wdir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
     const SkimHdWsprConfig wc = {
-      .call = c->wspr_call ? c->wspr_call : c->feed_call,
-      .locator = c->wspr_locator[0] ? c->wspr_locator : c->locator,
+      .call = c->feed_call,
+      .locator = loc4,
+      .band_on = wspr_on,
       .upload = c->wspr_upload,
       .upload_url = c->wspr_upload_url,
       .dir = wdir,
@@ -3680,8 +3760,8 @@ int main(int argc, char **argv) {
                                up8 ? "WSJT-X 3.0.2 FT8/FT4" : "", up8 && upj ? ", " : "",
                                upj ? "JS8Call-improved JS8" : "");
     const SkimPskrConfig pc = {
-      .call = c->ft8_call ? c->ft8_call : c->feed_call,
-      .locator = c->ft8_locator[0] ? c->ft8_locator : c->locator,
+      .call = c->feed_call,
+      .locator = loc4,
       .software = sw, .host = c->ft8_pskr_host, .port = (guint16)c->ft8_pskr_port,
       .interval_s = c->ft8_pskr_host ? 1 : 0,  /* the gate's stand-in: at once */
     };
@@ -3706,7 +3786,7 @@ int main(int argc, char **argv) {
     const SkimHdFt8Config fc = {
       .ft8 = c->ft8_ft8, .ft4 = c->ft8_ft4, .depth = c->ft8_depth,
       .lo_hz = c->ft8_lo_hz, .hi_hz = c->ft8_hi_hz, .threads = c->ft8_threads,
-      .bands = (const char *const *)c->ft8_bands,
+      .band_modes = ft8_modes,
       .dir = fdir, .spot = ft8_spot, .user = h,
     };
     h->ft8 = skim_hd_ft8_new(&fc, h->nb, names, centres, rates);
@@ -3739,7 +3819,7 @@ int main(int argc, char **argv) {
     const SkimHdJs8Config jc = {
       .submodes = c->js8_submodes, .lo_hz = c->js8_lo_hz, .hi_hz = c->js8_hi_hz,
       .threads = c->js8_threads, .serve = c->js8_serve, .clean_quality = c->js8_clean,
-      .bands = (const char *const *)c->js8_bands, .dir = jdir, .spot = js8_spot, .user = h,
+      .band_on = js8_on, .dir = jdir, .spot = js8_spot, .user = h,
     };
     h->js8 = skim_hd_js8_new(&jc, h->nb, names, centres, rates);
     g_free(jdir);

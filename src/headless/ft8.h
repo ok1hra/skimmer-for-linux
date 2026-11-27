@@ -124,6 +124,8 @@ typedef struct {
   double      lo_hz, hi_hz;             /* the audio window above the dial       */
   guint       threads;                  /* decoder threads (≥ 1)                 */
   const char *const *bands;             /* the receivers (names) decoded; NULL = all */
+  const guint8 *band_modes;             /* the matrix: per receiver bit 0 FT8, bit 1
+                                         * FT4 (NULL = .ft8/.ft4 on .bands)       */
   const char *dir;                      /* state: ft8/ (the decoder's work dir)  */
   const char *decoder;                  /* NULL = skim_ft8_find_decoder()        */
   const char *keep_wav;                 /* a dir: every cycle's WAV is left there
@@ -145,6 +147,9 @@ void       skim_hd_ft8_free(SkimHdFt8 *f);
 void skim_hd_ft8_push(SkimHdFt8 *f, guint b, const float *iq, guint n);
 /* Does receiver b hold one of its dials (its IQ is wanted)? NULL: no. */
 gboolean skim_hd_ft8_band_used(SkimHdFt8 *f, guint b);
+/* Receiver b's FT8 (bit 0) / FT4 (bit 1) dials paused (a schedule): fed
+ * nothing; skim_hd_ft8_band_used() is FALSE once all of them are. */
+void     skim_hd_ft8_pause(SkimHdFt8 *f, guint b, guint mask);
 /* … the last frame at real time t_end_us (the gate's own clock). */
 void skim_hd_ft8_push_at(SkimHdFt8 *f, guint b, const float *iq, guint n, gint64 t_end_us);
 

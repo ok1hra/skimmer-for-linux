@@ -649,7 +649,7 @@ SkimHdWspr *skim_hd_wspr_new(const SkimHdWsprConfig *cfg, guint nb, const char *
   }
   for (guint b = 0; b < nb && b < G_N_ELEMENTS(w->by_band); b++) {
     w->by_band[b] = g_ptr_array_new();
-    for (const SkimWsprDial *d = SKIM_WSPR_DIALS; d->band; d++) {
+    for (const SkimWsprDial *d = SKIM_WSPR_DIALS; (!cfg->band_on || cfg->band_on[b]) && d->band; d++) {
       if (!skim_wspr_covers(centres[b], rates[b], d->dial_hz) || w->nslots >= SKIM_WSPR_MAX_SLOTS) {
         continue;
       }

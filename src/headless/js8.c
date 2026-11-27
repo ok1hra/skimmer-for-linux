@@ -612,6 +612,7 @@ SkimHdJs8 *skim_hd_js8_new(const SkimHdJs8Config *cfg, guint nb, const char *con
     for (const char *const *x = cfg->bands; x && *x && !want; x++) {
       want = names && names[b] && strcmp(names[b], *x) == 0;
     }
+    if (cfg->band_on) { want = want && cfg->band_on[b]; }
     for (const SkimJs8Dial *d = SKIM_JS8_DIALS; want && np && d->band; d++) {
       if (!skim_js8_covers(centres[b], rates[b], d->dial_hz, j->lo_hz, j->hi_hz) ||
           j->nslots >= SKIM_JS8_MAX_SLOTS) {

@@ -100,6 +100,7 @@ typedef struct {
   const char *dir;                      /* state: wspr.tsv, wspr/ (the decoder's
                                          * work dir and its hash table)          */
   const char *decoder;                  /* NULL = skim_wspr_find_decoder()      */
+  const gboolean *band_on;              /* the matrix: per receiver (NULL = all) */
   guint       flags;                    /* SKIM_WSPR_DEEP | SKIM_WSPR_NO_SUBTRACT
                                          * (0 = wsprd's default: subtraction on,
                                          * no deeper search)                    */
