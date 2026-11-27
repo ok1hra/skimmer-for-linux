@@ -297,6 +297,8 @@
             <small>a band paused this long is tested in place of the band with the fewest spots; 0 = never (10 at least)</small></label>
           <label>Test for min <input name="thermal.probe_min" inputmode="numeric" placeholder="5">
             <small>with more spots a minute than that band had (2 at least) the two change places, else each goes back</small></label>
+          <label>Red Pitaya FPGA °C <input name="thermal.fpga_limit_c" inputmode="decimal" placeholder="82">
+            <small>the same guard on the board's FPGA (its agent's reading, a managed board) — on whether the box above is ticked or not; on the skimmer's own bitstream a paused band's slots are off, so it cools the board. The Zynq is specified to 85 °C; empty = 82, 0 = off</small></label>
           <small class="note-s">Over the limit now and for 3 of the last 5 min (a dip under it does not start the count again): the band with the fewest spots in the last 30 min stops decoding (CW and RTTY); still hot 10 min later, the next — one band always stays. A paused band has no spots, so it is tested now and then: a band that opened takes the place of the quietest. The drop each pause brought is shown on Status.</small>
         </fieldset>
         <fieldset>
@@ -528,7 +530,7 @@
       <fieldset>
         <legend>Bands <span class="mut" id="band-count"></span></legend>
         <div class="wrap"><table class="grid bands-edit">
-          <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the board's IP: A = receivers 1–8, B = 9–16 (8 each)">IP</th><th class="rp-only" title="the ADC input (needs the skimmer's agent on the board)">input</th><th class="skrs-only" title="the band's own rate (SKRS); empty = the Rate above">rate</th><th>CW</th><th>engine</th><th>RTTY</th><th title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th></th></tr></thead>
+          <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the board's IP: A = receivers 1–8, B = 9–16 (8 each)">IP</th><th class="rp-only" title="the ADC input (needs the skimmer's agent on the board)">input</th><th class="skrs-only" title="the band's own rate (SKRS); empty = the Rate above">rate</th><th>CW</th><th>engine</th><th>RTTY</th><th title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th title="received only in this UTC window (HHMM-HHMM, across midnight too); empty = always">UTC</th><th></th></tr></thead>
           <tbody id="band-rows"></tbody>
         </table></div>
         <datalist id="worker-names"></datalist>

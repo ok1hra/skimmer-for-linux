@@ -84,7 +84,9 @@
  *            (5), restore_margin_c (3), probe_every_min (30; 0 = never),
  *            probe_min (5): the thermal guard (governor.h) — the band with
  *            the fewest spots paused while the CPU runs hot, a paused one
- *            tested in place of the weakest now and then
+ *            tested in place of the weakest now and then; fpga_limit_c
+ *            (82; 0 = off): the same on the Red Pitaya's FPGA temperature,
+ *            on whether enabled or not
  *   [filter] call — only the calls that match go anywhere (empty = all):
  *            part of a call, any case; regex=true: a regular expression
  *            (PCRE, any case). Dropped where they are decoded — no station,
@@ -190,6 +192,9 @@ typedef struct {
                                        * IN1 and IN2 (same_ip)               */
   gboolean     same_ip;
   gint         phase_mode;            /* phase=: a SkimPhaseMode, -1 = [phase] */
+  gint16       utc_from, utc_to;      /* utc=HHMM-HHMM: received only then
+                                       * (minutes of the UTC day; the window
+                                       * may cross midnight; -1 = always)   */
   double       fixed_gain_db;         /* [phase.<band>]: mode fixed's weight  */
   double       fixed_phase_deg;       /* (NAN = [phase]'s)                     */
   double       mem[3][2];             /* m1..m3: gain dB, phase ° (NAN none)   */
@@ -288,6 +293,7 @@ typedef struct {
   double           thermal_margin_c;
   guint            thermal_probe_every_min;   /* 0 = no rotation              */
   guint            thermal_probe_min;
+  double           thermal_fpga_limit_c;   /* the RP's FPGA guard; 0 = off      */
   /* [filter] */
   char            *filter_call;       /* as written; NULL = no filter        */
   gboolean         filter_regex;
@@ -434,5 +440,8 @@ void skim_hd_config_set_known(gboolean (*known)(const char *call));
 
 /* Does the call pass [filter]? (TRUE without one.) Thread-safe. */
 gboolean skim_hd_config_call_pass(const SkimHdConfig *cfg, const char *call);
+
+/* Band b is outside its utc= window at UTC minute-of-day m (0–1439). */
+gboolean skim_hd_band_scheduled_off(const SkimHdBand *b, guint m);
 
 G_END_DECLS

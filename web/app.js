@@ -943,15 +943,17 @@ function pausedText(why) {
   return why === 'rtty-adaptive' ? 'off: adaptive RTTY found no contest — on again for a test at the next full hour'
     : why === 'thermal' ? 'off: the CPU runs hot — the band with the fewest spots is paused until it cools'
     : why === 'v4-load' ? 'off: CW v4 cannot keep up — the v4 band with the fewest spots is paused until it can'
+    : why === 'fpga-hot' ? 'off: the Red Pitaya\'s FPGA runs hot — the band with the fewest spots is paused (its slots off) until it cools'
+    : why === 'schedule' ? 'off: outside its UTC window (Settings → Bands, UTC) — on the skimmer\'s own bitstream its slots are off too'
     : `paused (${why})`;
 }
 // a pause in a few words (the bands table) and its cell's class: the thermal
 // guard's in amber — it is what the operator must see — adaptive RTTY's grey
 function pausedShort(why) {
   return why === 'thermal' ? '(CPU hot)' : why === 'rtty-adaptive' ? '(no contest)'
-    : why === 'v4-load' ? '(v4 load)' : `(${why})`;
+    : why === 'v4-load' ? '(v4 load)' : why === 'schedule' ? '(schedule)' : why === 'fpga-hot' ? '(FPGA hot)' : `(${why})`;
 }
-function offClass(why) { return why === 'thermal' || why === 'v4-load' ? 'off-hot' : 'mut'; }
+function offClass(why) { return why === 'thermal' || why === 'v4-load' || why === 'fpga-hot' ? 'off-hot' : 'mut'; }
 // a band's mode paused right now (status.json), for the Statistics table
 function pausedNow(band, mode) {
   const b = status && (status.bands || []).find((x) => x.band === band);
@@ -1664,7 +1666,7 @@ function withSegments(list, rate) {
 }
 // a band off that is still saved: its own, or a segment set up beyond a plain CW one
 function setUp(b) {
-  return !b.seg || !b.cw || b.rtty || !!b.worker || !!b.khz || !!b.engine || b.ip === 'b' || b.ip === 'ab' || b.input === 2 || b.input === 12;
+  return !b.seg || !b.cw || b.rtty || !!b.worker || !!b.utc || !!b.khz || !!b.engine || b.ip === 'b' || b.ip === 'ab' || b.input === 2 || b.input === 12;
 }
 // the board's two IPs: a Red Pitaya source only; extended = IN1 → A, IN2 → B
 const rpOn = () => $('[name="radio.type"]').value === 'hpsdr-p1';
@@ -1713,6 +1715,7 @@ function bandRow(b, may, rx, rate) {
     `<td><select data-k="engine"${dis}><option value="">${esc(defaultEngineText())}</option><option value="v3">v3.1</option><option value="v4">v4.0 DeepCW</option><option value="v2">v2</option><option value="deepcw" title="not tested with this skimmer">DeepCW v1 (not tested)</option></select></td>` +
     `<td><input type="checkbox" data-k="rtty"${b.rtty ? ' checked' : ''}${dis}></td>` +
     `<td><input data-k="worker" value="${esc(b.worker || '')}" list="worker-names" size="8" placeholder="this PC"${dis}></td>` +
+    `<td><input data-k="utc" value="${esc(b.utc || '')}" size="9" placeholder="always" pattern="([01][0-9]|2[0-4])([0-5][0-9])?-([01][0-9]|2[0-4])([0-5][0-9])?" title="received only in this UTC window, HHMM-HHMM or HH-HH (across midnight too, e.g. 2000-0600); empty = always. Outside it the band is paused — and on the skimmer's own bitstream its slots are off, so it costs the board nothing"${dis}></td>` +
     `<td>${b.seg ? '' : `<button type="button" data-a="del" title="remove this band of your own"${may ? '' : ' disabled'}>✕</button>`}</td>`;
   tr.querySelector('select[data-k=engine]').value = b.engine;
   tr.querySelector('select[data-k=ip]').value = ip;
@@ -1874,6 +1877,7 @@ function readBands() {
     rtty: tr.querySelector('[data-k=rtty]').checked,
     on: tr.querySelector('[data-k=on]').checked,
     worker: tr.querySelector('[data-k=worker]').value.trim(),
+    utc: tr.querySelector('[data-k=utc]').value.trim(),
     ip: tr.querySelector('[data-k=ip]').value,
     input: Number(tr.querySelector('[data-k=input]').value),
     rate: Number(tr.querySelector('[data-k=rate]').value) || 0,
@@ -2144,7 +2148,7 @@ function fillSettings(d) {
   drawBands(withSegments(d.bands.map((b) => ({ name: b.name, khz: fmtKhz(b.centre_hz / 1000, null, ' '), cw: b.cw,
                                   engine: b.engine === fileEngine ? '' : b.engine, rtty: b.rtty, on: b.on !== false,
                                   worker: b.worker || '', ip: b.ip || 'a', input: b.input || 1,
-                                  rate: b.rate || 0, phase: b.phase || '' })), bandRate()));
+                                  rate: b.rate || 0, phase: b.phase || '', utc: b.utc || '' })), bandRate()));
   rpLayout();
   $('#band-from').textContent = '';
   const lock = $('#set-lock');
@@ -2197,6 +2201,7 @@ function formBody() {
     if (rpOn() && (b.ip === 'ab' || b.input === 12) && b.phase) modes.push(`phase=${b.phase}`);
     if (rpOn() && !rpSplit() && b.ip !== 'ab' && b.input === 2) modes.push('in=2');
     if (skrsOn() && b.rate) modes.push(`rate=${b.rate / 1000}`);
+    if (b.utc) modes.push(`utc=${b.utc}`);
     lines.push(`${b.name}=${Number.isFinite(hz) ? hz : b.khz}${modes.length ? ` ${modes.join(',')}` : ''}`);
   }
   p.set('bands', lines.join('\n'));

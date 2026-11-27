@@ -136,6 +136,7 @@ typedef struct {
   guint            id_band[SKIM_RP_STREAM_MAX];
   PairSide        *id_side[SKIM_RP_STREAM_MAX];      /* NULL = a plain band  */
   PairSide         skrs_side[SKIM_HD_MAX_BANDS][2];
+  volatile guint   bands_active;       /* the owner's: bit b = band b in use  */
 } P1;
 
 static void p1_state(P1 *p, const char *fmt, ...) G_GNUC_PRINTF(2, 3);
@@ -386,6 +387,26 @@ static void skrs_cb(guint id, const float *iq, guint n, double rate, double cent
   }
 }
 
+/* SKRS: the streams of the bands the owner uses run, the rest are off on the
+ * board (their slots idle: no DSP, no DMA, no datagrams — Dan, 2026-11-27:
+ * a band the skimmer does not decode must not load the board). */
+static void skrs_apply_active(P1 *p) {
+  if (!p->skrs) { return; }
+  const guint bands = g_atomic_int_get(&p->bands_active);
+  guint32 m = 0;
+  for (guint id = 0; id < p->nids; id++) {
+    if ((bands >> p->id_band[id]) & 1) { m |= 1u << id; }
+  }
+  skim_rp_stream_set_active(p->skrs, m);
+}
+
+static void p1_set_bands_active(SkimIqSource *s, guint32 bands) {
+  P1 *p = (P1 *)s;
+  if ((guint)g_atomic_int_get(&p->bands_active) == bands) { return; }
+  g_atomic_int_set(&p->bands_active, bands);
+  skrs_apply_active(p);
+}
+
 /* [rp] stream=skrs: every band's stream(s) from host; FALSE (state set) when
  * the board offers no SKRS or refuses them. */
 static gboolean start_skrs(P1 *p, const char *host, double ppm) {
@@ -426,6 +447,7 @@ static gboolean start_skrs(P1 *p, const char *host, double ppm) {
     g_clear_pointer(&p->skrs, skim_rp_stream_free);
     return FALSE;
   }
+  skrs_apply_active(p);
   g_strlcpy(p->host, host, sizeof(p->host));
   p->ppm_now = ppm;
   p->streaming = TRUE;
@@ -771,10 +793,12 @@ static void p1_free(SkimIqSource *s) {
   g_free(p);
 }
 
-static const SkimIqSourceVtable P1_VT = { p1_start, p1_tick, p1_status, p1_free };
+static const SkimIqSourceVtable P1_VT = { p1_start, p1_tick, p1_status, p1_free,
+                                           p1_set_bands_active };
 
 SkimIqSource *skim_iq_source_hpsdr_p1_new(const SkimHdConfig *cfg, gboolean take_over) {
   P1 *p = g_new0(P1, 1);
+  p->bands_active = 0xffffffffu;
   p->base.vt = &P1_VT;
   p->take_over = take_over;
   p->b.take_over = take_over;

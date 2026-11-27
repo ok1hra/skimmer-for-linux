@@ -507,7 +507,12 @@ static void sk_burst_copy(uint64_t *dst, const volatile uint64_t *src) {
  * rate, as SKRS datagrams — one slot a datagram:
  *   SKRC: "SKRC" ver(1)=1 cmd(1): 1 = start (n(1), then n × { id(1),
  *         hz(4, BE), rate(1: 0 = 48 … 3 = 384 k), input(1: 1|2) }),
- *         2 = stop, 3 = keep-alive (every second; 5 s without one = stop).
+ *         2 = stop, 3 = keep-alive (every second; 5 s without one = stop;
+ *         optionally followed by mask(4, BE), as 4), 4 = active (mask(4,
+ *         BE): bit i = the i-th stream of the start runs; one that does not
+ *         keeps its slot but the slot is off — no DSP, no words, no
+ *         datagrams: a band the skimmer does not decode costs the board
+ *         nothing, 2026-11-27; the start's streams all run).
  *   SKRS: "SKRS" ver(1)=1 id(1) rate(1) flags(1: bit 0 samples lost
  *         before this one, bit 1 IN1 clipped, bit 2 IN2 clipped — since
  *         the last datagram of that id) epoch(4, BE: the syncs) index(8,
@@ -541,6 +546,7 @@ typedef struct {
   int                n;
   SkrsStream         st[SK_MAX];
   uint32_t           holds;            /* slot mask SKRS holds                */
+  uint32_t           active;           /* bit i: stream i runs (SKRC 4)       */
   uint64_t           starts, timeouts;
 } Skrs;
 
@@ -561,6 +567,7 @@ static void sk_program(void) {
   uint32_t ins = 0, ena = 0, mask[4] = { 0, 0, 0, 0 };
   for (int i = 0; i < skrs.n && skrs.on; i++) {
     const SkrsStream *x = &skrs.st[i];
+    if (!((skrs.active >> i) & 1)) { continue; }        /* its slot off (SKRC 4) */
     sk.cfg[11 + x->slot] = (uint32_t)llround(x->hz / ADC_HZ * 4294967296.0);
     ena |= 1u << x->slot;
     mask[x->stage] |= 1u << x->slot;
@@ -637,7 +644,10 @@ static void sk_word(uint64_t w) {
     }
     sk.stage_idx[r] = full;
     SkSlot *x = &sk.slot[s];
-    if (x->stage != (int)r) {         /* a new rate: a new timeline             */
+    if (x->stage != (int)r || full > x->wr + 4096) {
+      /* a new rate, or the slot back from off (SKRC 4: its words stopped
+       * while the stage's index went on): a new timeline — its readers
+       * anchor afresh, nothing stale goes out */
       x->stage = (int)r;
       x->wr = full;
       __atomic_add_fetch(&x->gen, 1, __ATOMIC_SEQ_CST);
@@ -758,7 +768,7 @@ static void sk_init(int sim) {
     sk.sim_ring = calloc(1, SK_RING_SIZE);
     sk.ring = sk.sim_ring;
     sk.sim_sts[0] = SK_MAGIC;
-    sk.sim_sts[1] = 24u << 24 | 24u << 16 | 4u;
+    sk.sim_sts[1] = 24u << 24 | 16u << 16 | 5u;
   } else {
     int fd = open("/dev/mem", O_RDWR | O_SYNC);
     if (fd < 0) { perror("/dev/mem"); exit(1); }
@@ -877,6 +887,7 @@ static int skrs_start_locked(const struct sockaddr_in *from, const uint8_t *b, s
     x->gen = 0;
     skrs.holds |= 1u << x->slot;
   }
+  skrs.active = n >= 32 ? 0xffffffffu : (1u << n) - 1u;
   skrs.on = 1;
   skrs.last_ka_ns = mono_ns();
   skrs.starts++;
@@ -924,8 +935,21 @@ static void *skrs_ctl_thread(void *arg) {
     } else if (b[5] == 2 && same) {
       skrs_stop_locked("the client's stop");
       changed = 1;
-    } else if (b[5] == 3 && same) {
-      skrs.last_ka_ns = mono_ns();
+    } else if ((b[5] == 3 || b[5] == 4) && same) {
+      if (b[5] == 3) { skrs.last_ka_ns = mono_ns(); }
+      if (len >= 10) {
+        const uint32_t m = (uint32_t)b[6] << 24 | (uint32_t)b[7] << 16 | (uint32_t)b[8] << 8 | b[9];
+        const uint32_t all = skrs.n >= 32 ? 0xffffffffu : (1u << skrs.n) - 1u;
+        if ((m & all) != skrs.active) {
+          for (int i = 0; i < skrs.n; i++) {     /* on again: anchor afresh — what   */
+            if ((m >> i) & 1 && !((skrs.active >> i) & 1)) {  /* its slot wrote while */
+              skrs.st[i].gen = UINT32_MAX;       /* the off took effect is stale     */
+            }
+          }
+          skrs.active = m & all;
+          changed = 1;
+        }
+      }
     }
     pthread_mutex_unlock(&skrs.lock);
     if (changed) { sk_program(); }
@@ -945,6 +969,7 @@ static void *skrs_send_thread(void *arg) {
     for (int i = 0; i < skrs.n && skrs.on; i++) {
       SkrsStream *x = &skrs.st[i];
       SkSlot *sl = &sk.slot[x->slot];
+      if (!((skrs.active >> i) & 1)) { continue; }                 /* off (SKRC 4)        */
       if (sl->stage != x->stage || sl->wr == 0) { continue; }      /* not yet at its rate */
       if (sl->gen != x->gen) {                       /* (re)anchor on its timeline */
         x->gen = sl->gen;
@@ -1558,8 +1583,9 @@ static void status_json(FILE *f) {
             skrs.on ? "true" : "false", a, (unsigned long long)skrs.starts, (unsigned long long)skrs.timeouts);
     for (int i = 0; i < skrs.n && skrs.on; i++) {
       const SkrsStream *x = &skrs.st[i];
-      fprintf(f, "%s{\"id\":%u,\"slot\":%d,\"hz\":%u,\"rate\":%u,\"input\":%d,\"packets\":%llu}", i ? "," : "",
-              x->id, x->slot, x->hz, 384000u >> x->stage, x->in2 ? 2 : 1, (unsigned long long)x->packets);
+      fprintf(f, "%s{\"id\":%u,\"slot\":%d,\"hz\":%u,\"rate\":%u,\"input\":%d,\"active\":%s,\"packets\":%llu}",
+              i ? "," : "", x->id, x->slot, x->hz, 384000u >> x->stage, x->in2 ? 2 : 1,
+              (skrs.active >> i) & 1 ? "true" : "false", (unsigned long long)x->packets);
     }
     fprintf(f, "]}");
     pthread_mutex_unlock(&skrs.lock);

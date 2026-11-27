@@ -53,6 +53,10 @@ typedef struct {
   void (*tick)(SkimIqSource *s);           /* 1 Hz supervision               */
   void (*status)(SkimIqSource *s, SkimIqSourceStatus *out);
   void (*free)(SkimIqSource *s);           /* stops a stream that is ours    */
+  /* Which bands the owner uses now (bit b = band b decodes or is watched).
+   * A source that can spare the radio the rest does (SKRS: their slots
+   * off, 2026-11-27); NULL or a source that cannot: they keep streaming. */
+  void (*set_bands_active)(SkimIqSource *s, guint32 bands);
 } SkimIqSourceVtable;
 
 struct _SkimIqSource {
@@ -75,6 +79,9 @@ static inline void skim_iq_source_status(SkimIqSource *s, SkimIqSourceStatus *o)
   s->vt->status(s, o);
 }
 static inline void skim_iq_source_free(SkimIqSource *s) { if (s) { s->vt->free(s); } }
+static inline void skim_iq_source_set_bands_active(SkimIqSource *s, guint32 bands) {
+  if (s && s->vt->set_bands_active) { s->vt->set_bands_active(s, bands); }
+}
 
 /* The implementations (source_hpsdr_p1.c, source_mock.c). */
 SkimIqSource *skim_iq_source_hpsdr_p1_new(const SkimHdConfig *cfg, gboolean take_over);

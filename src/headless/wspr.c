@@ -890,3 +890,8 @@ char *skim_hd_wspr_stations_json(SkimHdWspr *w, guint hours, gint64 now) {
   g_hash_table_unref(by);
   return g_string_free(s, FALSE);
 }
+
+/* Does receiver b hold one of its dials (its IQ is wanted)? */
+gboolean skim_hd_wspr_band_used(SkimHdWspr *w, guint b) {
+  return w && b < G_N_ELEMENTS(w->by_band) && w->by_band[b] && w->by_band[b]->len > 0;
+}

@@ -51,7 +51,7 @@ INI
 160m=1830000 rate=48
 80m=3550000 rate=192
 40m=7040000 ip=ab
-30m=10120000
+30m=10120000 utc=$(printf '%02d-%02d' $(( ($(date -u +%-H) + 2) % 24 )) $(( ($(date -u +%-H) + 3) % 24 )))
 20m=14050000 rate=192 in=2
 17m=18090000 rate=48
 15m=21075000 rate=192
@@ -87,6 +87,11 @@ s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(1)
 s.sendto(bytes([0xEF,0xFE,2])+bytes(60),('127.0.0.8',$P))
 d=s.recv(100); print(d[2])") == 3 ]]
 check "instance A answers busy: SKRS holds its slots" $?
+[[ $(py '[x["active"] for x in d["skrs"]["streams"] if x["hz"] == 10120000]' "$(st)") == "[False]" &&
+   $(py '[x["active"] for x in d["skrs"]["streams"] if x["hz"] != 10120000] == [True] * 10' "$(st)") == True ]]
+check "30m outside its utc= window: its slot off on the board, the other 10 streams on" $?
+[[ $(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); print([b['paused'] for b in d['bands'] if b['band']=='30m'][0])") == schedule ]]
+check "status.json: 30m paused (schedule)" $?
 kill "$PID"; wait "$PID" 2>/dev/null; PID=
 sleep 0.5
 s=$(st)
@@ -101,6 +106,10 @@ check "13 phased bands (26 slots) refused: the bitstream has 24" $?
 "$HL" --config "$T/rate.ini" --check-config > "$T/rate.out" 2>&1
 [[ $? == 2 ]] && grep -q "stream=skrs" "$T/rate.out"
 check "rate= without stream=skrs refused" $?
+{ base; printf '[bands]\n20m=14050000 utc=0600-0600\n'; } > "$T/utc.ini"
+"$HL" --config "$T/utc.ini" --check-config > "$T/utc.out" 2>&1
+[[ $? == 2 ]] && grep -q "utc=HHMM-HHMM" "$T/utc.out"
+check "utc= with no window refused" $?
 
 if [[ $fails -gt 0 ]]; then
   echo "--- headless log"; tail -20 "$T/log"; echo "--- agent log"; tail -5 "$T/agent.log"

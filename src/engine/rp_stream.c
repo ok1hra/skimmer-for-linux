@@ -41,6 +41,7 @@ typedef struct {
   guint    nb;
   guint64  block_idx;              /* the index of block[0]                  */
   guint64  datagrams, lost;
+  volatile gint fresh;             /* switched on again: a new run, no loss  */
 } Stream;
 
 typedef struct {                   /* single producer (rx), single consumer  */
@@ -66,6 +67,7 @@ struct _SkimRpStream {
   guint              n;
   Stream             st[SKIM_RP_STREAM_MAX];
   volatile gint      acked;        /* -1 none yet, 0 refused, 1 ok           */
+  volatile guint     active;       /* bit i: stream i runs (SKRC 4)          */
   volatile gint      clips;
   SkimRpStreamCb     cb;
   gpointer           cb_user;
@@ -143,6 +145,11 @@ static void datagram(SkimRpStream *s, const guint8 *d, gssize len) {
   guint64 idx = 0;
   for (int b = 0; b < 8; b++) { idx = idx << 8 | d[12 + b]; }
   x->datagrams++;
+  if (g_atomic_int_get(&x->fresh)) {                                   /* back from off */
+    g_atomic_int_set(&x->fresh, 0);
+    flush_block(s, id);
+    x->have = FALSE;
+  }
   if (x->have && ep == x->epoch && idx < x->next) { return; }          /* old, or a duplicate */
   if (x->have && ep == x->epoch && idx > x->next) {
     const guint64 gap = idx - x->next;
@@ -227,8 +234,10 @@ static gpointer rx_thread(gpointer data) {
   struct iovec iov[BATCH];
   while (g_atomic_int_get(&s->run)) {
     const gint64 now = g_get_monotonic_time();
-    if (now - last_ka >= G_USEC_PER_SEC) {                 /* keep-alive, every second */
-      const guint8 ka[6] = { 'S', 'K', 'R', 'C', 1, 3 };
+    if (now - last_ka >= G_USEC_PER_SEC) {   /* keep-alive, every second, with the mask */
+      const guint m = g_atomic_int_get(&s->active);
+      const guint8 ka[10] = { 'S', 'K', 'R', 'C', 1, 3, (guint8)(m >> 24), (guint8)(m >> 16),
+                              (guint8)(m >> 8), (guint8)m };
       sendto(s->fd, ka, sizeof(ka), 0, (struct sockaddr *)&s->to, sizeof(s->to));
       last_ka = now;
     }
@@ -252,6 +261,7 @@ static gpointer rx_thread(gpointer data) {
         if (got < BATCH) { break; }
       }
     }
+    if (!g_atomic_int_get(&s->active)) { last_rx = g_get_monotonic_time(); }  /* all off: silent */
     if (!closed && g_atomic_int_get(&s->acked) == 1 &&
         g_get_monotonic_time() - last_rx > 2 * G_USEC_PER_SEC) {
       closed = TRUE;
@@ -319,6 +329,7 @@ gboolean skim_rp_stream_start(SkimRpStream *s, const SkimRpStreamSpec *specs, gu
   s->start_len = 7 + 7 * n;
   g_atomic_int_set(&s->acked, -1);
   g_atomic_int_set(&s->clips, 0);
+  g_atomic_int_set(&s->active, n >= 32 ? 0xffffffffu : (1u << n) - 1u);
   sendto(s->fd, s->start_msg, s->start_len, 0, (struct sockaddr *)&s->to, sizeof(s->to));
   g_atomic_int_set(&s->run, 1);
   for (int w = 0; w < NWORK; w++) {
@@ -392,6 +403,22 @@ void skim_rp_stream_free(SkimRpStream *s) {
 
 guint64 skim_rp_stream_datagrams(SkimRpStream *s, guint id) { return id < s->n ? s->st[id].datagrams : 0; }
 guint64 skim_rp_stream_lost_frames(SkimRpStream *s, guint id) { return id < s->n ? s->st[id].lost : 0; }
+void skim_rp_stream_set_active(SkimRpStream *s, guint32 mask) {
+  const guint all = s->n >= 32 ? 0xffffffffu : (1u << s->n) - 1u;
+  mask &= all;
+  const guint was = g_atomic_int_get(&s->active);
+  if (mask == was) { return; }
+  for (guint i = 0; i < s->n; i++) {
+    if ((mask >> i) & 1 && !((was >> i) & 1)) { g_atomic_int_set(&s->st[i].fresh, 1); }
+  }
+  g_atomic_int_set(&s->active, mask);
+  if (s->fd >= 0 && s->thread) {
+    const guint8 m[10] = { 'S', 'K', 'R', 'C', 1, 4, (guint8)(mask >> 24), (guint8)(mask >> 16),
+                           (guint8)(mask >> 8), (guint8)mask };
+    sendto(s->fd, m, sizeof(m), 0, (struct sockaddr *)&s->to, sizeof(s->to));
+  }
+}
+guint32 skim_rp_stream_active(SkimRpStream *s) { return g_atomic_int_get(&s->active); }
 guint skim_rp_stream_clips(SkimRpStream *s) { return (guint)g_atomic_int_get(&s->clips); }
 guint64 skim_rp_stream_ring_drops(SkimRpStream *s) {
   guint64 d = 0;

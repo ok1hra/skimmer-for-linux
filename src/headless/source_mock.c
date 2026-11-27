@@ -243,7 +243,7 @@ static void mock_free(SkimIqSource *s) {
   g_free(m);
 }
 
-static const SkimIqSourceVtable MOCK_VT = { mock_start, mock_tick, mock_status, mock_free };
+static const SkimIqSourceVtable MOCK_VT = { mock_start, mock_tick, mock_status, mock_free, NULL };
 
 SkimIqSource *skim_iq_source_mock_new(const SkimHdConfig *cfg) {
   Mock *m = g_new0(Mock, 1);

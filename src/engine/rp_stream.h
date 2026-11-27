@@ -64,6 +64,13 @@ gboolean skim_rp_stream_start(SkimRpStream *s, const SkimRpStreamSpec *specs, gu
  * still holds is handed on first). Idempotent. */
 void     skim_rp_stream_stop(SkimRpStream *s);
 
+/* Which streams run (bit i = stream i; the start runs them all). A stream
+ * that does not keeps its slot on the board but the slot is off — no DSP,
+ * no datagrams; switched on again it starts a new run (no loss counted).
+ * Sent at once and with every keep-alive. Any thread. */
+void     skim_rp_stream_set_active(SkimRpStream *s, guint32 mask);
+guint32  skim_rp_stream_active(SkimRpStream *s);
+
 guint64  skim_rp_stream_datagrams(SkimRpStream *s, guint id);
 guint64  skim_rp_stream_lost_frames(SkimRpStream *s, guint id);
 /* Datagrams a work thread's ring had no room for (it fell ≈ 3 s
