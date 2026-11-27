@@ -325,6 +325,9 @@ function renderStatus(d) {
     // guards (adaptive RTTY's pause is every band's: the readouts say it)
     const st = [];
     if (b.worker) st.push(`${b.waiting ? 'waiting for ' : 'on '}${esc(b.worker)}`);
+    if (b.phase && b.phase.b_missing) {
+      st.push(`<span class="off-hot" title="phased, but ${esc(antIn(1))} does not come — another program holds IP B (Settings → Bands: IN1+IN2 Φ keeps both antennas on IP A); the band decodes ${esc(antIn(0))} alone">Φ off · IN2 missing</span>`);
+    }
     if (pr) {
       st.push(`<span class="off-hot" title="paused by the thermal guard; on for ${d.thermal.probe_min} min in place of ` +
         `${esc(pr.vs)} (the band with the fewest spots${pr.vs_rate != null ? `, ${fmt(pr.vs_rate, 1)} a minute` : ''}) until ` +
@@ -1795,14 +1798,16 @@ function bandRow(b, may, rx, rate) {
     ? `${fmtKhz((hz - rate / 2) / 1000, 0, ' ')} – ${fmtKhz((hz + rate / 2) / 1000, 0, ' ')}` : '–';
   tr.innerHTML =
     `<td class="rxl">${b.on ? (skrsOn() ? `slot ${rx}${ip === 'ab' || input === 12 ? `+${rx + 1}` : ''}`
-      : `${rpOn() ? `${ip === 'ab' ? 'A+B' : ip.toUpperCase()}·` : ''}RX${rx}`) : '<span class="mut">off</span>'}</td>` +
+      : ip === 'ab' && rpOn() ? `A·RX${rx} + B·RX${(b.rxB || 0) + 8}`
+      : `${rpOn() ? `${ip.toUpperCase()}·` : ''}RX${ip === 'b' ? rx + 8 : rx}${input === 12 ? `+${(ip === 'b' ? rx + 8 : rx) + 1}` : ''}`) : '<span class="mut">off</span>'}` +
+      `${b.on && phaseMissing(b.name) ? ` <span class="warn" title="phased, but ${esc(antIn(1))} does not come: another program holds IP B — this band decodes ${esc(antIn(0))} alone. Choose IN1+IN2 Φ (two receivers of IP A) or free IP B">⚠ Φ off</span>` : ''}</td>` +
     `<td><input type="checkbox" data-k="on"${b.on ? ' checked' : ''}${dis} title="received"></td>` +
     (b.seg ? `<td class="segname" title="a segment of the rate">${esc(b.name)}</td>`
       : `<td><input data-k="name" value="${esc(b.name)}" size="6"${dis} title="a band of your own"></td>`) +
     `<td><input data-k="khz" value="${esc(b.khz)}" inputmode="decimal" size="9"${b.seg ? ` placeholder="${esc(fmtKhz(b.def / 1000, null, ' '))}" title="empty = the segment's centre; a number moves it"` : ''}${dis}></td>` +
     `<td class="mut span">${span}</td>` +
-    `<td class="rp-only"><select data-k="ip"${dis}><option value="a">A</option><option value="b">B</option><option value="ab" title="phased: ${esc(antIn(0))} on IP A and ${esc(antIn(1))} on IP B at this centre, combined channel by channel before decoding — a receiver on each IP, one rate on both, the decoder agent on the board">A+B Φ</option></select></td>` +
-    `<td class="rp-only"><select data-k="input"${dis}${rpSplit() || ip === 'ab' ? ` disabled title="${ip === 'ab' ? esc(`phased: ${antIn(0)} at A, ${antIn(1)} at B`) : 'two antennas: the IP names the input'}"` : ''}><option value="1">${esc(antIn(0))}</option><option value="2">${esc(antIn(1))}</option><option value="12" title="phased on this IP: two of its receivers at this centre, ${esc(antIn(0))} and ${esc(antIn(1))}, combined channel by channel before decoding — one stream, so aligned by itself; the other IP stays free">IN1+IN2 Φ</option></select></td>` +
+    `<td class="rp-only"><select data-k="ip"${dis}><option value="a">A</option><option value="b">B</option><option value="ab" title="phased over both IPs: ${esc(antIn(0))} on IP A and ${esc(antIn(1))} on IP B at this centre, combined channel by channel before decoding — one receiver on each IP (so up to 8 such bands), one rate on both, the decoder agent on the board; IP B must be free">A+B Φ · 1 RX on each IP</option></select></td>` +
+    `<td class="rp-only"><select data-k="input"${dis}${rpSplit() || ip === 'ab' ? ` disabled title="${ip === 'ab' ? esc(`phased: ${antIn(0)} at A, ${antIn(1)} at B`) : 'two antennas: the IP names the input'}"` : ''}><option value="1">${esc(antIn(0))}</option><option value="2">${esc(antIn(1))}</option><option value="12" title="phased on this IP: two of its receivers at this centre, ${esc(antIn(0))} and ${esc(antIn(1))}, combined channel by channel before decoding — one stream, so aligned by itself; up to 4 such bands an IP, the other IP stays free (e.g. for CW Skimmer Server)">IN1+IN2 Φ · 2 RX of this IP</option></select></td>` +
     `<td class="skrs-only"><select data-k="rate"${dis} title="the band's own rate; default = Red Pitaya → Rate"><option value="">default (${bandRate() / 1000} k)</option>` +
       [48000, 96000, 192000, 384000].filter((r) => r !== bandRate()).map((r) => `<option value="${r}">${r / 1000} k</option>`).join('') +
       `</select></td>` +
@@ -1815,6 +1820,11 @@ function bandRow(b, may, rx, rate) {
   if (skrsOn()) tr.querySelector('select[data-k=ip] option[value=b]').hidden = true;
   if (!may) applyLock(tr, false);
   return tr;
+}
+// a phased band whose antenna B does not come (status: phase.b_missing)
+function phaseMissing(name) {
+  const b = status && (status.bands || []).find((x) => (x.band || x.name) === name);
+  return !!(b && b.phase && b.phase.b_missing);
 }
 // WSPR (Settings → WSPR): the WSPR-2 dials (WSJT-X's) that the bands as
 // edited take — dial + 1500 ± 150 Hz inside 45 % of the rate around a
@@ -1999,7 +2009,7 @@ function drawBands(list, note) {
   if (!rpOn()) for (const b of list) b.ip = 'a';
   $('#band-rows').replaceChildren(...list.map((b) => {
     if (b.ip === 'ab') {                       /* phased: a receiver on each IP */
-      if (b.on) n.b++;
+      if (b.on) b.rxB = ++n.b;
       return bandRow(b, may, b.on ? ++n.a : 0, ipRate('a'));
     }
     const ip = b.ip === 'b' ? 'b' : 'a';
@@ -2902,103 +2912,140 @@ setInterval(poll, 2000);
 // board changes otherwise.
 const rp = { d: null, timer: 0 };
 const svgEsc = (t) => esc(String(t));
-function rpDiagram() {
-  const svg = $('#rp-diagram');
-  if (!svg || !cfg.data) return;
-  const list = readBands().filter((b) => b.on);
+// ---- the board's diagram (Settings → Red Pitaya and → Bands) ----
+// Drawn, not written: each antenna in its input's colour, each receiver (or
+// SKRS slot) a cell in its band's colour with a stripe of the input it hears,
+// a phased band's two cells joined by Φ, then the IPs and who takes them.
+const IN_COL = ['#18b0c9', '#ffb21f'];                // IN1, IN2
+const antLabel = (k) => (($(`[name="rp.in${k + 1}_name"]`) || {}).value || '').trim() || antName(k);
+// Where each band on sits: P1 → two rows of receivers (IP A, IP B), SKRS →
+// the 24 slots. A cell: {band, input 1|2, pair: '' | 'ab' | '12', over}.
+function rxPlan(list) {
   const split = rpSplit();
-  // each IP's receivers and the inputs they take: a phased band (ip=ab) one
-  // on each IP — IN1 on A, IN2 on B; in=12 two on its own IP, IN1 and IN2
-  const sets = ['a', 'b'].map((ip) => {
-    const ins = new Set();
-    let n = 0;
+  if (skrsOn()) {
+    const slots = [];
     for (const b of list) {
-      const own = b.ip === 'b' ? 'b' : 'a';
-      if (b.ip === 'ab') { n++; ins.add(ip === 'a' ? 1 : 2); continue; }
-      if (own !== ip) continue;
-      if (split) { n++; ins.add(ip === 'b' ? 2 : 1); continue; }
-      if (b.input === 12) { n += 2; ins.add(1); ins.add(2); continue; }
-      n++;
-      ins.add(b.input === 2 ? 2 : 1);
+      if (b.ip === 'ab' || b.input === 12) slots.push({ band: b.name, input: 1, pair: '12' }, { band: b.name, input: 2, pair: '12' });
+      else slots.push({ band: b.name, input: b.input === 2 ? 2 : 1, pair: '' });
     }
-    return { ip, n, rate: ipRate(ip), ins };
-  });
-  if (skrsOn()) { rpDiagramSkrs(svg, list); return; }
-  const st = (rp.d && rp.d.ips) || [];
-  const host = (k) => (st[k] && st[k].host) || (k ? ($('[name="rp.b_host"]').value.trim() || 'IP B') : (($('[name="radio.host"]').value.split(',')[0] || '').split('@')[0].trim() || 'IP A'));
-  const who = (k) => {
-    if (sets[k].n) return ['this decoder', `${sets[k].n} band${sets[k].n === 1 ? '' : 's'} · ${sets[k].rate / 1000} kHz`, 'on'];
-    const s = st[k] && st[k].state;
-    if (s === 'busy') return ['another client', 'streams from it now', 'busy'];
-    return ['free', 'for another client (CW Skimmer…)', 'off'];
-  };
-  const y = [40, 120];
-  let g = '';
-  for (let i = 0; i < 2; i++) {                       // the inputs, the antenna's name under each
-    const nm = antName(i), short = nm.length > 11 ? `${nm.slice(0, 10)}…` : nm;
-    const used = sets.some((st) => st.n && st.ins.has(i + 1));
-    g += `<rect class="box ${used ? 'on' : ''}" x="6" y="${y[i] - 18}" width="72" height="36" rx="4"><title>${svgEsc(antIn(i))}</title></rect>` +
-         (nm ? `<text x="42" y="${y[i] - 2}" text-anchor="middle">IN${i + 1}</text>` +
-               `<text class="mut" x="42" y="${y[i] + 12}" text-anchor="middle" font-size="10">${svgEsc(short)}</text>`
-             : `<text x="42" y="${y[i] + 5}" text-anchor="middle">IN${i + 1}</text>`);
+    slots.forEach((c, i) => { c.over = i >= SLOTS; });
+    return { skrs: true, slots };
   }
-  for (let k = 0; k < 2; k++) {                       // the receiver sets and IPs
-    const s = sets[k], w = who(k);
-    for (const inp of [1, 2]) {
-      const used = s.ins.has(inp) || (split && inp === k + 1);
-      if (!used && !(split && inp === k + 1)) continue;
-      g += `<path class="${s.n ? 'on' : ''}" d="M78 ${y[inp - 1]} C 130 ${y[inp - 1]}, 130 ${y[k]}, 180 ${y[k]}"/>`;
-    }
-    g += `<rect class="box ${s.n ? 'on' : ''}" x="180" y="${y[k] - 26}" width="170" height="52" rx="4"/>` +
-         `<text x="265" y="${y[k] - 4}" text-anchor="middle">receivers ${k ? '9–16' : '1–8'}</text>` +
-         `<text class="mut" x="265" y="${y[k] + 14}" text-anchor="middle">${s.n ? `${s.n} of 8 · ${s.rate / 1000} kHz` : 'none for this decoder'}</text>` +
-         `<path class="${w[2]}" d="M350 ${y[k]} L 400 ${y[k]}"/>` +
-         `<rect class="box ${w[2]}" x="400" y="${y[k] - 26}" width="110" height="52" rx="4"/>` +
-         `<text x="455" y="${y[k] - 4}" text-anchor="middle">IP ${k ? 'B' : 'A'}</text>` +
-         `<text class="mut" x="455" y="${y[k] + 14}" text-anchor="middle">${svgEsc(host(k))}</text>` +
-         `<path class="${w[2]}" d="M510 ${y[k]} L 530 ${y[k]}"/>` +
-         `<text x="536" y="${y[k] - 4}">${svgEsc(w[0])}</text>` +
-         `<text class="mut" x="536" y="${y[k] + 14}">${svgEsc(w[1])}</text>`;
-  }
-  g += `<text class="mut" x="265" y="172" text-anchor="middle">${split ? svgEsc(`Original, inputs split: ${antIn(0)} → IP A, ${antIn(1)} → IP B`) : 'Original, inputs custom: each band its input (Settings → Bands)'}</text>`;
-  svg.innerHTML = g;
-}
-// SKRS (the decoder bitstream): 24 slots, each with its own input (IN1 or
-// IN2), frequency and rate — the inputs share the slots, they are not mixed;
-// every slot's IQ leaves in one stream from IP A. A phased band takes a slot
-// on each input.
-function rpDiagramSkrs(svg, list) {
-  const per = [[], []];                              // the bands each input's slots carry
+  const rows = { a: [], b: [] };
   for (const b of list) {
-    if (b.ip === 'ab' || b.input === 12) { per[0].push(`${b.name} Φ`); per[1].push(`${b.name} Φ`); }
-    else per[b.input === 2 ? 1 : 0].push(b.name);
+    const own = b.ip === 'b' ? 'b' : 'a';
+    if (b.ip === 'ab') { rows.a.push({ band: b.name, input: 1, pair: 'ab' }); rows.b.push({ band: b.name, input: 2, pair: 'ab' }); continue; }
+    if (split) { rows[own].push({ band: b.name, input: own === 'b' ? 2 : 1, pair: '' }); continue; }
+    if (b.input === 12) { rows[own].push({ band: b.name, input: 1, pair: '12' }, { band: b.name, input: 2, pair: '12' }); continue; }
+    rows[own].push({ band: b.name, input: b.input === 2 ? 2 : 1, pair: '' });
   }
-  const slots = per[0].length + per[1].length;
-  const host = ((rp.d && rp.d.ips && rp.d.ips[0] && rp.d.ips[0].host) ||
-    ($('[name="radio.host"]').value.split(',')[0] || '').split('@')[0].trim() || 'IP A');
-  const fit = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-  const y = [40, 120];
-  let g = '';
-  for (let i = 0; i < 2; i++) {
-    const nm = antName(i), short = nm.length > 11 ? `${nm.slice(0, 10)}…` : nm, on = per[i].length > 0;
-    g += `<rect class="box ${on ? 'on' : ''}" x="6" y="${y[i] - 18}" width="72" height="36" rx="4"><title>${svgEsc(antIn(i))}</title></rect>` +
-         (nm ? `<text x="42" y="${y[i] - 2}" text-anchor="middle">IN${i + 1}</text>` +
-               `<text class="mut" x="42" y="${y[i] + 12}" text-anchor="middle" font-size="10">${svgEsc(short)}</text>`
-             : `<text x="42" y="${y[i] + 5}" text-anchor="middle">IN${i + 1}</text>`) +
-         `<path class="${on ? 'on' : ''}" d="M78 ${y[i]} L 120 ${y[i]}"/>` +
-         `<rect class="box ${on ? 'on' : ''}" x="120" y="${y[i] - 26}" width="230" height="52" rx="4"><title>${svgEsc(per[i].join(', ') || 'no slot')}</title></rect>` +
-         `<text x="235" y="${y[i] - 4}" text-anchor="middle">${per[i].length} slot${per[i].length === 1 ? '' : 's'} on IN${i + 1}</text>` +
-         `<text class="mut" x="235" y="${y[i] + 14}" text-anchor="middle">${svgEsc(fit(per[i].join(' · ') || 'none', 34))}</text>` +
-         (on ? `<path class="on" d="M350 ${y[i]} C 380 ${y[i]}, 380 80, 410 80"/>` : '');
+  for (const k of ['a', 'b']) rows[k].forEach((c, i) => { c.over = i >= maxOn(k); });
+  return { skrs: false, rows };
+}
+// an antenna: a mast with its elements, in its input's colour
+const antIcon = (x, y, col, on) => `<g class="ant${on ? ' on' : ''}" style="--c:${col}"><path d="M${x} ${y + 16} L${x} ${y - 16} M${x - 10} ${y - 12} L${x} ${y - 4} L${x + 10} ${y - 12} M${x - 7} ${y - 18} L${x} ${y - 11} L${x + 7} ${y - 18}"/>` +
+  `<circle cx="${x}" cy="${y + 18}" r="3"/></g>`;
+function cellSvg(c, x, y, w, h) {
+  if (!c) return `<rect class="cell free" x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>`;
+  const col = typeof SkMap !== 'undefined' ? SkMap.bandColor(c.band) : '#8fb9ff';
+  return `<g class="cell${c.over ? ' over' : ''}"><title>${svgEsc(`${c.band} · ${antIn(c.input - 1)}${c.pair ? ' · phased' : ''}${c.over ? ' · no receiver left' : ''}`)}</title>` +
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" style="fill:${col};stroke:${col}"/>` +
+    `<rect class="stripe" x="${x}" y="${y}" width="${w}" height="5" rx="2" style="fill:${IN_COL[c.input - 1]}"/>` +
+    `<text x="${x + w / 2}" y="${y + h / 2 + 7}" text-anchor="middle">${svgEsc(c.band)}</text></g>`;
+}
+// who takes an IP: this decoder, another program, nobody
+function ipWho(k, ours) {
+  const st = (rp.d && rp.d.ips) || [];
+  const missing = (status && status.bands || []).some((b) => b.phase && b.phase.b_missing);
+  if (ours && k === 1 && missing) return ['busy', 'another program', 'holds it — phasing on IN1 alone'];
+  if (ours) return ['on', 'this decoder', ''];
+  if (st[k] && st[k].state === 'busy') return ['busy', 'another program', 'e.g. CW Skimmer Server'];
+  return ['off', 'free', 'for another program'];
+}
+function boardSvg(list) {
+  const plan = rxPlan(list), W = 900;
+  const host = (k) => { const st = (rp.d && rp.d.ips) || []; return (st[k] && st[k].host) || (k ? ($('[name="rp.b_host"]').value.trim() || 'IP B') : (($('[name="radio.host"]').value.split(',')[0] || '').split('@')[0].trim() || 'IP A')); };
+  const used = [false, false];
+  let g = '', H;
+  const cw = 54, ch = 34, gap = 5, gx = 150;
+  if (plan.skrs) {
+    const rows = 3, y0 = 22;
+    for (const c of plan.slots) used[c.input - 1] = true;
+    const at = (i) => [gx + (i % 8) * (cw + gap), y0 + Math.floor(i / 8) * (ch + 20)];
+    for (let i = 0; i < SLOTS; i++) { const [x, y] = at(i); g += cellSvg(plan.slots[i], x, y, cw, ch); }
+    plan.slots.forEach((c, i) => {                    // a phased band: Φ under its two slots
+      if (c.pair && plan.slots[i + 1] && plan.slots[i + 1].band === c.band && c.input === 1 && i % 8 !== 7) {
+        const [x, y] = at(i);
+        g += `<path class="phi" d="M${x + cw / 2} ${y + ch + 2} L${x + cw / 2} ${y + ch + 6} L${x + cw + gap + cw / 2} ${y + ch + 6} L${x + cw + gap + cw / 2} ${y + ch + 2}"/>` +
+             `<text class="phi" x="${x + cw + gap / 2}" y="${y + ch + 17}" text-anchor="middle">Φ</text>`;
+      }
+    });
+    const gy = y0 + (rows * (ch + 20)) / 2 - 10, right = gx + 8 * (cw + gap);
+    for (let i = 0; i < 2; i++) {                     // the antennas feed the slots' pool
+      const y = 40 + i * 70;
+      g += antIcon(40, y, IN_COL[i], used[i]) + `<text class="ant-n" x="62" y="${y - 4}">IN${i + 1}</text>` +
+           `<text class="mut ant-n" x="62" y="${y + 10}">${svgEsc((antLabel(i) || '').slice(0, 11))}</text>` +
+           (used[i] ? `<path class="bus" style="stroke:${IN_COL[i]}" d="M100 ${y} C 125 ${y}, 125 ${gy}, ${gx - 4} ${gy}"/>` : '');
+    }
+    const n = plan.slots.length, ours = n > 0;
+    const [cls, who, sub] = ipWho(0, ours);
+    g += `<path class="${cls}" d="M${right} ${gy} L ${right + 22} ${gy}"/>` +
+         `<rect class="box ${cls}" x="${right + 22}" y="${gy - 24}" width="78" height="48" rx="4"/>` +
+         `<text x="${right + 61}" y="${gy - 3}" text-anchor="middle">IP A</text><text class="mut" x="${right + 61}" y="${gy + 13}" text-anchor="middle">${svgEsc(host(0))}</text>` +
+         `<text class="who ${cls}" x="${right + 108}" y="${gy - 3}">${who}</text><text class="mut" x="${right + 108}" y="${gy + 13}">${n} of ${SLOTS} slots</text>`;
+    H = y0 + rows * (ch + 20) + 22;
+    g += `<text class="mut legend" x="${gx}" y="${H - 6}">decoder bitstream · 24 slots, each its own input, frequency and rate · one stream</text>`;
+  } else {
+    const ys = [26, 26 + ch + 44];
+    for (const k of ['a', 'b']) for (const c of plan.rows[k]) used[c.input - 1] = true;
+    const x8 = (i) => gx + i * (cw + gap), right = x8(8);
+    ['a', 'b'].forEach((k, r) => {
+      const row = plan.rows[k], n = Math.max(maxOn(k), row.length);
+      for (let i = 0; i < Math.min(n, 8); i++) g += cellSvg(row[i], x8(i), ys[r], cw, ch);
+      row.forEach((c, i) => {                          // in=12: Φ under its two receivers
+        if (c.pair === '12' && c.input === 1 && row[i + 1] && row[i + 1].band === c.band && i < 7) {
+          g += `<path class="phi" d="M${x8(i) + cw / 2} ${ys[r] + ch + 2} L${x8(i) + cw / 2} ${ys[r] + ch + 6} L${x8(i + 1) + cw / 2} ${ys[r] + ch + 6} L${x8(i + 1) + cw / 2} ${ys[r] + ch + 2}"/>` +
+               `<text class="phi" x="${x8(i) + cw + gap / 2}" y="${ys[r] + ch + 15}" text-anchor="middle">Φ</text>`;
+        }
+      });
+      const ours = row.length > 0, [cls, who, sub] = ipWho(r, ours), yc = ys[r] + ch / 2;
+      g += `<path class="${cls}" d="M${right} ${yc} L ${right + 22} ${yc}"/>` +
+           `<rect class="box ${cls}" x="${right + 22}" y="${yc - 22}" width="78" height="44" rx="4"/>` +
+           `<text x="${right + 61}" y="${yc - 3}" text-anchor="middle">IP ${k.toUpperCase()}</text><text class="mut" x="${right + 61}" y="${yc + 12}" text-anchor="middle">${svgEsc(host(r))}</text>` +
+           `<text class="who ${cls}" x="${right + 108}" y="${yc - 3}">${who}</text>` +
+           `<text class="mut" x="${right + 108}" y="${yc + 12}">${svgEsc(sub || (ours ? `${Math.min(row.length, maxOn(k))} of ${maxOn(k)} receivers · ${ipRate(k) / 1000} kHz` : ''))}</text>`;
+    });
+    plan.rows.a.forEach((c, i) => {                    // ip=ab: Φ between its receiver on A and on B
+      if (c.pair !== 'ab') return;
+      const j = plan.rows.b.findIndex((d) => d.pair === 'ab' && d.band === c.band);
+      if (j < 0 || i > 7 || j > 7) return;
+      const xa = x8(i) + cw / 2, xb = x8(j) + cw / 2, y1 = ys[0] + ch, y2 = ys[1];
+      g += `<path class="phi" d="M${xa} ${y1} C ${xa} ${y1 + 16}, ${xb} ${y2 - 16}, ${xb} ${y2}"/>` +
+           `<text class="phi" x="${(xa + xb) / 2 + 7}" y="${(y1 + y2) / 2 + 4}">Φ</text>`;
+    });
+    for (let i = 0; i < 2; i++) {                     // the antennas, a line to each row they feed
+      const y = ys[i] + ch / 2;
+      g += antIcon(40, y, IN_COL[i], used[i]) + `<text class="ant-n" x="62" y="${y - 4}">IN${i + 1}</text>` +
+           `<text class="mut ant-n" x="62" y="${y + 10}">${svgEsc((antLabel(i) || '').slice(0, 11))}</text>`;
+      for (let r = 0; r < 2; r++) {
+        const row = plan.rows[r ? 'b' : 'a'];
+        if (!row.some((c) => c.input === i + 1)) continue;
+        const yr = ys[r] + ch / 2;
+        g += `<path class="bus" style="stroke:${IN_COL[i]}" d="M100 ${y} C 122 ${y}, 122 ${yr}, ${gx - 4} ${yr + (i ? 5 : -5)}"/>`;
+      }
+    }
+    H = ys[1] + ch + 30;
+    g += `<text class="mut legend" x="${gx}" y="${H - 6}">Pavel Demin's original · 8 receivers on each IP${rpSplit() ? ` · inputs split: IN1 → IP A, IN2 → IP B` : ''}</text>`;
   }
-  g += `<rect class="box ${slots ? 'on' : ''}" x="410" y="54" width="110" height="52" rx="4"/>` +
-       `<text x="465" y="76" text-anchor="middle">IP A · SKRS</text>` +
-       `<text class="mut" x="465" y="94" text-anchor="middle">${svgEsc(host)}</text>` +
-       `<path class="${slots ? 'on' : ''}" d="M520 80 L 540 80"/>` +
-       `<text x="546" y="76">this decoder</text>` +
-       `<text class="mut" x="546" y="94">${slots} of ${SLOTS} slots</text>`;
-  g += `<text class="mut" x="265" y="172" text-anchor="middle">decoder bitstream: each slot its own input, frequency and rate — a phased band (Φ) one on each input; one stream to IP A</text>`;
-  svg.innerHTML = g;
+  return `<svg class="rp-diagram board" viewBox="0 0 ${W} ${H}" role="img" aria-label="the board: antennas, receivers, IPs">${g}</svg>`;
+}
+function rpDiagram() {
+  if (!cfg.data) return;
+  const list = readBands().filter((b) => b.on);
+  for (const id of ['#rp-diagram', '#bands-diagram']) {
+    const el = $(id);
+    if (el) el.innerHTML = rpOn() ? boardSvg(list) : '';
+  }
 }
 function rpRender() {
   const d = rp.d;
@@ -3189,3 +3236,171 @@ function renderRp(x, g) {
   }
   $('#rp-card-note').textContent = r && r.age_s > 60 ? `the board's last status is ${Math.round(r.age_s)} s old` : '';
 }
+
+// ---- the setup guide (Settings → Setup guide; Dan, 2026-11-27: "kolik máš
+// antén, pásem, dekodérů… a provést uživatele") ----
+// Plain questions → a plan (the stream, each band's receivers and input,
+// the modes) shown in words and in the board's diagram → the settings' form
+// filled in. Nothing is saved until the user saves.
+const WZ_STEPS = ['radio', 'ant', 'share', 'bands', 'modes', 'station', 'plan'];
+const WZ_BANDS = SEG_BANDS.map((b) => b[0]);
+const WZ_CPU = { cw: 0.13, rtty: 0.075, ft8: 0.12, ft4: 0.08, js8: 0.03, wspr: 0.02 };   // cores a band at 96 kHz, rough
+let wzAt = 0;
+const wzVal = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
+function wzState() {
+  return {
+    src: wzVal('wz-src'), host: $('#wz-host').value.trim() || 'auto', ant: Number(wzVal('wz-ant')),
+    phase: wzVal('wz-ph') === '1', share: wzVal('wz-share') === '1',
+    bands: [...document.querySelectorAll('#wz-bands input:checked')].map((c) => c.value),
+    rate: Number(wzVal('wz-rate')), eng: wzVal('wz-eng'),
+    modes: Object.fromEntries(MX_MODES.map(([k]) => [k, !!(document.querySelector(`#wz-modes input[value="${k}"]`) || {}).checked])),
+    n1: $('#wz-n1').value.trim(), n2: $('#wz-n2').value.trim(),
+    call: $('#wz-call').value.trim().toUpperCase(), loc: $('#wz-loc').value.trim().toUpperCase(),
+  };
+}
+function wzPlan(st) {
+  const rp = st.src === 'hpsdr-p1', per = rp && st.ant === 2 && st.phase ? 2 : 1, n = st.bands.length;
+  const ipCap = st.rate === 384000 ? 4 : 8, p1Cap = (st.share ? 1 : 2) * ipCap, need = n * per;
+  let stream = 'p1', fits = true;
+  if (rp && need > p1Cap) {
+    if (!st.share && need <= SLOTS) stream = 'skrs';
+    else fits = false;
+  }
+  const bands = [];
+  let a = 0;
+  for (const name of st.bands) {
+    let ip = 'a', input = 1;
+    if (rp && stream === 'skrs') input = per === 2 ? 12 : 1;
+    else if (rp && per === 2) {
+      if (st.share) input = 12;                       // both antennas on IP A, IP B left to the other program
+      else ip = 'ab';                                 // one receiver on each IP
+    } else if (rp && !st.share && a >= ipCap) ip = 'b';
+    if (rp) a += per === 2 && st.share ? 2 : 1;
+    bands.push({ name, ip, input });
+  }
+  const cpu = st.bands.length * Object.entries(WZ_CPU).reduce((t, [k, c]) => t + (st.modes[k]
+    ? c * (k === 'cw' && st.eng === 'v4' ? 3 : 1) * (k === 'cw' || k === 'rtty' ? (st.rate / 96000) * (per === 2 ? 1.3 : 1) : 1) : 0), 0);
+  return { stream, bands, fits, need, cap: stream === 'skrs' ? SLOTS : p1Cap, per, cpu };
+}
+function wzShow() {
+  const st = wzState(), step = WZ_STEPS[wzAt];
+  for (const s of document.querySelectorAll('.wz-step')) s.hidden = s.dataset.step !== step;
+  $('#wz-step-n').textContent = `${wzAt + 1} of ${WZ_STEPS.length}`;
+  $('#wz-back').disabled = wzAt === 0;
+  $('#wz-next').textContent = step === 'plan' ? 'Put it in the settings' : 'Next';
+  $('#wz-host-l').hidden = st.src !== 'hpsdr-p1';
+  $('#wz-n2-l').hidden = st.ant !== 2;
+  $('#wz-phase-q').hidden = st.ant !== 2;
+  const plan = wzPlan(st);
+  if (step === 'bands') {
+    $('#wz-cap').innerHTML = st.src !== 'hpsdr-p1' ? '' : plan.fits
+      ? `${plan.need} of ${plan.cap} ${plan.stream === 'skrs' ? 'slots of the skimmer\'s own bitstream' : `receivers${st.share ? ' of the first IP' : ''}`}` +
+        `${plan.per === 2 ? ' — a phased band takes two' : ''}`
+      : `<span class="bad">${plan.need} receivers needed, ${st.share ? `8 left beside the other program${plan.per === 2 ? ' (4 phased bands)' : ''}` : `${SLOTS} at most`} — take some bands off</span>`;
+  }
+  if (step === 'modes') $('#wz-cpu').textContent = `≈ ${plan.cpu.toFixed(1)} CPU cores for ${st.bands.length} band${st.bands.length === 1 ? '' : 's'} (a rough figure; Statistics shows the real one)`;
+  if (step === 'plan') {
+    const rp = st.src === 'hpsdr-p1', li = [];
+    if (!rp) li.push(st.src === 'hub' ? 'The bands come from the hub — it decides them; this PC decodes.' : 'A test without a radio: a synthetic CW and RTTY signal.');
+    if (rp) {
+      li.push(`The Red Pitaya at <b>${esc(st.host)}</b>, with <b>${plan.stream === 'skrs' ? 'the skimmer\'s own bitstream (24 slots)' : 'Pavel Demin\'s original receiver'}</b>` +
+        `${plan.stream === 'skrs' ? ' — after saving, install it: Red Pitaya → Install the agent' : ''}.`);
+      li.push(st.ant === 2 ? (st.phase ? `Both antennas on every band, combined (phasing) — ${st.share ? 'both on the board\'s first IP, two of its receivers a band; the second IP stays for the other program' : plan.stream === 'skrs' ? 'two slots a band' : 'one receiver on each IP a band'}.`
+        : 'Two antennas, each band on IN1 for now — choose a band\'s antenna in Bands → input.') : 'One antenna, on IN1.');
+    }
+    li.push(`${st.bands.length} band${st.bands.length === 1 ? '' : 's'}: <b>${st.bands.map(esc).join(', ') || 'none'}</b>, ${st.rate / 1000} kHz each.`);
+    li.push(`Decoded: <b>${MX_MODES.filter(([k]) => st.modes[k]).map(([, l]) => l).join(', ') || 'nothing'}</b>${st.modes.cw ? `, CW with ${st.eng === 'v4' ? 'v4.0 DeepCW' : 'v3.1'}` : ''} — about ${plan.cpu.toFixed(1)} CPU cores. Per band and with schedules: Bands → Modes and schedules.`);
+    li.push(st.call ? `Spots under <b>${esc(st.call)}</b>${st.loc ? ` from ${esc(st.loc)}` : ''}.` : '<span class="bad">No call yet — the spots need one.</span>');
+    if (rp && !plan.fits) li.push('<span class="bad">Too many bands for the receivers — go back and take some off.</span>');
+    $('#wz-plan').innerHTML = `<ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul>`;
+    $('#wz-diagram').innerHTML = rp ? wzDiagram(st, plan) : '';
+  }
+}
+// the plan's diagram: the board drawn as it would be (the form's own fields
+// stand in for a moment, then go back)
+function wzDiagram(st, plan) {
+  const keep = { stream: $('[name="rp.stream"]').value, mode: $('[name="rp.mode"]').value, type: $('[name="radio.type"]').value, rate: $('[name="radio.rate"]').value };
+  $('[name="rp.stream"]').value = plan.stream; $('[name="rp.mode"]').value = 'p1'; $('[name="radio.type"]').value = 'hpsdr-p1';
+  $('[name="radio.rate"]').value = String(st.rate);
+  const svg = boardSvg(plan.bands.map((b) => ({ ...b, on: true })));
+  $('[name="rp.stream"]').value = keep.stream; $('[name="rp.mode"]').value = keep.mode; $('[name="radio.type"]').value = keep.type;
+  $('[name="radio.rate"]').value = keep.rate;
+  return svg;
+}
+function wzOpen() {
+  if (!cfg.data) return;
+  const f = (n) => ($(`[name="${n}"]`) || {}).value || '';
+  const on = readBands().filter((b) => b.on);
+  const src = f('radio.type') || 'hpsdr-p1';
+  for (const r of document.querySelectorAll('input[name="wz-src"]')) r.checked = r.value === src;
+  $('#wz-host').value = (f('radio.host').split(',')[0] || '').split('@')[0].trim();
+  const two = on.some((b) => b.ip === 'ab' || b.input === 12 || b.input === 2) || !!f('rp.in2_name');
+  for (const r of document.querySelectorAll('input[name="wz-ant"]')) r.checked = r.value === (two ? '2' : '1');
+  const ph = on.some((b) => b.ip === 'ab' || b.input === 12);
+  for (const r of document.querySelectorAll('input[name="wz-ph"]')) r.checked = r.value === (ph || !two ? '1' : '0');
+  $('#wz-n1').value = f('rp.in1_name');
+  $('#wz-n2').value = f('rp.in2_name');
+  const busyB = rp.d && rp.d.ips && rp.d.ips[1] && rp.d.ips[1].state === 'busy' && !on.some((b) => b.ip === 'b' || b.ip === 'ab');
+  for (const r of document.querySelectorAll('input[name="wz-share"]')) r.checked = r.value === (busyB ? '1' : '0');
+  const names = new Set(on.map((b) => b.name.replace(/-\d+$/, '')));
+  $('#wz-bands').innerHTML = WZ_BANDS.map((n) => `<label><input type="checkbox" value="${n}"${names.size ? (names.has(n) ? ' checked' : '') : n !== '6m' ? ' checked' : ''}> ${n}</label>`).join('');
+  for (const r of document.querySelectorAll('input[name="wz-rate"]')) r.checked = r.value === String(Number(f('radio.rate')) === 192000 ? 192000 : 96000);
+  const any = (k) => !on.length || on.some((b) => b[k]);
+  const tips = { cw: 'Morse', rtty: '45.45 Bd', ft8: '15 s cycles', ft4: '7.5 s cycles', js8: 'all 4 speeds', wspr: 'beacons, 2 min' };
+  $('#wz-modes').innerHTML = MX_MODES.map(([k, l]) => `<label><input type="checkbox" value="${k}"${any(k) ? ' checked' : ''}> ${l}<small>${tips[k]}</small></label>`).join('');
+  for (const r of document.querySelectorAll('input[name="wz-eng"]')) r.checked = r.value === (f('decode.engine') === 'v4' ? 'v4' : 'v3');
+  $('#wz-call').value = f('feed.call');
+  $('#wz-loc').value = f('station.locator');
+  wzAt = 0;
+  wzShow();
+  $('#wizard').showModal();
+}
+function wzApply() {
+  const st = wzState(), plan = wzPlan(st);
+  const set = (n, v) => { const e = $(`[name="${n}"]`); if (e) { e.value = v; } };
+  set('radio.type', st.src);
+  if (st.src === 'hpsdr-p1') {
+    const cur = $('[name="radio.host"]').value, ppm = /@([+-]?[\d.]+)/.exec(cur);
+    set('radio.host', st.host === 'auto' ? 'auto' : `${st.host}${ppm && cur.startsWith(st.host) ? `@${ppm[1]}` : ''}`);
+    set('rp.stream', plan.stream);
+    set('rp.mode', 'p1');
+    set('rp.b_rate', '');
+  } else if (st.src === 'hub') set('radio.host', st.host === 'auto' ? 'auto' : st.host);
+  set('radio.rate', String(st.rate));
+  set('rp.in1_name', st.n1);
+  set('rp.in2_name', st.ant === 2 ? st.n2 : '');
+  if (st.modes.cw) set('decode.engine', st.eng);
+  set('feed.call', st.call);
+  set('station.locator', st.loc);
+  rpLayout();
+  const want = new Map(plan.bands.map((b) => [b.name, b]));
+  const list = readBands().map((b) => {
+    const w = want.get(b.name);
+    if (!w) return { ...b, on: false };
+    return { ...b, on: true, ip: w.ip, input: w.input, rate: 0, ...Object.fromEntries(MX_MODES.map(([k]) => [k, st.modes[k]])), engine: '' };
+  });
+  for (const [name, w] of want) {                    // a band not in the list yet (another rate's segments)
+    if (!list.some((b) => b.name === name)) list.push({ seg: false, def: 0, name, khz: '', ...defModes(), ...Object.fromEntries(MX_MODES.map(([k]) => [k, st.modes[k]])), on: true, ip: w.ip, input: w.input, worker: '' });
+  }
+  drawBands(withSegments(list, st.rate));
+  setDirty(true);
+  for (const p of ['radio', 'rp', 'bands', 'decoding', 'feed']) {
+    const b = document.querySelector(`#set-tabs button[data-pane="${p}"]`);
+    if (b) b.classList.add('chg');
+  }
+  $('#wizard').close();
+  showPane('bands');
+}
+on('#wz-open', 'click', wzOpen);
+on('#wz-close', 'click', () => $('#wizard').close());
+on('#wz-back', 'click', () => { if (wzAt > 0) { wzAt--; if (WZ_STEPS[wzAt] === 'share' && wzVal('wz-src') !== 'hpsdr-p1') wzAt--; if (WZ_STEPS[wzAt] === 'ant' && wzVal('wz-src') === 'hub') wzAt--; wzShow(); } });
+on('#wz-next', 'click', () => {
+  if (WZ_STEPS[wzAt] === 'plan') { wzApply(); return; }
+  wzAt++;
+  const src = wzVal('wz-src');                       // a worker has no antennas nor a board of its own
+  if (WZ_STEPS[wzAt] === 'ant' && src === 'hub') wzAt++;
+  if (WZ_STEPS[wzAt] === 'share' && src !== 'hpsdr-p1') wzAt++;
+  wzShow();
+});
+on('#wizard', 'change', wzShow);
+on('#wizard', 'input', (e) => { if (e.target.classList && e.target.classList.contains('upper')) e.target.value = e.target.value.toUpperCase(); });

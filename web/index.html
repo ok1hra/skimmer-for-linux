@@ -226,6 +226,9 @@
   <!--admin--><section id="tab-settings" hidden>
     <div id="set-lock" class="warnbox" hidden></div>
     <div id="set-error" class="warnbox" hidden></div>
+    <div class="wz-start" id="wz-start"><span>New here, or a new antenna, another band?</span>
+      <button type="button" class="small primary" id="wz-open">Setup guide</button>
+      <span class="mut">a few questions — it fills the settings in, you check them and save</span></div>
     <form id="settings" autocomplete="off">
       <div class="set-tabs" id="set-tabs" role="tablist">
         <button type="button" role="tab" data-pane="radio">Radio</button>
@@ -305,7 +308,7 @@
         </div>
         <fieldset id="rp-card" class="rp-only">
           <legend>Red Pitaya <span class="mut" id="rp-sub">…</span></legend>
-          <svg id="rp-diagram" class="rp-diagram" viewBox="0 0 660 176" role="img" aria-label="the board's inputs, receiver sets, IPs and who takes them"></svg>
+          <div id="rp-diagram" class="rp-diag"></div>
           <div id="rp-state" class="rp-state mut"></div>
           <div class="rp-actions">
             <input type="password" id="rp-pw" placeholder="root password (once)" autocomplete="off" hidden>
@@ -343,6 +346,7 @@
       <div class="set-pane" data-pane="bands" role="tabpanel" hidden>
         <fieldset>
           <legend>Bands <span class="mut" id="band-count"></span></legend>
+          <div id="bands-diagram" class="rp-diag rp-only"></div>
           <div class="wrap"><table class="grid bands-edit">
             <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the board's IP: A = receivers 1–8, B = 9–16 (8 each)">IP</th><th class="rp-only" title="the ADC input (needs the decoder agent on the board)">input</th><th class="skrs-only" title="the band's own rate (SKRS); empty = the Rate above">rate</th><th title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th></th></tr></thead>
             <tbody id="band-rows"></tbody>
@@ -697,6 +701,75 @@
   <span id="updated"></span>
 </footer>
 <!-- About: a palette over the page, for everyone -->
+<dialog id="wizard" class="about wizard" aria-labelledby="wz-title">
+  <div class="ab-head"><span id="wz-title" class="ab-title">Setup guide</span>
+    <span class="ab-ver mut" id="wz-step-n"></span>
+    <button type="button" class="ab-close" id="wz-close" title="close — nothing changes" aria-label="close">×</button></div>
+  <div class="ab-body" id="wz-body">
+    <section class="wz-step" data-step="radio">
+      <h3>Where does the signal come from?</h3>
+      <label class="wz-opt"><input type="radio" name="wz-src" value="hpsdr-p1" checked> <b>A Red Pitaya</b> on this network
+        <small>the SDR this skimmer runs on (STEMlab 122.88-16 SDR with Pavel Demin's image)</small></label>
+      <label class="wz-opt"><input type="radio" name="wz-src" value="hub"> <b>Another skimmer</b> passes me its bands
+        <small>this PC only decodes; the other one (the hub) owns the radio and says which bands</small></label>
+      <label class="wz-opt"><input type="radio" name="wz-src" value="mock"> <b>No radio</b> — a test with a synthetic signal</label>
+      <label class="wz-f" id="wz-host-l">The Red Pitaya's address <input id="wz-host" placeholder="auto" spellcheck="false">
+        <small>auto = the first free Red Pitaya the skimmer finds on the network; or its IP address, e.g. 192.168.1.21</small></label>
+    </section>
+    <section class="wz-step" data-step="ant" hidden>
+      <h3>How many antennas are connected to the Red Pitaya?</h3>
+      <div class="wz-row"><label class="wz-opt big"><input type="radio" name="wz-ant" value="1" checked> <b>One</b> <small>on IN1, the rightmost input</small></label>
+        <label class="wz-opt big"><input type="radio" name="wz-ant" value="2"> <b>Two</b> <small>on IN1 and IN2</small></label></div>
+      <div class="wz-row"><label class="wz-f">IN1 is <input id="wz-n1" maxlength="24" placeholder="e.g. Vertical"></label>
+        <label class="wz-f" id="wz-n2-l">IN2 is <input id="wz-n2" maxlength="24" placeholder="e.g. RX loop"></label></div>
+      <div id="wz-phase-q">
+        <h3>Combine the two antennas on each band (phasing)?</h3>
+        <label class="wz-opt"><input type="radio" name="wz-ph" value="1" checked> <b>Yes</b> — weak stations come up, noise and interference that differ between
+          the antennas are cancelled, channel by channel <small>each band then takes two receivers (one per antenna)</small></label>
+        <label class="wz-opt"><input type="radio" name="wz-ph" value="0"> <b>No</b> — each band listens to one antenna <small>you pick which one per band later (Bands → input)</small></label>
+      </div>
+    </section>
+    <section class="wz-step" data-step="share" hidden>
+      <h3>Does another program use this Red Pitaya too?</h3>
+      <label class="wz-opt"><input type="radio" name="wz-share" value="1"> <b>Yes</b> — e.g. CW Skimmer Server or an SDR program
+        <small>this skimmer then keeps to the board's first IP (8 receivers) and leaves the second one to it</small></label>
+      <label class="wz-opt"><input type="radio" name="wz-share" value="0" checked> <b>No</b> — the board is this skimmer's
+        <small>both IPs, 16 receivers; with more bands than that, the skimmer's own bitstream (24, each its own width)</small></label>
+    </section>
+    <section class="wz-step" data-step="bands" hidden>
+      <h3>Which bands?</h3>
+      <div class="wz-bands" id="wz-bands"></div>
+      <h3>How wide on each band?</h3>
+      <div class="wz-row"><label class="wz-opt"><input type="radio" name="wz-rate" value="96000" checked> <b>96 kHz</b> <small>the CW and digital part of a band — the usual</small></label>
+        <label class="wz-opt"><input type="radio" name="wz-rate" value="192000"> <b>192 kHz</b> <small>more of the band; twice the CPU</small></label></div>
+      <div class="wz-cap" id="wz-cap"></div>
+    </section>
+    <section class="wz-step" data-step="modes" hidden>
+      <h3>What to decode on them?</h3>
+      <div class="wz-modes" id="wz-modes"></div>
+      <h3>CW decoder</h3>
+      <label class="wz-opt"><input type="radio" name="wz-eng" value="v3" checked> <b>v3.1</b> — classical, light on the CPU</label>
+      <label class="wz-opt"><input type="radio" name="wz-eng" value="v4"> <b>v4.0 DeepCW</b> — a neural network: 3–5 dB deeper, far better in fading, about 3× the CPU of v3</label>
+      <div class="wz-cap" id="wz-cpu"></div>
+    </section>
+    <section class="wz-step" data-step="station" hidden>
+      <h3>Your station</h3>
+      <label class="wz-f">Call <input id="wz-call" class="upper" placeholder="YOURCALL" autocapitalize="characters">
+        <small>the spots go out under it (the telnet feed, the RBN, PSK Reporter, WSPRnet)</small></label>
+      <label class="wz-f">Locator <input id="wz-loc" class="upper" maxlength="6" placeholder="JN79" autocapitalize="characters">
+        <small>the centre of the map, the distances; its first 4 characters go to PSK Reporter and WSPRnet, and give sunrise and sunset for the schedules</small></label>
+    </section>
+    <section class="wz-step" data-step="plan" hidden>
+      <h3>The plan</h3>
+      <div id="wz-plan"></div>
+      <div id="wz-diagram" class="rp-diag"></div>
+      <p class="mut">"Put it in the settings" fills the tabs in — nothing is saved yet. Look them over (Bands has the details),
+        then <b>Save and restart</b>.</p>
+    </section>
+  </div>
+  <div class="wz-foot"><button type="button" id="wz-back" class="small">Back</button>
+    <button type="button" id="wz-next" class="small primary">Next</button></div>
+</dialog>
 <dialog id="about" class="about" aria-labelledby="about-title">
   <div class="ab-head"><span id="about-title" class="ab-title">About Skimmer for Linux</span>
     <span class="ab-ver mut" id="about-ver"></span>
