@@ -302,7 +302,8 @@ half of what real air toggles. What came off:
 
 And the skimmer spares the board what it does not use (Dan, 2026-11-27):
 a band it does not decode — paused by a thermal guard, the v4 load guard,
-outside its `utc=` window — has its slots off on the board (SKRC 4, the
+outside its `utc=` window, parked as closed (`[idle]`: no spot for an
+hour, tested every 30 min) — has its slots off on the board (SKRC 4, the
 agent's slot off: no DSP, no DMA, no datagram); `[thermal] fpga_limit_c`
 (82 °C) runs the thermal guard a second time on the board's own reading.
 The Zynq's commercial grade is specified to 85 °C junction.

@@ -213,7 +213,12 @@ here; what was done and why is in git.
   recording) → the source → SKRC 4, the slot off. A band's `utc=HHMM-HHMM`
   pauses it outside the window ("schedule"); `[thermal] fpga_limit_c` (82)
   is the thermal guard once more on the board's FPGA reading (a second
-  governor, "fpga-hot"). Settings → Red Pitaya installs it
+  governor, "fpga-hot"; the guards skip a band the other has off);
+  `[idle]` (Settings → Closed bands, off by default) parks a band without
+  a spot for after_min (60), tested every 30 min for 5 ("idle").
+  Statistics → Red Pitaya shows each band's slots on/off (`rp_bands`).
+  The PC needs `net.core.rmem_max` ≥ 8 MB (16 MB in
+  /etc/sysctl.d; `--install-service` offers it, the page warns locally). Settings → Red Pitaya installs it
   (the .bit in `fpga/bin/`, shipped like the agent; `--redpitaya
   install-fpga|install-stock`); Statistics shows the ADC peaks and clips.
 - **`meson test` = 49 gates** (DeepCW skips without the model, golden skips
