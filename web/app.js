@@ -2776,9 +2776,10 @@ function renderRp(x, g) {
   }
   for (const [k, ip] of ((r && r.ips) || []).entries()) {
     const name = `IP ${k ? 'B' : 'A'}`;
+    const skrsHere = !k && rb && rb.length && !ip.streaming;   /* SKRS goes out from IP A */
     const what = ip.streaming
       ? `${ip.receivers} × ${fmt((ip.rate || 0) / 1000)} kHz${ip.mbps != null ? ` · ${fmt(ip.mbps, 1)} Mb/s` : ''}`
-      : '<span class="mut">idle</span>';
+      : skrsHere ? `SKRS${ip.mbps != null ? ` · ${fmt(ip.mbps, 1)} Mb/s` : ''}` : '<span class="mut">idle</span>';
     tile(name, what, `${ip.host || ''}${ip.client ? ` → ${ip.client}` : ''}${ip.link_mbps ? ` · link ${ip.link_mbps} Mb/s` : ''}` +
       `${ip.overflows ? ` · FIFO overflows ${ip.overflows}` : ''}${ip.orphan_stops ? ` · orphans stopped ${ip.orphan_stops}` : ''}`);
   }
