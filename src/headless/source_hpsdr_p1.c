@@ -52,6 +52,7 @@
 #include "source.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -742,9 +743,18 @@ static void p1_status(SkimIqSource *s, SkimIqSourceStatus *o) {
   o->ppm = p->ppm_now;
   o->packets = p->rp ? skim_hpsdr_client_packets(p->rp) : 0;
   o->lost_frames = p->rp ? skim_hpsdr_client_lost_frames(p->rp) : 0;
+  /* SKRS: every stream loses on its own — the frames lost of them all, as
+   * band 0's frames (lost_pct is lost over band 0's frames): Σlost · r0/Σr;
+   * a plain sum read 13 streams' losses against one band's (2026-11-27:
+   * "9.8 %" that was 0.7 %) */
+  double lost = 0, rsum = 0;
   for (guint id = 0; p->skrs && id < p->nids; id++) {
     o->packets += skim_rp_stream_datagrams(p->skrs, id);
-    o->lost_frames += skim_rp_stream_lost_frames(p->skrs, id);
+    lost += (double)skim_rp_stream_lost_frames(p->skrs, id);
+    rsum += p->base.cfg->band[p->id_band[id]].rate;
+  }
+  if (p->skrs && p->nids && rsum > 0) {
+    o->lost_frames += (guint64)llround(lost * p->base.cfg->band[p->id_band[0]].rate / rsum);
   }
   if (p->b.cl) {
     o->packets += skim_hpsdr_client_packets(p->b.cl);
