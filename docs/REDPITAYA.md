@@ -110,7 +110,18 @@ with its hardware index. Agent 0.6 tells it from the stock one by its
 status word (`--fpga auto`), serves both P1 instances on its slots
 exactly as on stock, and adds SKRS — every slot at its own rate to the
 skimmer (`[rp] stream=skrs`). The design, the register map, the wire and
-the measurements are in `docs/FPGA.md`. On stock the agent behaves as 0.5.
+the measurements are in `docs/FPGA.md`. On stock the agent behaves as 0.5
+(its look for the status word is a bus error there — caught since
+2026-11-27, it killed 0.6 at once before).
+
+**The PC's UDP buffer.** 13 SKRS streams are ~5 600 datagrams/s
+(7.6 MB/s) on one socket; Debian's `net.core.rmem_max` (208 kB) holds
+~30 ms of them, and hra2 lost 0.1–0.3 % of the IQ with all bands on. The
+client asks for 8 MB (`SO_RCVBUFFORCE` when allowed, else up to
+rmem_max); `/etc/sysctl.d/90-skimmer-for-linux.conf` with
+`net.core.rmem_max=16777216` gives it. `--install-service` offers to
+write it (sudo, on a yes), the log and the Status page (local users)
+say when it is under 8 MB (`service.h`: `skim_hd_rmem_max`).
 
 ## Both IPs for the skimmer (config, `source_hpsdr_p1.c`)
 

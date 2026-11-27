@@ -71,6 +71,7 @@
   <section id="tab-status">
     <div id="rollback" class="warnbox" hidden></div>
     <div id="dcw-warn" class="warnbox" hidden></div>
+    <div id="rmem-warn" class="warnbox" hidden></div>
     <div class="st-top">
       <div class="st-map"><div class="st-split" id="st-split" title="drag: the map wider or narrower"></div><h2>Spots · last <span id="map-age" class="seg age-seg" title="the age of the spots the map, the bands and the DX cluster show"><button type="button" data-age="5">5</button><button type="button" data-age="10">10</button><button type="button" data-age="15">15</button><button type="button" data-age="30" class="on">30</button></span> min <span class="mut">azimuthal, distance and bearing true from the centre</span></h2>
         <div id="skmap"></div></div>
@@ -152,6 +153,7 @@
       <div class="legend" id="legend-temp"></div><div class="chart" id="chart-temp"></div></div>
     <div class="chart-card" id="card-rp" hidden><h2>Red Pitaya <span class="mut" id="rp-card-sub"></span></h2>
       <div class="tiles rp-tiles" id="rp-tiles"></div>
+      <div class="rp-slots" id="rp-slots" hidden></div>
       <p class="sub mut">the board's FPGA in the hottest minute of each bucket (the Zynq-7020 is rated to 85 °C); below, the Mb/s each IP sent — every client's, not only this decoder's</p>
       <div class="legend" id="legend-rptemp"></div><div class="chart" id="chart-rptemp"></div>
       <div class="legend" id="legend-rpnet"></div><div class="chart" id="chart-rpnet"></div>
@@ -325,7 +327,7 @@
         <fieldset>
           <legend>Bands <span class="mut" id="band-count"></span></legend>
           <div class="wrap"><table class="grid bands-edit">
-            <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the board's IP: A = receivers 1–8, B = 9–16 (8 each)">IP</th><th class="rp-only" title="the ADC input (needs the decoder agent on the board)">input</th><th class="skrs-only" title="the band's own rate (SKRS); empty = the Rate above">rate</th><th>CW</th><th>engine</th><th>RTTY</th><th title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th></th></tr></thead>
+            <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the board's IP: A = receivers 1–8, B = 9–16 (8 each)">IP</th><th class="rp-only" title="the ADC input (needs the decoder agent on the board)">input</th><th class="skrs-only" title="the band's own rate (SKRS); empty = the Rate above">rate</th><th>CW</th><th>engine</th><th>RTTY</th><th title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th title="received only in this UTC window (HHMM-HHMM, across midnight too); empty = always">UTC</th><th></th></tr></thead>
             <tbody id="band-rows"></tbody>
           </table></div>
           <datalist id="worker-names"></datalist>
@@ -374,7 +376,20 @@
               <small>a band paused this long is tested in place of the band with the fewest spots; 0 = never (10 at least)</small></label>
             <label>Test for min <input name="thermal.probe_min" inputmode="numeric" placeholder="5">
               <small>with more spots a minute than that band had (2 at least) the two change places, else each goes back</small></label>
+            <label>Red Pitaya FPGA °C <input name="thermal.fpga_limit_c" inputmode="decimal" placeholder="82">
+              <small>the same guard on the board's FPGA (its agent's reading, a managed board) — on whether the box above is ticked or not; on the decoder bitstream a paused band's slots are off, so it cools the board. The Zynq is specified to 85 °C; empty = 82, 0 = off</small></label>
             <small class="note-s">Over the limit now and for 3 of the last 5 min (a dip under it does not start the count again): the band with the fewest spots in the last 30 min stops decoding (CW and RTTY); still hot 10 min later, the next — one band always stays. A paused band has no spots, so it is tested now and then: a band that opened takes the place of the quietest. The drop each pause brought is shown on Status.</small>
+          </fieldset>
+          <fieldset>
+            <legend>Closed bands</legend>
+            <label class="check"><input type="checkbox" name="idle.enabled"> park a band that spots nothing</label>
+            <label>After min <input name="idle.after_min" inputmode="numeric" placeholder="60">
+              <small>a band that decodes without a single CW or RTTY spot this long is parked — off, and on the decoder bitstream its slots too, so it costs neither this PC nor the Red Pitaya (10 at least)</small></label>
+            <label>Test every min <input name="idle.probe_every_min" inputmode="numeric" placeholder="30">
+              <small>a parked band is switched on for a test this often (10 at least)</small></label>
+            <label>Test for min <input name="idle.probe_min" inputmode="numeric" placeholder="5">
+              <small>with a spot in it the band stays on, else it is parked again</small></label>
+            <small class="note-s">Not every band is open at once: at night 10 m and 6 m are usually silent, at noon 160 m. A parked band shows "(closed)" on Status. One band always stays on, one test at a time.</small>
           </fieldset>
           <fieldset>
             <legend>RTTY palette</legend>

@@ -731,3 +731,8 @@ char *skim_hd_ft8_decodes_json(SkimHdFt8 *f, double dial_hz, gint64 since_ms) {
   g_string_append(s, "]}");
   return g_string_free(s, FALSE);
 }
+
+/* Does receiver b hold one of its dials (its IQ is wanted)? */
+gboolean skim_hd_ft8_band_used(SkimHdFt8 *f, guint b) {
+  return f && b < G_N_ELEMENTS(f->by_band) && f->by_band[b] && f->by_band[b]->len > 0;
+}

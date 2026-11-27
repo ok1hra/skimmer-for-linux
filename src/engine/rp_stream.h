@@ -40,8 +40,9 @@ typedef struct _SkimRpStream SkimRpStream;
 
 /* Stream id's IQ: nframes interleaved I/Q in TRUE orientation, the block's
  * first frame at hardware index idx of epoch; within an epoch the frames
- * are contiguous (a lost datagram zero-filled by the index). Fires on the
- * client's receive thread. */
+ * are contiguous (a lost datagram zero-filled by the index). Fires on one
+ * of the client's work threads (a stream always on the same one, its
+ * datagrams in arrival order; streams of one band may be on two). */
 typedef void (*SkimRpStreamCb)(guint id, const float *iq, guint nframes, double rate,
                                double centre_hz, guint32 epoch, guint64 idx, gpointer user);
 /* The stream stopped arriving (2 s without a datagram). Once, on the
@@ -59,11 +60,25 @@ void          skim_rp_stream_set_closed_cb(SkimRpStream *s, SkimRpStreamClosedCb
  * FALSE (the board refused: not enough free slots, another SKRS client). */
 gboolean skim_rp_stream_start(SkimRpStream *s, const SkimRpStreamSpec *specs, guint n,
                               double clock_ppm, GError **error);
-/* Stop (SKRC stop) and join the receive thread. Idempotent. */
+/* Stop (SKRC stop) and join the receive and work threads (what the ring
+ * still holds is handed on first). Idempotent. */
 void     skim_rp_stream_stop(SkimRpStream *s);
+
+/* Which streams run (bit i = stream i; the start runs them all). A stream
+ * that does not keeps its slot on the board but the slot is off — no DSP,
+ * no datagrams; switched on again it starts a new run (no loss counted).
+ * Sent at once and with every keep-alive. Any thread. */
+void     skim_rp_stream_set_active(SkimRpStream *s, guint32 mask);
+guint32  skim_rp_stream_active(SkimRpStream *s);
 
 guint64  skim_rp_stream_datagrams(SkimRpStream *s, guint id);
 guint64  skim_rp_stream_lost_frames(SkimRpStream *s, guint id);
+guint64  skim_rp_stream_frames(SkimRpStream *s, guint id);      /* received */
+/* Datagrams a work thread's ring had no room for (it fell ≈ 3 s
+ * behind), and the socket buffer the kernel gave (bytes; capped by
+ * net.core.rmem_max unless the process may force it). */
+guint64  skim_rp_stream_ring_drops(SkimRpStream *s);
+int      skim_rp_stream_rcvbuf(SkimRpStream *s);
 /* The board's ADC clipped (IN1 bit 0, IN2 bit 1) since its last sync. */
 guint    skim_rp_stream_clips(SkimRpStream *s);
 const char *skim_rp_stream_device(SkimRpStream *s);   /* "Red Pitaya 192.168.1.21 (SKRS)" */

@@ -127,6 +127,17 @@ static const char DEFAULT_CONFIG[] =
   "# in place of the band with the fewest spots; with more spots a minute the\n"
   "# two change places, else each goes back (probe_every_min=0: never)\n"
   "enabled=false\nlimit_c=\n#average_min=5\n#restore_margin_c=3\n#probe_every_min=30\n#probe_min=5\n"
+  "# the same for the Red Pitaya's FPGA (the agent's XADC reading, the board\n"
+  "# managed): over fpga_limit_c the band with the fewest spots is paused and,\n"
+  "# on the skimmer's own bitstream, its slots are off — whether enabled or\n"
+  "# not (the Zynq is specified to 85 C). Empty = 82, 0 = off\n"
+  "#fpga_limit_c=82\n"
+  "\n[idle]\n# park the bands that spot nothing (not all are ever open at once): a band\n"
+  "# that decodes without a single CW/RTTY spot for after_min minutes is off —\n"
+  "# on the skimmer's own bitstream its slots too, so it costs neither this PC\n"
+  "# nor the Red Pitaya; every probe_every_min minutes it is on for probe_min,\n"
+  "# and stays on if it spotted. One band always stays on\n"
+  "enabled=false\n#after_min=60\n#probe_every_min=30\n#probe_min=5\n"
   "\n[archive]\n# every spot the feed sends, kept in this directory: a gzip file a UTC\n"
   "# day, YYYYMMDD-spots.gz (zcat reads it), a tab-separated line a spot;\n"
   "# empty = off\ndir=\n"
@@ -431,7 +442,18 @@ char *skim_hd_band_modes(const SkimHdBand *b, SkimCwEngine dflt) {
   if (b->phase_mode >= 0) {
     g_string_append_printf(s, " phase=%s", phase_mode_name((SkimPhaseMode)b->phase_mode));
   }
+  if (b->utc_from >= 0) {
+    g_string_append_printf(s, " utc=%02d%02d-%02d%02d", b->utc_from / 60, b->utc_from % 60,
+                           b->utc_to / 60, b->utc_to % 60);
+  }
   return g_string_free(s, FALSE);
+}
+
+gboolean skim_hd_band_scheduled_off(const SkimHdBand *b, guint m) {
+  if (b->utc_from < 0) { return FALSE; }
+  const guint f = (guint)b->utc_from, t = (guint)b->utc_to;
+  const gboolean in = f < t ? (m >= f && m < t) : (m >= f || m < t);
+  return !in;
 }
 
 char *skim_hd_config_set_phase(const char *text, gsize len, const char *band, gint mode,
@@ -496,6 +518,7 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
                            SkimCwEngine dflt, const char *path, GError **error) {
   g_strlcpy(b->name, name, sizeof(b->name));
   b->phase_mode = -1;
+  b->utc_from = b->utc_to = -1;
   b->fixed_gain_db = b->fixed_phase_deg = NAN;
   for (guint k = 0; k < 3; k++) { b->mem[k][0] = b->mem[k][1] = NAN; }
   char *v = g_strstrip(g_strdup(value));
@@ -565,6 +588,24 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
         } else {
           b->own_rate = (guint)r;
         }
+      } else if (g_str_has_prefix(t, "utc=")) {
+        /* received only in this UTC window (HHMM-HHMM or HH-HH; across
+         * midnight too): outside it the band is paused — "schedule" —
+         * and on the skimmer's bitstream its slots are off (Dan,
+         * 2026-11-27) */
+        guint h1 = 0, m1 = 0, h2 = 0, m2 = 0;
+        const char *v = t + 4;
+        const gsize l = strlen(v);
+        gboolean got = FALSE;
+        if (l == 9 && v[4] == '-' && sscanf(v, "%2u%2u-%2u%2u", &h1, &m1, &h2, &m2) == 4) { got = TRUE; }
+        else if (l == 5 && v[2] == '-' && sscanf(v, "%2u-%2u", &h1, &h2) == 2) { got = TRUE; }
+        if (!got || h1 > 24 || h2 > 24 || m1 > 59 || m2 > 59 || (h1 == 24 && m1) || (h2 == 24 && m2) ||
+            (h1 * 60 + m1) % 1440 == (h2 * 60 + m2) % 1440) {
+          ok = bad(error, path, "band %s: %s (utc=HHMM-HHMM or HH-HH, two different times)", name, t);
+        } else {
+          b->utc_from = (gint16)((h1 * 60 + m1) % 1440);
+          b->utc_to = (gint16)((h2 * 60 + m2) % 1440);
+        }
       } else if (g_str_has_prefix(t, "phase=")) {
         SkimPhaseMode pm;
         if (!phase_mode_parse(t + 6, &pm)) {
@@ -574,7 +615,7 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
         }
       } else {
         ok = bad(error, path, "band %s: mode \"%s\" (cw, cw:v3, cw:v4, cw:v2, cw:deepcw, rtty, off, "
-                 "@worker, ip=a|b|ab, in=1|2, rate=…, phase=…)", name, t);
+                 "@worker, ip=a|b|ab, in=1|2, rate=…, phase=…, utc=…)", name, t);
       }
     }
     g_strfreev(m);
@@ -1052,8 +1093,13 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
         /* 0 = no rotation; else 10 min at least — a pause's drop is measured
          * 10 min after it */
         !opt_num(kf, "thermal", "probe_every_min", 30, 0, 1440, TRUE, &pev, path, error) ||
-        !opt_num(kf, "thermal", "probe_min", 5, 1, 30, TRUE, &pmin, path, error)) {
+        !opt_num(kf, "thermal", "probe_min", 5, 1, 30, TRUE, &pmin, path, error) ||
+        !opt_num(kf, "thermal", "fpga_limit_c", 82, 0, 100, FALSE, &h->thermal_fpga_limit_c, path,
+                 error)) {
       return FALSE;
+    }
+    if (h->thermal_fpga_limit_c > 0 && h->thermal_fpga_limit_c < 50) {
+      return bad(error, path, "[thermal] fpga_limit_c: 0 (off), or 50 to 100");
     }
     if (pev > 0 && pev < 10) {
       return bad(error, path, "[thermal] probe_every_min: 0, or 10 to 1440");
@@ -1062,6 +1108,20 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     h->thermal_average_min = (guint)avg;
     h->thermal_probe_every_min = (guint)pev;
     h->thermal_probe_min = (guint)pmin;
+  }
+
+  {
+    /* [idle] (governor.h) */
+    double after, every, len;
+    if (!opt_bool(kf, "idle", "enabled", FALSE, &h->idle, path, error) ||
+        !opt_num(kf, "idle", "after_min", 60, 10, 1440, TRUE, &after, path, error) ||
+        !opt_num(kf, "idle", "probe_every_min", 30, 10, 1440, TRUE, &every, path, error) ||
+        !opt_num(kf, "idle", "probe_min", 5, 1, 30, TRUE, &len, path, error)) {
+      return FALSE;
+    }
+    h->idle_after_min = (guint)after;
+    h->idle_probe_every_min = (guint)every;
+    h->idle_probe_min = (guint)len;
   }
 
   {
@@ -1599,7 +1659,8 @@ const char *const SKIM_HD_EDITABLE[] = {
   "status.console_s", "status.http_port",
   "record.bands", "record.minutes", "record.dir", "record.start_utc",
   "archive.dir", "visitors.login", "visitors.free_from", "thermal.enabled", "thermal.limit_c", "thermal.average_min",
-  "thermal.restore_margin_c", "thermal.probe_every_min", "thermal.probe_min",
+  "thermal.restore_margin_c", "thermal.probe_every_min", "thermal.probe_min", "thermal.fpga_limit_c",
+  "idle.enabled", "idle.after_min", "idle.probe_every_min", "idle.probe_min",
   "filter.call", "filter.regex", "filter.mycall", "filter.mycall_diff", "filter.bad",
   "rtty_palette.open_on_spot", "rtty_palette.bandwidth", "rtty_palette.autotune", "rtty_palette.afc",
   "rtty_palette.afc_max_hz", "rtty_palette.afc_rate", "rtty_palette.reverse", "rtty_palette.usos",

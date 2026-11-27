@@ -696,3 +696,8 @@ void skim_hd_waterfall_free(SkimHdWaterfall *w) {
   g_free(w->band);
   g_free(w);
 }
+
+/* Does anybody watch band b now? */
+gboolean skim_hd_waterfall_watched(SkimHdWaterfall *w, guint b) {
+  return w && b < w->nb && g_atomic_int_get(&w->band[b].nsubs) > 0;
+}

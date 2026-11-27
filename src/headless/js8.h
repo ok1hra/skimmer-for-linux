@@ -116,6 +116,8 @@ SkimHdJs8 *skim_hd_js8_new(const SkimHdJs8Config *cfg, guint nb, const char *con
                            const double *centres, const double *rates);
 void       skim_hd_js8_free(SkimHdJs8 *j);
 void       skim_hd_js8_push(SkimHdJs8 *j, guint b, const float *iq, guint n);
+/* Does receiver b hold one of its dials (its IQ is wanted)? NULL: no. */
+gboolean skim_hd_js8_band_used(SkimHdJs8 *j, guint b);
 void       skim_hd_js8_push_at(SkimHdJs8 *j, guint b, const float *iq, guint n, gint64 t_end_us);
 /* Waits until every handed-over period is decoded (the bench, the gates). */
 void       skim_hd_js8_drain(SkimHdJs8 *j);

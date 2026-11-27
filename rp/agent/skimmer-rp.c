@@ -58,6 +58,7 @@
 #endif
 #include <poll.h>
 #include <pthread.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -171,13 +172,29 @@ static void logf_(const char *fmt, ...) {
 /* --fpga: which bitstream the board runs (start.sh loaded it) */
 static int fpga_opt = 0;             /* 0 auto, 1 stock, 2 skrf, 3 skrf simulated */
 
+/* auto's look at SK_STS_ADDR: on Pavel's bitstream nothing answers there and
+ * the read is a synchronous external abort — SIGBUS (seen on rp-f08908,
+ * 2026-11-27: agent 0.6 died at once on his bitstream) — so it is caught */
+static sigjmp_buf probe_jb;
+static void probe_bus(int sig) { (void)sig; siglongjmp(probe_jb, 1); }
+
 static void hw_map(void) {
   if (fpga_opt == 0 && !hw.sim) {    /* auto: the skimmer's bitstream says SKRF */
     int fd = open("/dev/mem", O_RDWR | O_SYNC);
     if (fd < 0) { perror("/dev/mem"); exit(1); }
     volatile uint32_t *st = mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, SK_STS_ADDR);
-    fpga_opt = st != MAP_FAILED && st[0] == 0x46524B53u ? 2 : 1;
-    if (st != MAP_FAILED) { munmap((void *)st, 4096); }
+    volatile uint32_t magic = 0;
+    if (st != MAP_FAILED) {
+      struct sigaction sa, old;
+      memset(&sa, 0, sizeof(sa));
+      sa.sa_handler = probe_bus;
+      sigemptyset(&sa.sa_mask);
+      sigaction(SIGBUS, &sa, &old);
+      if (sigsetjmp(probe_jb, 1) == 0) { magic = st[0]; }
+      sigaction(SIGBUS, &old, NULL);
+      munmap((void *)st, 4096);
+    }
+    fpga_opt = magic == 0x46524B53u ? 2 : 1;
     close(fd);
   }
   if (fpga_opt >= 2) {               /* registers are shadows; the slots get them */
@@ -332,7 +349,7 @@ static unsigned fifo_count(Inst *in) {
   if (!hw.sim) { return *in->cntr[0]; }
   const double avail = (mono_ns() * 1e-9 - hw.t0[in->k]) * rate_hz(in) - (double)hw.taken[in->k];
   const double halves = avail * 2;
-  return halves >= 4095 ? 4095 : halves <= 0 ? 0 : (unsigned)halves;
+  return halves >= 65535 ? 65535 : halves <= 0 ? 0 : (unsigned)halves;
 }
 
 static uint64_t sim_sample(double rate, int rx, int in2, uint64_t t) {
@@ -451,7 +468,8 @@ typedef struct {
   /* what the reader saw */
   uint64_t          words, ticks, peak_words, unknown, overruns, syncs;
   unsigned          flags, peak1, peak2, clips;
-  uint64_t          clip_n[2];         /* peak windows (256 ticks) IN1, IN2 clipped */
+  uint64_t          clip_n[2];         /* 5-ms windows with a full-scale sample */
+  int64_t           clip_last[2];      /* … the last one (unix s, 0 = none)     */
 } Sk;
 
 static Sk sk;
@@ -491,7 +509,12 @@ static void sk_burst_copy(uint64_t *dst, const volatile uint64_t *src) {
  * rate, as SKRS datagrams — one slot a datagram:
  *   SKRC: "SKRC" ver(1)=1 cmd(1): 1 = start (n(1), then n × { id(1),
  *         hz(4, BE), rate(1: 0 = 48 … 3 = 384 k), input(1: 1|2) }),
- *         2 = stop, 3 = keep-alive (every second; 5 s without one = stop).
+ *         2 = stop, 3 = keep-alive (every second; 5 s without one = stop;
+ *         optionally followed by mask(4, BE), as 4), 4 = active (mask(4,
+ *         BE): bit i = the i-th stream of the start runs; one that does not
+ *         keeps its slot but the slot is off — no DSP, no words, no
+ *         datagrams: a band the skimmer does not decode costs the board
+ *         nothing, 2026-11-27; the start's streams all run).
  *   SKRS: "SKRS" ver(1)=1 id(1) rate(1) flags(1: bit 0 samples lost
  *         before this one, bit 1 IN1 clipped, bit 2 IN2 clipped — since
  *         the last datagram of that id) epoch(4, BE: the syncs) index(8,
@@ -525,6 +548,7 @@ typedef struct {
   int                n;
   SkrsStream         st[SK_MAX];
   uint32_t           holds;            /* slot mask SKRS holds                */
+  uint32_t           active;           /* bit i: stream i runs (SKRC 4)       */
   uint64_t           starts, timeouts;
 } Skrs;
 
@@ -545,6 +569,7 @@ static void sk_program(void) {
   uint32_t ins = 0, ena = 0, mask[4] = { 0, 0, 0, 0 };
   for (int i = 0; i < skrs.n && skrs.on; i++) {
     const SkrsStream *x = &skrs.st[i];
+    if (!((skrs.active >> i) & 1)) { continue; }        /* its slot off (SKRC 4) */
     sk.cfg[11 + x->slot] = (uint32_t)llround(x->hz / ADC_HZ * 4294967296.0);
     ena |= 1u << x->slot;
     mask[x->stage] |= 1u << x->slot;
@@ -563,11 +588,15 @@ static void sk_program(void) {
       if ((*in->sel >> r) & 1) { ins |= 1u << s; }
     }
   }
+  /* the new phase increments first (apply: the rising edge), then the
+   * slots on: from bitstream 0.4 a slot that is off holds its DDS in reset,
+   * so one switched on starts at phase 0 with its new frequency that cycle
+   * — slots switched on by one write (a phased pair) are coherent */
+  sk.cfg[0] = sk.ctrl | 2u;
+  sk.cfg[0] = sk.ctrl;
   sk.cfg[1] = ins;
   sk.cfg[2] = ena;
   for (int r = 0; r < 4; r++) { sk.cfg[3 + r] = mask[r]; }
-  sk.cfg[0] = sk.ctrl | 2u;          /* apply: the rising edge */
-  sk.cfg[0] = sk.ctrl;
   pthread_mutex_unlock(&sk.lock);
 }
 
@@ -617,7 +646,10 @@ static void sk_word(uint64_t w) {
     }
     sk.stage_idx[r] = full;
     SkSlot *x = &sk.slot[s];
-    if (x->stage != (int)r) {         /* a new rate: a new timeline             */
+    if (x->stage != (int)r || full > x->wr + 4096) {
+      /* a new rate, or the slot back from off (SKRC 4: its words stopped
+       * while the stage's index went on): a new timeline — its readers
+       * anchor afresh, nothing stale goes out */
       x->stage = (int)r;
       x->wr = full;
       __atomic_add_fetch(&x->gen, 1, __ATOMIC_SEQ_CST);
@@ -632,9 +664,11 @@ static void sk_word(uint64_t w) {
     sk.peak_words++;
     sk.peak1 = (unsigned)((w & 0xff) << 8 | ((w >> 8) & 0xff));
     sk.peak2 = (unsigned)(((w >> 16) & 0xff) << 8 | ((w >> 24) & 0xff));
-    sk.clips |= (unsigned)(w >> 32) & 3;
-    sk.clip_n[0] += (w >> 32) & 1;
-    sk.clip_n[1] += (w >> 33) & 1;
+    const unsigned cw = (unsigned)(w >> 32) & 3;   /* clipped in this window */
+    sk.clips |= cw;
+    for (int k = 0; k < 2; k++) {
+      if (cw & (1u << k)) { sk.clip_n[k]++; sk.clip_last[k] = (int64_t)time(NULL); }
+    }
     sk.flags |= (unsigned)(w >> 48) & 0xff;
   } else {
     sk.unknown++;
@@ -740,7 +774,7 @@ static void sk_init(int sim) {
     sk.sim_ring = calloc(1, SK_RING_SIZE);
     sk.ring = sk.sim_ring;
     sk.sim_sts[0] = SK_MAGIC;
-    sk.sim_sts[1] = 24u << 24 | 24u << 16 | 3u;
+    sk.sim_sts[1] = 24u << 24 | 16u << 16 | 5u;
   } else {
     int fd = open("/dev/mem", O_RDWR | O_SYNC);
     if (fd < 0) { perror("/dev/mem"); exit(1); }
@@ -859,6 +893,7 @@ static int skrs_start_locked(const struct sockaddr_in *from, const uint8_t *b, s
     x->gen = 0;
     skrs.holds |= 1u << x->slot;
   }
+  skrs.active = n >= 32 ? 0xffffffffu : (1u << n) - 1u;
   skrs.on = 1;
   skrs.last_ka_ns = mono_ns();
   skrs.starts++;
@@ -906,8 +941,21 @@ static void *skrs_ctl_thread(void *arg) {
     } else if (b[5] == 2 && same) {
       skrs_stop_locked("the client's stop");
       changed = 1;
-    } else if (b[5] == 3 && same) {
-      skrs.last_ka_ns = mono_ns();
+    } else if ((b[5] == 3 || b[5] == 4) && same) {
+      if (b[5] == 3) { skrs.last_ka_ns = mono_ns(); }
+      if (len >= 10) {
+        const uint32_t m = (uint32_t)b[6] << 24 | (uint32_t)b[7] << 16 | (uint32_t)b[8] << 8 | b[9];
+        const uint32_t all = skrs.n >= 32 ? 0xffffffffu : (1u << skrs.n) - 1u;
+        if ((m & all) != skrs.active) {
+          for (int i = 0; i < skrs.n; i++) {     /* on again: anchor afresh — what   */
+            if ((m >> i) & 1 && !((skrs.active >> i) & 1)) {  /* its slot wrote while */
+              skrs.st[i].gen = UINT32_MAX;       /* the off took effect is stale     */
+            }
+          }
+          skrs.active = m & all;
+          changed = 1;
+        }
+      }
     }
     pthread_mutex_unlock(&skrs.lock);
     if (changed) { sk_program(); }
@@ -927,6 +975,7 @@ static void *skrs_send_thread(void *arg) {
     for (int i = 0; i < skrs.n && skrs.on; i++) {
       SkrsStream *x = &skrs.st[i];
       SkSlot *sl = &sk.slot[x->slot];
+      if (!((skrs.active >> i) & 1)) { continue; }                 /* off (SKRC 4)        */
       if (sl->stage != x->stage || sl->wr == 0) { continue; }      /* not yet at its rate */
       if (sl->gen != x->gen) {                       /* (re)anchor on its timeline */
         x->gen = sl->gen;
@@ -1133,7 +1182,10 @@ static void *ep6_thread(void *arg) {
       continue;
     }
     unsigned c = fifo_count(in);
-    if (c >= 2048 || (hw.sim && hw.force_overflow[in->k])) {
+    /* the stock FIFO's depth; --sim: 8× — a gate on a loaded PC (12 on 8
+     * cores, 2026-11-27) missed 2.7 ms at 384 k and counted overflows the
+     * board never has; ctl sim-overflow forces one where a gate wants it */
+    if (c >= (hw.sim ? 16384u : 2048u) || (hw.sim && hw.force_overflow[in->k])) {
       pthread_rwlock_unlock(&fifo_rw);
       hw.force_overflow[in->k] = 0;
       in->overflows++;
@@ -1529,11 +1581,14 @@ static void status_json(FILE *f) {
   if (skrf) {
     fprintf(f, ",\"fpga\":{\"bitstream\":\"skrf\",\"version\":\"%d.%d\",\"slots\":%d,\"ticks\":%llu,"
                "\"words\":%llu,\"unknown\":%llu,\"overruns\":%llu,\"syncs\":%llu,\"flags\":%u,"
-               "\"peak_in1\":%u,\"peak_in2\":%u,\"clips\":%u,\"clip_n1\":%llu,\"clip_n2\":%llu}",
+               "\"peak_in1\":%u,\"peak_in2\":%u,\"clips\":%u,\"clip_n1\":%llu,\"clip_n2\":%llu,"
+               "\"clip_windows\":[%llu,%llu],\"clip_last\":[%lld,%lld]}",
             (sk.version >> 8) & 0xff, sk.version & 0xff, sk.nslots, (unsigned long long)sk.ticks,
             (unsigned long long)sk.words, (unsigned long long)sk.unknown, (unsigned long long)sk.overruns,
             (unsigned long long)sk.syncs, sk.flags, sk.peak1, sk.peak2, sk.clips,
-            (unsigned long long)sk.clip_n[0], (unsigned long long)sk.clip_n[1]);
+            (unsigned long long)sk.clip_n[0], (unsigned long long)sk.clip_n[1],
+            (unsigned long long)sk.clip_n[0], (unsigned long long)sk.clip_n[1],
+            (long long)sk.clip_last[0], (long long)sk.clip_last[1]);
     pthread_mutex_lock(&skrs.lock);
     char a[32] = "";
     if (skrs.on) { inet_ntop(AF_INET, &skrs.to.sin_addr, a, sizeof(a)); }
@@ -1541,8 +1596,9 @@ static void status_json(FILE *f) {
             skrs.on ? "true" : "false", a, (unsigned long long)skrs.starts, (unsigned long long)skrs.timeouts);
     for (int i = 0; i < skrs.n && skrs.on; i++) {
       const SkrsStream *x = &skrs.st[i];
-      fprintf(f, "%s{\"id\":%u,\"slot\":%d,\"hz\":%u,\"rate\":%u,\"input\":%d,\"packets\":%llu}", i ? "," : "",
-              x->id, x->slot, x->hz, 384000u >> x->stage, x->in2 ? 2 : 1, (unsigned long long)x->packets);
+      fprintf(f, "%s{\"id\":%u,\"slot\":%d,\"hz\":%u,\"rate\":%u,\"input\":%d,\"active\":%s,\"packets\":%llu}",
+              i ? "," : "", x->id, x->slot, x->hz, 384000u >> x->stage, x->in2 ? 2 : 1,
+              (skrs.active >> i) & 1 ? "true" : "false", (unsigned long long)x->packets);
     }
     fprintf(f, "]}");
     pthread_mutex_unlock(&skrs.lock);

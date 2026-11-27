@@ -76,6 +76,8 @@ typedef void (*SkimWfViewCb)(const char *visitor, gconstpointer conn, const char
 void  skim_hd_waterfall_set_view_cb(SkimHdWaterfall *w, SkimWfViewCb cb, gpointer user);
 guint skim_hd_waterfall_viewers(SkimHdWaterfall *w);
 guint skim_hd_waterfall_listeners(SkimHdWaterfall *w);
+/* Does anybody watch band b now (its IQ is wanted)? NULL: no. */
+gboolean skim_hd_waterfall_watched(SkimHdWaterfall *w, guint b);
 
 /* ---- the DSP, for the gate ---------------------------------------------------- */
 

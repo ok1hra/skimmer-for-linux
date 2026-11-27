@@ -1,7 +1,7 @@
 # The skimmer's own bitstream for the STEMlab 122.88-16 (docs/FPGA.md).
 #
 # N slots (a multiple of 4), each: input select → NCO × mixer → CIC ÷8
-# (4 stages, per I and Q); then CICs ÷20 (6 stages) each shared by 8 of
+# (3 stages, per I and Q); then CICs ÷20 (6 stages) each shared by 8 of
 # those channels; all slots through one time-shared FIR ÷2 (384 kHz) and
 # three half-bands ÷2 (192, 96, 48 kHz), unity gain; the packer takes each
 # slot at its own rate into tagged 64-bit words, the DMA writer puts them
@@ -14,8 +14,9 @@
 #   1 input: bit s = slot s on IN2      2 enable: bit s = slot s on
 #   3..6 rate masks: bit s = slot s at 384 / 192 / 96 / 48 kHz
 #   7 shifts: bits 4:0, 12:8, 20:16, 28:24 = the output shift a rate
-#   8 the ring's base address (8 MB)     9 tone phase increment
-#   10 tone amplitude (bits 15:0)        11 + s: slot s's phase increment
+#   8 the ring's base address (8 MB)     9, 10 unused (0.3's OUT1 tone:
+#     gone in 0.4 — the DAC clocked for it heated the board)
+#   11 + s: slot s's phase increment
 # sts (at 0x41000000): 0 "SKRF", 1 version (7:0 minor, 15:8 major,
 #   23:16 MIX_W, 31:24 N), 2 the writer's position (128-byte bursts),
 #   3 flags, 4 peaks (15:0 IN1, 31:16 IN2), 5–6 ticks since the sync.
@@ -26,10 +27,10 @@ if {![info exists N]} {
 # the mixer's output, the first CIC's input: whole bytes (an AXIS tdata
 # narrower than its bytes would leave the padding unconnected)
 if {![info exists MIX_W]} {
-  set MIX_W [expr {[info exists ::env(SKR_MIX_W)] ? $::env(SKR_MIX_W) : 24}]
+  set MIX_W [expr {[info exists ::env(SKR_MIX_W)] ? $::env(SKR_MIX_W) : 16}]
 }
 set VERSION_MAJOR 0
-set VERSION_MINOR 3
+set VERSION_MINOR 5
 
 if {$N % 4 != 0} { error "N must be a multiple of 4 (8 channels a shared CIC)" }
 set CH [expr {2 * $N}]
@@ -57,12 +58,6 @@ cell xilinx.com:ip:clk_wiz pll_0 {
   PRIM_SOURCE Differential_clock_capable_pin
   CLKOUT1_USED true
   CLKOUT1_REQUESTED_OUT_FREQ 122.88
-  CLKOUT2_USED true
-  CLKOUT2_REQUESTED_OUT_FREQ 245.76
-  CLKOUT2_REQUESTED_PHASE 157.5
-  CLKOUT3_USED true
-  CLKOUT3_REQUESTED_OUT_FREQ 245.76
-  CLKOUT3_REQUESTED_PHASE 202.5
   USE_RESET false
 } {
   clk_in1_p adc_clk_p_i
@@ -138,8 +133,6 @@ for {set r 0} {$r < 4} {incr r} {
 }
 cfg_slice slice_shifts 7 31 0
 cfg_slice slice_base 8 31 0
-cfg_slice slice_tone 9 31 0
-cfg_slice slice_amp 10 15 0
 
 # Create skr_ctrl
 cell skr_ctrl ctrl_0 {} {
@@ -169,6 +162,7 @@ for {set s 0} {$s < $N} {incr s} {
   # Create skr_insel
   cell skr_insel insel_$s {} {
     aclk pll_0/clk_out1
+    run_n ctrl_0/run_n
     sel ins_$s/dout
     en ena_$s/dout
     din adc_0/m_axis_tdata
@@ -191,7 +185,7 @@ for {set s 0} {$s < $N} {incr s} {
   } {
     pinc latch_$s/dout
     aclk pll_0/clk_out1
-    aresetn ctrl_0/run_n
+    aresetn insel_$s/dds_rstn
   }
 
   for {set q 0} {$q < 2} {incr q} {
@@ -215,11 +209,14 @@ for {set s 0} {$s < $N} {incr s} {
       CLK pll_0/clk_out1
     }
 
-    # Create cic_compiler: ÷8, 122.88 → 15.36 MS/s
+    # Create cic_compiler: ÷8, 122.88 → 15.36 MS/s. 0.5: 3 stages (alias
+    # rejection at the 384-k edge 113 dB, was 151) on a 16-bit mixer (was
+    # 24: its quantization is 21 dB under the ADC's own noise in a CW
+    # channel) — a slot cost 0.73 °C on rp-f08908, the CIC half of it
     cell xilinx.com:ip:cic_compiler cic_$c {
       INPUT_DATA_WIDTH.VALUE_SRC USER
       FILTER_TYPE Decimation
-      NUMBER_OF_STAGES 4
+      NUMBER_OF_STAGES 3
       SAMPLE_RATE_CHANGES Fixed
       FIXED_OR_INITIAL_RATE 8
       INPUT_SAMPLE_FREQUENCY 122.88
@@ -438,61 +435,7 @@ cell xilinx.com:ip:xlconcat concat_sts {
   dout hub_0/sts_data
 }
 
-# DAC: the OUT1 test tone (docs/PHASING.md, "Calibration")
-
-# Create dds
-cell dds dds_tone {
-  NEGATIVE_SINE TRUE
-} {
-  pinc slice_tone/dout
-  aclk pll_0/clk_out1
-  aresetn rst_0/peripheral_aresetn
-}
-
-cell port_slicer tone_slice {
-  DIN_WIDTH 48 DIN_FROM 23 DIN_TO 0
-} {
-  din dds_tone/dout
-}
-
-# Create dsp48
-cell dsp48 mult_tone {
-  A_WIDTH 24
-  B_WIDTH 16
-  P_WIDTH 14
-} {
-  A tone_slice/dout
-  B slice_amp/dout
-  CLK pll_0/clk_out1
-}
-
-cell constant const_dac {
-  CONST_WIDTH 18
-  CONST_VALUE 0
-}
-
-cell xilinx.com:ip:xlconcat concat_dac {
-  NUM_PORTS 2
-  IN0_WIDTH 14
-  IN1_WIDTH 18
-} {
-  In0 mult_tone/P
-  In1 const_dac/dout
-}
-
-# Create axis_red_pitaya_dac
-cell axis_red_pitaya_dac dac_0 {
-  DAC_DATA_WIDTH 14
-} {
-  aclk pll_0/clk_out1
-  ddr_clk pll_0/clk_out2
-  wrt_clk pll_0/clk_out3
-  locked pll_0/locked
-  dac_clk dac_clk_o
-  dac_rst dac_rst_o
-  dac_sel dac_sel_o
-  dac_wrt dac_wrt_o
-  dac_dat dac_dat_o
-  s_axis_tdata concat_dac/dout
-  s_axis_tvalid const_0/dout
-}
+# No DAC (0.4): the OUT1 test tone of 0.3 clocked the DAC at 245.76 MHz
+# all the time — its pins, two PLL outputs and the DAC chip beside the FPGA
+# heated the board for a tone nobody used (2026-11-27). Its ports stay
+# undriven, as in Pavel's receiver: the DAC sits idle.

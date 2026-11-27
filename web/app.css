@@ -778,3 +778,8 @@ td.rxl { white-space: nowrap; }
 .wf-phase-panel button { padding: 1px 7px; }
 .wf-phase-panel .pp-modes button.on, .wf-phase-panel .pp-m.set { color: var(--hot-ink); background: #ffd24a; border-color: #ffd24a; }
 .wf-phase-panel .pp-m.empty { opacity: .55; }
+
+/* Statistics → Red Pitaya: the bands' slots on the board (SKRS) */
+.rp-slots { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 10px; font-size: 13px; }
+.rp-slot { white-space: nowrap; }
+.rp-slot.on { color: var(--ok); }

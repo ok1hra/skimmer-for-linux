@@ -143,6 +143,8 @@ void       skim_hd_ft8_free(SkimHdFt8 *f);
 
 /* Source thread: one IQ block of band b (returns at once without a dial). */
 void skim_hd_ft8_push(SkimHdFt8 *f, guint b, const float *iq, guint n);
+/* Does receiver b hold one of its dials (its IQ is wanted)? NULL: no. */
+gboolean skim_hd_ft8_band_used(SkimHdFt8 *f, guint b);
 /* … the last frame at real time t_end_us (the gate's own clock). */
 void skim_hd_ft8_push_at(SkimHdFt8 *f, guint b, const float *iq, guint n, gint64 t_end_us);
 

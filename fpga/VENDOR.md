@@ -6,11 +6,15 @@
 
 Copied unchanged: `cores/` (all of it — `scripts/project.tcl` adds
 `cores/*.v`, an unused module costs nothing), `modules/`, `cfg/`,
-`scripts/project.tcl`, `scripts/bitstream.tcl`, and
+`scripts/bitstream.tcl`, and
 `projects/sdr_receiver_hpsdr_122_88/` without its `server/` and `app/`
 (the skimmer's agent replaces the server: `rp/agent/`). That project is
 the stock bitstream the managed board runs, kept to build it from this
 tree and compare.
+
+Changed: `scripts/project.tcl` sources `projects/NAME/runs.tcl` when it
+exists, after the run strategies (2026-11-27: power_opt_design for ours;
+his projects have none, so they build as before).
 
 Ours: `Makefile` (the bitstream targets of his, nothing else),
 `build.sh`, `scripts/report.tcl`, `projects/skimmer_rp_122_88/`, the

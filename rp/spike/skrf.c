@@ -9,6 +9,9 @@
  *        slot, then prints words per slot, ticks, flags, peaks, the CPU the
  *        reading took and how far behind the writer the reader fell.
  *   skrf tone HZ AMP                the OUT1 test tone (AMP 0–32767, 0 = off)
+ *   skrf spin SECS SLOT...          the slots configured and running for SECS
+ *        with the DMA off (no ring, no ARM): what the DSP alone heats
+ *   skrf temp                       the XADC temperature, °C
  *
  * The bitstream is loaded by the caller (cat X.bit > /dev/xdevcfg) with the
  * agent stopped; loading Pavel's back (or a reboot) restores the stock board.
@@ -275,6 +278,53 @@ static void cmd_rdbw(int argc, char **argv) {
   }
 }
 
+/* The slots as `run` configures them, running with the DMA off — the DSP
+ * chain's own heat, nothing written, the ARM idle (2026-11-27: the power
+ * survey for the optimized bitstream). */
+static void cmd_spin(int argc, char **argv) {
+  if (argc < 4) { fprintf(stderr, "skrf spin SECS HZ:RATE_K:IN...\n"); exit(1); }
+  double secs = atof(argv[2]);
+  map_regs(0);
+  int n = nslots(), ns = argc - 3;
+  if (ns > n) { fprintf(stderr, "%d slots asked, the bitstream has %d\n", ns, n); exit(1); }
+  uint32_t ins = 0, ena = 0, mask[4] = {0};
+  cfg[0] = 0;
+  usleep(1000);
+  for (int s = 0; s < ns; s++) {
+    double hz; int rk, in;
+    if (sscanf(argv[3 + s], "%lf:%d:%d", &hz, &rk, &in) < 3 || rate_index(rk) < 0) {
+      fprintf(stderr, "bad slot %s\n", argv[3 + s]);
+      exit(1);
+    }
+    ena |= 1u << s;
+    if (in == 2) ins |= 1u << s;
+    mask[rate_index(rk)] |= 1u << s;
+    cfg[11 + s] = (uint32_t)llround(hz / ADC_HZ * 4294967296.0);
+  }
+  cfg[1] = ins;
+  cfg[2] = ena;
+  for (int r = 0; r < 4; r++) cfg[3 + r] = mask[r];
+  cfg[0] = 1;                                   /* run, no DMA */
+  usleep(1000);
+  cfg[0] = 3;                                   /* the frequencies applied */
+  usleep(1000);
+  cfg[0] = 1;
+  usleep((useconds_t)(secs * 1e6));
+  cfg[0] = 0;
+}
+
+static double xadc_c(void) {
+  const char *d = "/sys/bus/iio/devices/iio:device0/in_temp0_";
+  char p[128]; double v[3] = {0, 0, 0}; const char *n[3] = {"raw", "offset", "scale"};
+  for (int i = 0; i < 3; i++) {
+    snprintf(p, sizeof p, "%s%s", d, n[i]);
+    FILE *f = fopen(p, "r");
+    if (!f || fscanf(f, "%lf", &v[i]) != 1) { if (f) fclose(f); return NAN; }
+    fclose(f);
+  }
+  return (v[0] + v[1]) * v[2] / 1000.0;
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) {
     fprintf(stderr, "skrf info | run SECS OUTPREFIX [cached] SLOT... | tone HZ AMP\n");
@@ -284,6 +334,8 @@ int main(int argc, char **argv) {
   else if (!strcmp(argv[1], "run")) cmd_run(argc, argv);
   else if (!strcmp(argv[1], "tone")) cmd_tone(argc, argv);
   else if (!strcmp(argv[1], "rdbw")) cmd_rdbw(argc, argv);
+  else if (!strcmp(argv[1], "spin")) cmd_spin(argc, argv);
+  else if (!strcmp(argv[1], "temp")) printf("%.1f\n", xadc_c());
   else { fprintf(stderr, "unknown command %s\n", argv[1]); return 1; }
   return 0;
 }

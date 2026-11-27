@@ -115,6 +115,8 @@ void        skim_hd_wspr_free(SkimHdWspr *w);
 
 /* Source thread: one IQ block of band b (returns at once without a dial). */
 void skim_hd_wspr_push(SkimHdWspr *w, guint b, const float *iq, guint n);
+/* Does receiver b hold one of its dials (its IQ is wanted)? NULL: no. */
+gboolean skim_hd_wspr_band_used(SkimHdWspr *w, guint b);
 /* … the last frame at real time t_end_us (the gate's own clock). */
 void skim_hd_wspr_push_at(SkimHdWspr *w, guint b, const float *iq, guint n, gint64 t_end_us);
 
