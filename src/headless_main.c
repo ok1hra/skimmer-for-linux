@@ -1221,7 +1221,7 @@ static void status_build(Hd *h, gboolean print) {
   const gint64 now = g_get_monotonic_time();
   const SkimIqSourceStatus *src = &h->src_st;
   const guint64 lost = src->lost_frames;
-  guint64 frames0 = h->nb ? h->band[0].frames : 0;
+  guint64 frames0 = src->frames ? src->frames : h->nb ? h->band[0].frames : 0;
   const double lost_pct = frames0 ? 100.0 * (double)lost / (double)frames0 : 0;
   const guint fclients = h->feed ? skim_rbn_feed_clients(h->feed) : 0;
   const guint64 flines = h->feed ? skim_rbn_feed_lines(h->feed) : 0;
@@ -1601,8 +1601,10 @@ static void stats_minute(Hd *h) {
     }
   }
   const SkimIqSourceStatus *src = &h->src_st;
-  const guint64 frames = h->nb ? h->band[0].frames : 0;
-  const guint64 df = frames - h->min_frames_prev, dl = src->lost_frames - h->min_lost_prev;
+  /* received: every stream's (SKRS keeps them), else band 0's */
+  const guint64 frames = src->frames ? src->frames - src->lost_frames : h->nb ? h->band[0].frames : 0;
+  const guint64 df = frames >= h->min_frames_prev ? frames - h->min_frames_prev : frames;   /* a new stream: from 0 */
+  const guint64 dl = src->lost_frames >= h->min_lost_prev ? src->lost_frames - h->min_lost_prev : src->lost_frames;
   /* CPU: the minute's mean — the whole process, and the CW and RTTY
    * pipelines' engine threads in it (the rest is IQ in, feed, web) */
   const gint64 now_us = g_get_monotonic_time();

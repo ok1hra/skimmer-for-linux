@@ -73,6 +73,7 @@ guint32  skim_rp_stream_active(SkimRpStream *s);
 
 guint64  skim_rp_stream_datagrams(SkimRpStream *s, guint id);
 guint64  skim_rp_stream_lost_frames(SkimRpStream *s, guint id);
+guint64  skim_rp_stream_frames(SkimRpStream *s, guint id);      /* received */
 /* Datagrams a work thread's ring had no room for (it fell ≈ 3 s
  * behind), and the socket buffer the kernel gave (bytes; capped by
  * net.core.rmem_max unless the process may force it). */

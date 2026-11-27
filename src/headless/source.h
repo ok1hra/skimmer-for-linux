@@ -44,6 +44,9 @@ typedef struct {
   double   ppm;                  /* … its clock correction                  */
   guint64  packets;              /* since start (rate: the owner's delta)   */
   guint64  lost_frames;          /* frames the wire lost, zero-filled       */
+  guint64  frames;               /* … of these many that should have come
+                                  * (received + lost, every stream; 0 = not
+                                  * kept: lost_pct goes by band 0's frames) */
   gboolean restart;              /* the source wants a restart (a worker's
                                   * hub assigned other bands)               */
 } SkimIqSourceStatus;

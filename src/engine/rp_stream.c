@@ -40,7 +40,7 @@ typedef struct {
   float    block[2 * BLOCK];
   guint    nb;
   guint64  block_idx;              /* the index of block[0]                  */
-  guint64  datagrams, lost;
+  guint64  datagrams, lost, frames;
   volatile gint fresh;             /* switched on again: a new run, no loss  */
 } Stream;
 
@@ -165,6 +165,7 @@ static void datagram(SkimRpStream *s, const guint8 *d, gssize len) {
   }
   x->epoch = ep;
   x->have = TRUE;
+  x->frames += count;
   push(s, id, d + HDR, count, idx);
   x->next = idx + count;
 }
@@ -403,6 +404,7 @@ void skim_rp_stream_free(SkimRpStream *s) {
 
 guint64 skim_rp_stream_datagrams(SkimRpStream *s, guint id) { return id < s->n ? s->st[id].datagrams : 0; }
 guint64 skim_rp_stream_lost_frames(SkimRpStream *s, guint id) { return id < s->n ? s->st[id].lost : 0; }
+guint64 skim_rp_stream_frames(SkimRpStream *s, guint id) { return id < s->n ? s->st[id].frames : 0; }
 void skim_rp_stream_set_active(SkimRpStream *s, guint32 mask) {
   const guint all = s->n >= 32 ? 0xffffffffu : (1u << s->n) - 1u;
   mask &= all;
