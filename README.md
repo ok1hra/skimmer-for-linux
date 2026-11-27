@@ -665,6 +665,7 @@ written with the help of Claude Code.
 | [deepcw-engine](https://github.com/e04/deepcw-engine) model — **not shipped**, fetched on request | DeepCW v1 (`cw:deepcw`) | e04 | AGPL-3.0-only |
 | [WIFILT](https://github.com/ok1hra/wifilt) RTTY-ICOM modules (`web/rtty/`) | the web page's RTTY palette | Dan OK1HRA | GPL-3.0 |
 | [IP-rotator](https://github.com/ok1hra/IP-rotator) map data, DXCC prefix aliases, DX filter (`web/map/`) | the azimuthal map, a call's DXCC, the callsign filter | Dan OK1HRA | the author's own, here GPL-3.0-or-later |
+| [red-pitaya-notes](https://github.com/pavel-demin/red-pitaya-notes) FPGA build (`fpga/`: cores, modules, cfg, scripts; pinned in `fpga/VENDOR.md`) | the decoder bitstream (`skimmer_rp_122_88.bit`, shipped in the AppImage) and the stock `sdr_receiver_hpsdr_122_88`, built from this tree | Pavel Demin | MIT |
 | [Natural Earth](https://www.naturalearthdata.com) 1:50m countries and borders (in `web/map/map50.js`) | the map's land and borders | Natural Earth contributors | public domain |
 | [Roboto Condensed](https://fonts.google.com/specimen/Roboto+Condensed) (`web/fonts/`) | the web page's font | Christian Robertson, Google | Apache-2.0 |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) C API header (`vendor/onnxruntime/`); the CPU runtime in the AppImage | DeepCW v1 (loaded with `dlopen`) | Microsoft | MIT |
@@ -692,6 +693,10 @@ The AppImage is put together with
   (MIT) and its `sdr_receiver_hpsdr`, the receiver this skimmer talks to.
 - **Philip Gladstone, N1DQ** runs [PSK Reporter](https://pskreporter.info);
   [WSPRnet](https://www.wsprnet.org) takes the WSPR spots.
+- **Leif Åsbrink, SM5BSZ** — [Linrad](https://www.sm5bsz.com/linuxdsp/linrad.htm)'s
+  phasing window is the model for the two-antenna phasing's Fixed mode, its
+  way of setting it up and the phasing panel (the idea; no code taken —
+  `docs/PHASING.md`).
 - **VE3NEA** wrote CW Skimmer Server, the reference used for the
   comparisons.
 

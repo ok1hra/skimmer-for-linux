@@ -669,7 +669,7 @@
     <span class="ab-ver mut" id="about-ver"></span>
     <button type="button" class="ab-close" id="about-close" title="close" aria-label="close">×</button></div>
   <div class="ab-body">
-    <p>A CW, RTTY, FT8/FT4, JS8 and WSPR skimmer for the Red Pitaya, without a GUI: it decodes up to eight bands at once
+    <p>A CW, RTTY, FT8/FT4, JS8 and WSPR skimmer for the Red Pitaya, without a GUI: it decodes up to sixteen bands at once, from one antenna or two phased
       and sends what it hears to a telnet DX cluster feed, the RBN and this page.</p>
     <p>Based on the original <a href="https://github.com/OK1BR/skimmer-for-linux" target="_blank" rel="noopener">Skimmer
       for Linux</a> by <b>Richard Fakenberg, OK1BR</b>, and running on the decoders of many authors:</p>
@@ -690,7 +690,10 @@
       <dt>DSP</dt><dd>WDSP by <b>Warren Pratt NR0V</b> (Linux port John Melton G0ORX/N6LYT), FFTW by Matteo Frigo and Steven G. Johnson</dd>
       <dt>Map · calls</dt><dd>the map and the DXCC prefixes of <a href="https://github.com/ok1hra/IP-rotator" target="_blank" rel="noopener">IP-rotator</a> (OK1HRA),
         Natural Earth (public domain); <a href="https://www.supercheckpartial.com" target="_blank" rel="noopener">MASTER.SCP</a> (Super Check Partial)</dd>
-      <dt>Receiver</dt><dd>red-pitaya-notes' <code>sdr_receiver_hpsdr</code> by <b>Pavel Demin</b></dd>
+      <dt>Phasing</dt><dd>the Fixed mode and the phasing panel modelled on the phasing window of
+        <a href="https://www.sm5bsz.com/linuxdsp/linrad.htm" target="_blank" rel="noopener">Linrad</a> by <b>Leif Åsbrink SM5BSZ</b> (the idea; no code taken)</dd>
+      <dt>Receiver</dt><dd>red-pitaya-notes' <code>sdr_receiver_hpsdr</code> by <b>Pavel Demin</b>; the decoder bitstream built on
+        <a href="https://github.com/pavel-demin/red-pitaya-notes" target="_blank" rel="noopener">red-pitaya-notes</a>' cores and build (MIT)</dd>
     </dl>
     <p class="ab-dev">Developed by <b>Dan OK1HRA</b> with the generous support of <b>Vojta OK1IAK</b>.</p>
     <p class="mut">GPL-3.0-or-later ·
