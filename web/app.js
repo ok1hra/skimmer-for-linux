@@ -410,6 +410,18 @@ function renderStatus(d) {
     '</dl>';
   $('#updated').textContent = `updated ${d.time}`;
 
+  // the UDP receive buffer (net.core.rmem_max): this PC's users only — the
+  // public status carries null; a Red Pitaya's streams want 16 MB
+  const rw = $('#rmem-warn');
+  const rlow = Number.isFinite(d.rmem_max) && d.rmem_max >= 0 && d.rmem_min && d.rmem_max < d.rmem_min;
+  rw.hidden = !rlow;
+  if (rlow) {
+    rw.innerHTML = `<b class="bad">The UDP buffer is too small for the Red Pitaya</b> — the kernel lets a program buffer ` +
+      `${Math.round(d.rmem_max / 1024)} kB (net.core.rmem_max), its streams want ${d.rmem_want >> 20} MB: a short hiccup ` +
+      `of this PC loses IQ. Run once as root (it holds at every boot), then restart the skimmer:` +
+      `<br><code>${esc(d.rmem_command || '')}</code>`;
+  }
+
   const fb = d.bands.filter((b) => b.cw !== false && b.engine_wanted === 'deepcw' && b.engine !== 'deepcw');
   const warn = $('#dcw-warn');
   warn.hidden = !fb.length;

@@ -1321,6 +1321,12 @@ static void status_build(Hd *h, gboolean print) {
       h->cfg.suppress_cw_on_rtty ? "true" : "false",
       h->feed ? h->cfg.feed_port : 0, h->cfg.feed_rtty ? "true" : "false", fclients, flines,
       (guint)skim_callsign_dict_size(), up_s);
+  if (h->cfg.source == SKIM_HD_SOURCE_HPSDR_P1) {     /* the UDP buffer the board's streams want */
+    g_string_append_printf(json, ",\"rmem_max\":%ld,\"rmem_want\":%d,\"rmem_min\":%d,\"rmem_command\":\"",
+                           skim_hd_rmem_max(), SKIM_HD_RMEM_WANT, SKIM_HD_RMEM_MIN);
+    skim_json_append(json, skim_hd_rmem_command());
+    g_string_append_c(json, '"');
+  }
   if (h->gov) { skim_hd_governor_json(h->gov, json); }   /* "rtty_adaptive" */
   if (h->gov_fpga) {                           /* its "thermal" as "fpga_thermal" */
     GString *g = g_string_new(NULL);
@@ -1798,11 +1804,11 @@ static char *status_public(const char *full, gboolean outside) {
      * IQ lost — here and in the workers' status the hub passes on. The
      * temperature (the thermal guard's too) goes to everyone: Dan,
      * 2026-11-21 — the visitors see why bands go OFF */
-    { "\"(cpu_pct|cpu_cw_pct|cpu_rtty_pct|lost_pct|packets_per_s|rp_load|rp_mem_mb)\":-?[0-9.eE+-]+",
+    { "\"(cpu_pct|cpu_cw_pct|cpu_rtty_pct|lost_pct|packets_per_s|rp_load|rp_mem_mb|rmem_max|rmem_want)\":-?[0-9.eE+-]+",
       "\"\\1\":null" },
     /* CW v4's load and the compute check: machine readings too */
     { "\"v4\":\\{[^{}]*\\}", "\"v4\":null" },
-    { "\"(host|addr|model|dir)\":\"(?:[^\"\\\\]|\\\\.)*\"", "\"\\1\":\"\"" },
+    { "\"(host|addr|model|dir|rmem_command)\":\"(?:[^\"\\\\]|\\\\.)*\"", "\"\\1\":\"\"" },
     { "\"switches\":\\{[^{}]*\\}", "\"switches\":{}" },
     /* the locator as its square only: six characters are nearly an address */
     { "\"locator\":\"([A-Z]{2}[0-9]{2})[A-Z]*\"", "\"locator\":\"\\1\"" },
@@ -3796,6 +3802,14 @@ int main(int argc, char **argv) {
   }
   h->src->iq2_cb = rx_iq2_cb;                  /* phased bands (ip=ab)        */
   g_free(hub_frag);
+  if (c->source == SKIM_HD_SOURCE_HPSDR_P1) {
+    const glong rm = skim_hd_rmem_max();
+    if (rm >= 0 && rm < SKIM_HD_RMEM_MIN) {
+      g_warning("udp: the kernel lets a socket buffer only %ld kB (net.core.rmem_max) — a Red Pitaya's "
+                "streams want %d MB, or a short hiccup loses IQ; as root: %s", rm / 1024,
+                SKIM_HD_RMEM_WANT >> 20, skim_hd_rmem_command());
+    }
+  }
   schedule_tick(h);                            /* utc= windows before any IQ  */
   skim_iq_source_start(h->src);                /* first start attempt now     */
   tick(h);

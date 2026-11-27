@@ -47,6 +47,11 @@ grown far from it:*
   is the only supported radio.
 - **A wired network** to it. Automatic discovery works only in the same
   subnet.
+- **A big enough UDP buffer** on the Linux machine: the kernel's default
+  (`net.core.rmem_max`, 208 kB on Debian) holds only ~30 ms of the Red
+  Pitaya's streams, and a short hiccup of the PC loses IQ. Set it once as
+  root — `--install-service` offers to, and the web page reminds you while
+  it is too small ([Install](#install)).
 - **An x86_64 Linux machine** with glibc 2.36 or newer. Debian 12 and 13 are
   tested.
 
@@ -260,6 +265,22 @@ chmod +x skimmer-headless-*-x86_64.AppImage
 ./skimmer-headless-*-x86_64.AppImage                    # first run writes the config and starts
 ./skimmer-headless-*-x86_64.AppImage --install-service  # optional: run it as a service (see As a service)
 ```
+
+**The UDP receive buffer.** The Red Pitaya sends up to ~7.6 MB/s of IQ
+(13 streams of its own bitstream) to one socket. Linux lets a program
+buffer only `net.core.rmem_max` of it — 208 kB on Debian, ~30 ms — so a
+moment of a busy CPU drops datagrams (lost IQ on the Status page). Set it
+to 16 MB once, as root; the file keeps it at every boot:
+
+```sh
+printf 'net.core.rmem_max=16777216\n' | sudo tee /etc/sysctl.d/90-skimmer-for-linux.conf >/dev/null && sudo sysctl -q -w net.core.rmem_max=16777216
+```
+
+`--install-service` checks it and offers to run this (sudo asks for your
+password; nothing happens without your yes). While it is under 8 MB the
+skimmer says so in its log at the start, and the Status page shows the
+command to the users of this PC and its LAN (never to visitors from
+outside). Restart the skimmer after setting it.
 
 Then [First start](#first-start): your call, the clock correction. Without
 FUSE (no `/dev/fuse` or `fusermount`), set `APPIMAGE_EXTRACT_AND_RUN=1`. Run
