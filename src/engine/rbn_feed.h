@@ -40,6 +40,8 @@ SkimRbnFeed *skim_rbn_feed_new_sink(const char *mycall);
  * had no reading. It never reaches a line — the tap only. */
 typedef struct {
   double gain_db, gain_a_db;
+  double ab_db;               /* SNR on B − SNR on A (0 = both alike)       */
+  double ab_deg;              /* its phase on B against A (NAN: not known)  */
 } SkimRbnPhase;
 
 /* Every spot the feed sends, on the spotting thread, before any delay;

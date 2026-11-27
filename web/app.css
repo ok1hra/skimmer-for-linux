@@ -872,3 +872,6 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 #wz-plan li { margin: 3px 0; }
 .ppm-m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; font-size: 12px; }
 .ppm-m .bad { color: var(--bad); }
+.dxc .c-ab { white-space: nowrap; color: var(--fg); }
+.dxc .c-ab svg { vertical-align: middle; }
+.dxc .c-ab line.mid { stroke: var(--faint); stroke-width: 1; }

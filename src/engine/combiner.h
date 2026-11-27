@@ -140,6 +140,9 @@ typedef struct {
                             * comes as the interference does (B a copy of A,
                             * or the interferer's own direction): nothing can
                             * separate them. NAN: no station                 */
+  double   sig_phase_deg;  /* the station's phase on B against A, −180..180:
+                            * arg(v_B / v_A) of its signature (0 = in phase);
+                            * NAN: no station                                */
 } SkimCombinerChanInfo;
 
 gboolean skim_combiner_chan_info(const SkimCombiner *c, guint chan,

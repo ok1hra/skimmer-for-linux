@@ -32,6 +32,7 @@ typedef struct {
   char   src[64];              /* "" = this skimmer; a worker or a peer        */
   gboolean phased;             /* a phased band's: phasing's gain (rbn_feed.h)  */
   double phase_db, phase_a_db; /* over the better antenna, over A (NAN: none)   */
+  double ab_db, ab_deg;        /* SNR B − A, the phase on B against A (NAN)    */
 } SkimHdSpot;
 
 typedef struct _SkimHdSpotLog SkimHdSpotLog;

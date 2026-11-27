@@ -22,7 +22,7 @@ const Dxc = (() => {
   // 2026-11-27, Dan), country
   const COLS = [
     ['time', 'UTC'], ['khz', 'kHz'], ['play', ''], ['call', 'DX'], ['km', 'km'], ['src', 'From'],
-    ['db', 'SNR'], ['phase', 'Φ dB'], ['speed', 'WPM'], ['band', 'Band'], ['mode', 'Mode'], ['country', 'Country'],
+    ['db', 'SNR'], ['phase', 'Φ dB'], ['ab', 'A↔B'], ['speed', 'WPM'], ['band', 'Band'], ['mode', 'Mode'], ['country', 'Country'],
   ];
   // Φ dB: what phasing gave a phased band's spot (its SNR over the better
   // antenna alone; over antenna A — the band unphased — in the tip); the
@@ -30,6 +30,7 @@ const Dxc = (() => {
   const phaseSeen = () => rows.some((s) => 'phase' in s || 'phase_a' in s);
   const sgn = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}`;
   const antA = () => (typeof antIn === 'function' ? antIn(0) : 'IN1');
+  const antB = () => (typeof antIn === 'function' ? antIn(1) : 'IN2');
   const DEF = { bands: {}, call: '', regex: false, kmMin: 0, kmMax: 20000, azMin: 0, azMax: 360,
                 dbMin: -30, dbMax: 60, spMin: 0, spMax: 99, modes: { CW: true, RTTY: true, FT8: true, FT4: true, JS8: true, WSPR: true }, country: '',
                 src: { here: true, worker: true, peer: true }, conts: {}, age: 30, hidden: { src: true } };
@@ -223,6 +224,21 @@ const Dxc = (() => {
         const cls = v == null || Math.abs(v) < 0.5 ? 'z' : v > 0 ? 'up' : 'dn';
         return `<td class="c-phase ${cls}" title="${esc(`phasing: ${tip}`)}">${v == null ? '–' : sgn(Math.round(v * 10) / 10)}</td>`;
       }
+      // A↔B (Dan, 2026-11-27): how the two antennas hear the station — a bar
+      // from the middle, left = A stronger, right = B stronger (±12 dB full,
+      // in the inputs' colours as the board's diagram), and its phase on B
+      // against A as a triangle (up = in phase, down = opposite)
+      case 'ab': {
+        if (!('ab_db' in s) && !('ab_deg' in s)) return '<td class="c-ab"></td>';
+        const r = s.ab_db, d = s.ab_deg;
+        const tip = [r != null ? (Math.abs(r) < 0.5 ? 'both antennas hear it alike' : `${r > 0 ? `B (${antB()})` : `A (${antA()})`} hears it ${Math.abs(r).toFixed(1)} dB stronger`) : 'no level on both antennas yet',
+                     d != null ? `its phase on B ${d >= 0 ? `${Math.round(d)}° ahead of` : `${Math.round(-d)}° behind`} A` : 'no phase yet (the station not locked)'].join(' · ');
+        const w = r == null ? 0 : Math.max(-1, Math.min(1, r / 12)) * 28;
+        const bar = r == null ? '' : `<rect x="${w < 0 ? 30 + w : 30}" y="3" width="${Math.max(1.5, Math.abs(w))}" height="8" fill="${w < 0 ? '#18b0c9' : '#ffb21f'}"/>`;
+        const tri = d == null ? '' : `<g transform="translate(70 7) rotate(${Math.round(d)})"><path d="M0 -7 L5.5 5.5 L0 3 L-5.5 5.5 Z" fill="currentColor"/></g>`;
+        return `<td class="c-ab" title="${esc(tip)}"><svg viewBox="0 0 78 14" width="78" height="14" aria-hidden="true">` +
+          `<line x1="30" y1="1" x2="30" y2="13" class="mid"/>${bar}${tri}</svg></td>`;
+      }
       case 'speed': return `<td class="c-speed">${s.speed || ''}</td>`;
       case 'mode': return `<td class="c-mode">${esc(s.mode)}</td>`;
       case 'band': return `<td class="c-band">${esc(s.band)}</td>`;
@@ -233,7 +249,7 @@ const Dxc = (() => {
   }
   function draw() {
     if (!el) return;
-    const vis = COLS.filter(([c]) => !F.hidden[c] && (c !== 'phase' || phaseSeen()));
+    const vis = COLS.filter(([c]) => !F.hidden[c] && ((c !== 'phase' && c !== 'ab') || phaseSeen()));
     const shown = rows.filter((s) => pass(s));
     kmR = spanOf(shown.filter((s) => s.km != null).map((s) => s.km));
     dbR = spanOf(shown.filter((s) => Number.isFinite(s.snr)).map((s) => s.snr));
@@ -241,11 +257,12 @@ const Dxc = (() => {
     el.querySelector('.dxc-clear').disabled = !Object.values(active).some((f) => f());
     el.querySelector('thead').innerHTML = `<tr>${vis.map(([c, n]) => c === 'play' ? '<th class="c-play"></th>' :
       c === 'phase' ? `<th class="c-phase" title="what phasing gave the spot: its SNR over the better antenna alone (+ better, − worse); a phased band's spots only">${n}</th>` :
+      c === 'ab' ? `<th class="c-ab" title="how the two antennas hear the station: the bar from the middle — left ${esc(antA())} (A) stronger, right ${esc(antB())} (B) stronger, ±12 dB to the end; the triangle — its phase on B against A (up = in phase, down = opposite, turned right = B ahead); a phased band's spots only">${n}</th>` :
       `<th data-c="${c}" class="c-${c}"><span>${n}</span><button type="button" class="fbtn${active[c] && active[c]() ? ' on' : ''}" title="filter">▾</button></th>`).join('')}</tr>`;
     el.querySelector('tbody').innerHTML = shown.length ? shown.map((s) =>
       `<tr data-call="${esc(s.call)}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}">${vis.map(([c]) => cell(c, s)).join('')}</tr>`).join('')
       : `<tr><td colspan="${vis.length}" class="mut">${rows.length ? 'the filters leave nothing' : 'no spots in the last half hour'}</td></tr>`;
-    el.querySelector('.dxc-cols').innerHTML = COLS.filter(([c]) => c !== 'phase' || phaseSeen()).map(([c, n]) =>
+    el.querySelector('.dxc-cols').innerHTML = COLS.filter(([c]) => (c !== 'phase' && c !== 'ab') || phaseSeen()).map(([c, n]) =>
       `<label><input type="checkbox" data-col="${c}"${F.hidden[c] ? '' : ' checked'}> ${c === 'play' ? 'listen' : c === 'km' ? 'km, bearing' : n}</label>`).join('');
     onChange(shown, marked);
   }

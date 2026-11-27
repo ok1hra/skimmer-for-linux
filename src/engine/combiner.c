@@ -60,7 +60,7 @@ typedef struct {
   guint    ramp_pos, ramp_len;
   gboolean steered;
   double   drop_db, share_b;
-  double   drop_est_db, gain_est_db, align;
+  double   drop_est_db, gain_est_db, align, sig_deg;
   /* layer 2: the decoder's marks and spaces in this channel */
   double   ma, mb, sa2, sb2;
   cplx     mab, sab2;
@@ -642,7 +642,11 @@ void skim_combiner_update(SkimCombiner *c) {
     h->drop_est_db = drop_of(&rn_inst, ad);
     h->gain_est_db = NAN;
     h->align = NAN;
+    h->sig_deg = NAN;
     if (h->steered) {
+      /* the station's phase on B against A (its signature's, so the
+       * eigenvector's own arbitrary phase cancels) */
+      if (cabs(v[0]) > 1e-12 && cabs(v[1]) > 1e-12) { h->sig_deg = carg(v[1] / v[0]) * 180.0 / M_PI; }
       /* the station alone: λ·v·vᴴ; the SINR of A, B and the weight */
       const double na = rn.r11, nb = rn.r22;
       const double sa = lam * creal(v[0] * conj(v[0])) / na;
@@ -727,6 +731,7 @@ gboolean skim_combiner_chan_info(const SkimCombiner *c, guint chan,
   out->drop_est_db = c->updates ? h->drop_est_db : NAN;
   out->gain_est_db = h->gain_est_db;
   out->align = h->align;
+  out->sig_phase_deg = h->sig_deg;
   out->layer2 = h->layer2;
   return TRUE;
 }

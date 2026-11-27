@@ -471,7 +471,8 @@ static void rbn_sink_fwd(const char *call, const char *mode, double freq_hz,
     const double best = isnan(pst->snr2_b_db) || pst->snr2_a_db >= pst->snr2_b_db
                             ? pst->snr2_a_db : pst->snr2_b_db;
     const double sy = isnan(pst->phase_gain_db) || isnan(best) ? NAN : best + pst->phase_gain_db;
-    const SkimRbnPhase ph = { pst->phase_gain_db, sy - pst->snr2_a_db };
+    const SkimRbnPhase ph = { pst->phase_gain_db, sy - pst->snr2_a_db, pst->snr2_b_db - pst->snr2_a_db,
+                              pst->phase_deg };
     skim_rbn_feed_spot_phased(p->cfg.rbn, call, mode, freq_hz, snr_db, speed, &ph);
   } else {
     skim_rbn_feed_spot(p->cfg.rbn, call, mode, freq_hz, snr_db, speed);
@@ -1491,6 +1492,9 @@ static void take_text(SkimPipeline *p, guint ix, double sig_hz,
     const double best = isnan(st.snr2_b_db) || st.snr2_a_db >= st.snr2_b_db
                             ? st.snr2_a_db : st.snr2_b_db;
     st.phase_gain_db = isnan(sy) || isnan(best) ? NAN : sy - best;
+    SkimCombinerChanInfo ci;
+    st.phase_deg = p->comb && !p->b_missing && skim_combiner_chan_info(p->comb, ix / NSLOT, &ci)
+                       ? ci.sig_phase_deg : NAN;
   }
   st.score      = score;
   st.hearings   = skim_callsign_extractor_hearings(p->ext[ix], call);
