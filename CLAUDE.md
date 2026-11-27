@@ -242,7 +242,26 @@ here; what was done and why is in git.
   `sched`. The default ini: every mode on every band. A new viewer's map:
   calls and SNR off. A portable call's DXCC is its shorter part (9A/OK1XYZ
   = Croatia; map.js `locate`, dxcc.c the same).
-- **`meson test` = 50 gates** (DeepCW skips without the model, golden skips
+- **Settings → Red Pitaya, the guide, the clock** (2026-11-27, Dan's test
+  rounds): Stream = Original from Pavel Demin (P1) | Decoder bitstream
+  (SKRS); Inputs = Custom | Split (`rp.mode` p1 | extended); *Install the
+  agent* takes the bitstream Stream asks for (fpga=skimmer|stock) and the tab
+  warns when the board runs another. The board's diagram (`boardSvg` in
+  app.js, in Red Pitaya and Bands): antennas in their input's colour, a cell
+  a receiver/slot in its band's colour with the input's stripe, Φ joining a
+  phased band's cells, the IPs and who takes them (another program holding
+  IP B = phasing on IN1 alone, also "⚠ Φ off" in Bands and on Status). The
+  setup guide (`wzOpen`/`wzPlan`/`wzApply`): source, antennas + phasing,
+  board shared or not, bands + width, modes + CW engine, call/locator → a
+  plan (P1 shared: in=12 on IP A, max 4 phased; P1 alone: ip=ab, max 8;
+  over 16 receivers: SKRS) → the form, unsaved. The clock against the RBN
+  (`src/headless/ppm_rbn.c`, /api/ppm, gate `ppm-rbn`): RBN telnet under
+  [feed] call, pairs = same call ≤ 2 min and 1 kHz, trimmed mean → ppm to
+  use (into host@ppm or clock_ppm); `SKIM_PPM_RBN_HOST=host:port` a
+  stand-in. The FPGA thermal guard runs on SKRS only (on Pavel's bitstream
+  a pause did not cool the board: 82.6 → 82.8 °C). The waterfall's RTTY,
+  FT8, JS8 buttons show only where the band shown decodes that mode.
+- **`meson test` = 51 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
   only with gfortran, `js8` only with C++20 + Boost headers). `headless-mock` runs
   the whole skimmer-headless on `[radio] type=mock` (no radio).
