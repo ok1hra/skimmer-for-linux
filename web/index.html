@@ -269,26 +269,38 @@
           <fieldset>
             <legend>Receiver</legend>
             <label>Stream <select name="rp.stream" data-default="p1">
-              <option value="p1">Protocol 1 — the stock bitstream: 8 receivers an IP, one rate an IP</option>
-              <option value="skrs">SKRS — the decoder bitstream: 24 slots, each band its own rate</option></select>
-              <small>SKRS needs the decoder bitstream and agent 0.6 on the board (docs/FPGA.md): every band one
-              slot from Radio → Hosts, a phased band (Φ) two — IN1 and IN2</small></label>
+              <option value="p1">Original from Pavel Demin (Protocol 1) — 8 receivers an IP, one rate an IP</option>
+              <option value="skrs">Decoder bitstream (SKRS) — 24 slots, each band its own input and rate</option></select>
+              <small>what the board runs and sends: <b>Original</b> = Pavel Demin's receiver, 16 receivers on two IPs, the stream
+              CW Skimmer Server and other SDR programs read too; <b>Decoder bitstream</b> = this skimmer's own FPGA: 24 slots, each
+              with its own input (IN1 or IN2), frequency and rate, all of them in one stream from IP A (Radio → Hosts); a phased
+              band takes two slots, one on each input. <i>Install the agent</i> below puts the bitstream this choice needs on the
+              board.</small></label>
             <label>Rate <select name="radio.rate" data-default="96000">
               <option value="48000">48 kHz</option><option value="96000">96 kHz</option>
-              <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select></label>
-              <small>Protocol 1: every receiver of IP A (and of IP B unless Rate IP B says otherwise); SKRS: a band without a rate of its own (Settings → Bands)</small></label>
+              <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select>
+              <small>how wide a band is: its centre ± half of this. Original: every receiver of IP A (and of IP B unless Rate IP B
+              says otherwise); Decoder bitstream: the bands without a rate of their own (Settings → Bands, column rate)</small></label>
             <label>Clock ppm <input name="radio.clock_ppm" inputmode="decimal" placeholder="0">
-              <small>for the hosts without @ppm</small></label>
-            <label class="p1-only">Layout <select name="rp.mode" data-default="p1">
-              <option value="p1">P1 — both inputs into one set of 16 receivers, each band its input</option>
-              <option value="extended">two antennas — IN1 → IP A, IN2 → IP B</option></select>
-              <small>the board's two IPs: A = Radio → Hosts (receivers 1–8), B = its second address (9–16);
-              the input of a band needs the decoder agent on the board (Red Pitaya below)</small></label>
+              <small>the board's clock is a few ppm off, so every spot is a few Hz off — this corrects it (for the hosts in Radio →
+              Hosts without their own <code>address@ppm</code>).</small>
+              <details class="more"><summary>how to measure it</summary><small>Against the RBN: compare this skimmer's spots with
+              other skimmers' spots of the same calls on <a href="https://www.reversebeacon.net" target="_blank" rel="noopener">reversebeacon.net</a>
+              (a few dozen calls, one band). If this skimmer's are on average D Hz <i>low</i> at F kHz, add D / F × 1000 to the
+              value here (53 Hz low at 14 045 kHz = +3.77); D Hz high: subtract it. Or with a carrier of a known exact frequency:
+              (true − shown) / true × 10⁶. Check again after a change of season: the crystal drifts with temperature by a
+              fraction of a ppm.</small></details></label>
+            <label class="p1-only">Inputs <select name="rp.mode" data-default="p1">
+              <option value="p1">Custom — each band picks its input (IN1 or IN2) in Settings → Bands</option>
+              <option value="extended">Split — every band on IP A hears IN1, every band on IP B hears IN2</option></select>
+              <small>which antenna each receiver hears. Custom: the column input in Settings → Bands (needs the decoder agent on
+              the board); Split: the band's IP decides (A = IN1, B = IN2), as Pavel Demin's two IPs do without the agent</small></label>
             <label class="p1-only">Rate IP B <select name="rp.b_rate" data-default="">
               <option value="">as IP A</option><option value="48000">48 kHz</option><option value="96000">96 kHz</option>
-              <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select></label>
+              <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select>
+              <small>the receivers 9–16 (the board's second IP); a band phased over both IPs (A+B Φ) needs one rate on both</small></label>
             <label class="p1-only">Address IP B <input name="rp.b_host" placeholder="the agent names it">
-              <small>empty = the address the decoder agent reports</small></label>
+              <small>the board's second address; empty = the one the decoder agent reports</small></label>
           </fieldset>
         </div>
         <fieldset id="rp-card" class="rp-only">
@@ -298,8 +310,6 @@
           <div class="rp-actions">
             <input type="password" id="rp-pw" placeholder="root password (once)" autocomplete="off" hidden>
             <button type="button" class="small" id="rp-connect" title="with the decoder's own key; the first time the board's root password, never stored">Connect</button>
-            <select id="rp-fpga" class="small" title="the bitstream the agent runs on: Pavel Demin's (16 receivers, one rate an IP) or the decoder bitstream (24 slots, a rate each: SKRS — docs/FPGA.md)">
-              <option value="">bitstream: as the card has it</option><option value="stock">Pavel Demin's stock bitstream</option><option value="skimmer">the decoder bitstream (24 slots)</option></select>
             <button type="button" class="small" id="rp-install" title="the decoder agent in place of Pavel Demin's two servers (his start.sh kept)">Install the agent</button>
             <button type="button" class="small" id="rp-uninstall" title="Pavel Demin's start.sh back, and run">Uninstall</button>
             <label class="rp-take"><input type="checkbox" id="rp-take"> even while another client streams</label>
@@ -311,9 +321,10 @@
           </div>
           <small class="note-s">The decoder talks to its board over SSH with its own key. Connect asks once for the board's
             root password (it is never stored) and puts the key there. <i>Install</i> replaces Pavel Demin's two servers with
-            the decoder agent on the same FPGA image: Protocol 1 on both IPs as before (CW Skimmer Server and others work
-            unchanged), plus each receiver's input and the board's state for Statistics. <i>Uninstall</i> puts Pavel Demin's start
-            back. Nothing changes on the board without one of these buttons.</small>
+            the decoder agent, on the bitstream Stream above asks for — Pavel Demin's original, or the decoder bitstream. Both
+            serve Protocol 1 on both IPs as before (CW Skimmer Server and others work unchanged); the agent adds each receiver's
+            input and the board's state for Statistics. <i>Uninstall</i> puts Pavel Demin's start back. Nothing changes on the
+            board without one of these buttons.</small>
         </fieldset>
         <div class="set-grid">
           <fieldset id="ant-card" class="rp-only">

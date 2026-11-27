@@ -542,7 +542,7 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .rp-zoom button.on, .rp-pill.on { border-color: var(--hot); color: var(--hot); background: #0f2a1d; }
 .rp-state { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
             letter-spacing: .02em; font-size: 12px; font-variant-numeric: tabular-nums; }
-.rp-state.bad { color: var(--warn); }
+.rp-state.bad, .rp-state.warn { color: var(--warn); }
 .rp-close { background: none; border: 0; color: var(--muted); font: 16px/1 RC, sans-serif; padding: 0 3px; cursor: pointer; }
 .rp-close:hover { color: var(--bad); }
 .rp-scope { position: relative; flex: none; cursor: crosshair; }

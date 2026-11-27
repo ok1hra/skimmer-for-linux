@@ -2960,44 +2960,44 @@ function rpDiagram() {
          `<text x="536" y="${y[k] - 4}">${svgEsc(w[0])}</text>` +
          `<text class="mut" x="536" y="${y[k] + 14}">${svgEsc(w[1])}</text>`;
   }
-  g += `<text class="mut" x="265" y="172" text-anchor="middle">${split ? svgEsc(`two antennas: ${antIn(0)} → IP A, ${antIn(1)} → IP B`) : 'P1: each band its input, both IPs from one set of 16'}</text>`;
+  g += `<text class="mut" x="265" y="172" text-anchor="middle">${split ? svgEsc(`Original, inputs split: ${antIn(0)} → IP A, ${antIn(1)} → IP B`) : 'Original, inputs custom: each band its input (Settings → Bands)'}</text>`;
   svg.innerHTML = g;
 }
-// SKRS (the decoder bitstream): both inputs into one set of 24 slots, each
-// band its own rate, all of it from IP A
+// SKRS (the decoder bitstream): 24 slots, each with its own input (IN1 or
+// IN2), frequency and rate — the inputs share the slots, they are not mixed;
+// every slot's IQ leaves in one stream from IP A. A phased band takes a slot
+// on each input.
 function rpDiagramSkrs(svg, list) {
-  const ins = new Set();
-  let slots = 0;
+  const per = [[], []];                              // the bands each input's slots carry
   for (const b of list) {
-    const two = b.ip === 'ab' || b.input === 12;
-    slots += two ? 2 : 1;
-    if (two) { ins.add(1); ins.add(2); } else ins.add(b.input === 2 ? 2 : 1);
+    if (b.ip === 'ab' || b.input === 12) { per[0].push(`${b.name} Φ`); per[1].push(`${b.name} Φ`); }
+    else per[b.input === 2 ? 1 : 0].push(b.name);
   }
-  const rates = [...new Set(list.map((b) => bandOwnRate(b) / 1000))].sort((x, y) => x - y);
+  const slots = per[0].length + per[1].length;
   const host = ((rp.d && rp.d.ips && rp.d.ips[0] && rp.d.ips[0].host) ||
     ($('[name="radio.host"]').value.split(',')[0] || '').split('@')[0].trim() || 'IP A');
+  const fit = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
   const y = [40, 120];
   let g = '';
   for (let i = 0; i < 2; i++) {
-    const nm = antName(i), short = nm.length > 11 ? `${nm.slice(0, 10)}…` : nm, on = ins.has(i + 1);
+    const nm = antName(i), short = nm.length > 11 ? `${nm.slice(0, 10)}…` : nm, on = per[i].length > 0;
     g += `<rect class="box ${on ? 'on' : ''}" x="6" y="${y[i] - 18}" width="72" height="36" rx="4"><title>${svgEsc(antIn(i))}</title></rect>` +
          (nm ? `<text x="42" y="${y[i] - 2}" text-anchor="middle">IN${i + 1}</text>` +
                `<text class="mut" x="42" y="${y[i] + 12}" text-anchor="middle" font-size="10">${svgEsc(short)}</text>`
-             : `<text x="42" y="${y[i] + 5}" text-anchor="middle">IN${i + 1}</text>`);
-    if (on) g += `<path class="on" d="M78 ${y[i]} C 130 ${y[i]}, 130 80, 180 80"/>`;
+             : `<text x="42" y="${y[i] + 5}" text-anchor="middle">IN${i + 1}</text>`) +
+         `<path class="${on ? 'on' : ''}" d="M78 ${y[i]} L 120 ${y[i]}"/>` +
+         `<rect class="box ${on ? 'on' : ''}" x="120" y="${y[i] - 26}" width="230" height="52" rx="4"><title>${svgEsc(per[i].join(', ') || 'no slot')}</title></rect>` +
+         `<text x="235" y="${y[i] - 4}" text-anchor="middle">${per[i].length} slot${per[i].length === 1 ? '' : 's'} on IN${i + 1}</text>` +
+         `<text class="mut" x="235" y="${y[i] + 14}" text-anchor="middle">${svgEsc(fit(per[i].join(' · ') || 'none', 34))}</text>` +
+         (on ? `<path class="on" d="M350 ${y[i]} C 380 ${y[i]}, 380 80, 410 80"/>` : '');
   }
-  g += `<rect class="box ${slots ? 'on' : ''}" x="180" y="40" width="170" height="80" rx="4"/>` +
-       `<text x="265" y="68" text-anchor="middle">decoder bitstream</text>` +
-       `<text class="mut" x="265" y="88" text-anchor="middle">${slots} of ${SLOTS} slots</text>` +
-       `<text class="mut" x="265" y="106" text-anchor="middle">${rates.length ? `${rates.join(' / ')} kHz` : 'no band'}</text>` +
-       `<path class="${slots ? 'on' : ''}" d="M350 80 L 400 80"/>` +
-       `<rect class="box ${slots ? 'on' : ''}" x="400" y="54" width="110" height="52" rx="4"/>` +
-       `<text x="455" y="76" text-anchor="middle">IP A · SKRS</text>` +
-       `<text class="mut" x="455" y="94" text-anchor="middle">${svgEsc(host)}</text>` +
-       `<path class="${slots ? 'on' : ''}" d="M510 80 L 530 80"/>` +
-       `<text x="536" y="76">this decoder</text>` +
-       `<text class="mut" x="536" y="94">${list.length} band${list.length === 1 ? '' : 's'}</text>`;
-  g += `<text class="mut" x="265" y="172" text-anchor="middle">SKRS: each band one slot (a phased band two — ${svgEsc(antIn(0))} and ${svgEsc(antIn(1))}), each its own rate</text>`;
+  g += `<rect class="box ${slots ? 'on' : ''}" x="410" y="54" width="110" height="52" rx="4"/>` +
+       `<text x="465" y="76" text-anchor="middle">IP A · SKRS</text>` +
+       `<text class="mut" x="465" y="94" text-anchor="middle">${svgEsc(host)}</text>` +
+       `<path class="${slots ? 'on' : ''}" d="M520 80 L 540 80"/>` +
+       `<text x="546" y="76">this decoder</text>` +
+       `<text class="mut" x="546" y="94">${slots} of ${SLOTS} slots</text>`;
+  g += `<text class="mut" x="265" y="172" text-anchor="middle">decoder bitstream: each slot its own input, frequency and rate — a phased band (Φ) one on each input; one stream to IP A</text>`;
   svg.innerHTML = g;
 }
 function rpRender() {
@@ -3012,7 +3012,14 @@ function rpRender() {
   const busy = !!d.job;
   const stEl = $('#rp-state');
   stEl.classList.toggle('bad', !busy && !!d.error);
-  stEl.textContent = busy ? `${d.job}: ${d.step || '…'}` : d.error || (d.connected ? 'connected' : '');
+  // the bitstream the Stream above asks for, and what the board runs now
+  const want = skrsOn() ? 'skimmer' : 'stock', has = b.fpga === 'skimmer' ? 'skimmer' : 'stock';
+  const bsName = (x) => (x === 'skimmer' ? 'the decoder bitstream' : 'Pavel Demin\'s original bitstream');
+  const mismatch = !busy && d.connected && b.installed && want !== has;
+  stEl.textContent = busy ? `${d.job}: ${d.step || '…'}` : d.error ||
+    (mismatch ? `the board runs ${bsName(has)}, Stream above asks for ${bsName(want)} — Install the agent puts it there`
+      : d.connected ? 'connected' : '');
+  stEl.classList.toggle('warn', mismatch && !d.error);
   const may = cfg.data && cfg.data.may_change;
   $('#rp-pw').hidden = !d.need_password;
   $('#rp-connect').disabled = !may || busy || !d.ssh;
@@ -3020,11 +3027,11 @@ function rpRender() {
   $('#rp-install').disabled = !may || busy || !d.connected || !supported || !d.agent_file;
   $('#rp-install').title = !d.agent_file ? 'this build carries no Red Pitaya agent'
     : !supported && d.connected ? 'only a STEMlab 122.88-16 SDR on Pavel Demin\'s image' : 'the decoder agent in place of Pavel Demin\'s two servers (his start.sh kept)';
-  $('#rp-install').textContent = b.installed ? 'Reinstall the agent' : 'Install the agent';
-  $('#rp-fpga').disabled = $('#rp-install').disabled;
-  $('#rp-fpga').querySelector('option[value=skimmer]').disabled = !d.bit_file;
-  $('#rp-fpga').querySelector('option[value=""]').textContent =
-    `bitstream: as the card has it (${b.fpga === 'skimmer' ? 'the decoder bitstream' : 'Pavel Demin\'s'})`;
+  $('#rp-install').textContent = `${b.installed ? 'Reinstall' : 'Install'} the agent + ${want === 'skimmer' ? 'the decoder bitstream' : 'Pavel Demin\'s bitstream'}`;
+  if (want === 'skimmer' && !d.bit_file) {
+    $('#rp-install').disabled = true;
+    $('#rp-install').title = 'this build carries no decoder bitstream';
+  }
   $('#rp-uninstall').disabled = !may || busy || !d.connected || !b.backup;
   $('.rp-take').classList.toggle('hi', /another client/.test(d.error || ''));
   // inputs for another client: on an IP this skimmer takes no band from
@@ -3074,10 +3081,12 @@ on('#rp-connect', 'click', () => {
 on('#rp-pw', 'keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#rp-connect').click(); } });
 on('#rp-install', 'click', () => {
   const take = $('#rp-take').checked;
-  if (!confirm('Install the decoder agent on the Red Pitaya?\n\nPavel Demin\'s start.sh is kept (start.sh.pavel) and comes back with Uninstall. ' +
+  if (!confirm(`Install the decoder agent on the Red Pitaya, on ${skrsOn() ? 'the decoder bitstream (SKRS)' : 'Pavel Demin\'s original bitstream'}?\n\n` +
+               'Pavel Demin\'s start.sh is kept (start.sh.pavel) and comes back with Uninstall. ' +
                'Both IPs\' streams stop for a moment while the agent takes over' + (take ? ' — including another client\'s.' : '.'))) return;
-  const fpga = $('#rp-fpga').value;
-  rpAction({ action: 'install', ...(take ? { take_over: '1' } : {}), ...(fpga ? { fpga } : {}) });
+  // the bitstream follows Stream (Dan, 2026-11-27): SKRS needs the decoder's, Original runs on Pavel Demin's
+  const fpga = skrsOn() ? 'skimmer' : 'stock';
+  rpAction({ action: 'install', ...(take ? { take_over: '1' } : {}), fpga });
 });
 on('#rp-uninstall', 'click', () => {
   const take = $('#rp-take').checked;
