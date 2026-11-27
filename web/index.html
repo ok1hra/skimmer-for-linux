@@ -692,8 +692,11 @@
         Natural Earth (public domain); <a href="https://www.supercheckpartial.com" target="_blank" rel="noopener">MASTER.SCP</a> (Super Check Partial)</dd>
       <dt>Phasing</dt><dd>the Fixed mode and the phasing panel modelled on the phasing window of
         <a href="https://www.sm5bsz.com/linuxdsp/linrad.htm" target="_blank" rel="noopener">Linrad</a> by <b>Leif Åsbrink SM5BSZ</b> (the idea; no code taken)</dd>
-      <dt>Receiver</dt><dd>red-pitaya-notes' <code>sdr_receiver_hpsdr</code> by <b>Pavel Demin</b>; the decoder bitstream built on
-        <a href="https://github.com/pavel-demin/red-pitaya-notes" target="_blank" rel="noopener">red-pitaya-notes</a>' cores and build (MIT)</dd>
+      <dt>Receiver</dt><dd><a href="https://github.com/pavel-demin/red-pitaya-notes" target="_blank" rel="noopener">red-pitaya-notes</a>'
+        <code>sdr_receiver_hpsdr</code> by <b>Pavel Demin</b> — the Red Pitaya's stock receiver bitstream and its Protocol 1 servers (MIT)</dd>
+      <dt>Decoder bitstream</dt><dd>our modification of Pavel Demin's receiver: 24 slots, each its own input, frequency and rate,
+        a DMA ring with a hardware index in every word, ADC peaks and clips — built on <b>Pavel Demin</b>'s red-pitaya-notes cores and
+        build (MIT), by <b>Dan OK1HRA</b> (GPL-3.0); the decoder agent on the board replaces his servers</dd>
     </dl>
     <p class="ab-dev">Developed by <b>Dan OK1HRA</b> with the generous support of <b>Vojta OK1IAK</b>.</p>
     <p class="mut">GPL-3.0-or-later ·
