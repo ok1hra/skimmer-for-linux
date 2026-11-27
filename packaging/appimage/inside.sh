@@ -4,6 +4,7 @@
 # directory. Not meant to be run by hand.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive APPIMAGE_EXTRACT_AND_RUN=1
+export ARCH=x86_64   # appimagetool: the armhf agent in usr/share is a second architecture
 
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
