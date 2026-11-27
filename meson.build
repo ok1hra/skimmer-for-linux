@@ -716,7 +716,7 @@ skimmer_headless = executable('skimmer-headless',
 # Headless gate: the whole skimmer-headless on the mock source (no radio) —
 # config, two bands, telnet spot, /status.json, SIGTERM, a refused config.
 test('headless-mock', find_program('tests/headless-mock.sh'),
-  args : [skimmer_headless], timeout : 120)
+  args : [skimmer_headless], timeout : 300)   # FT8, JS8, v4 and the rest: over 120 s in the AppImage's container
 
 # Two-IP gate: skimmer-headless on both IPs of a board that runs the agent
 # (skimmer-rp-host --sim): B named by the agent, b_rate, in=2 through P1;
