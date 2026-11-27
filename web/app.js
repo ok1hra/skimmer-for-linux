@@ -2478,6 +2478,7 @@ function fillSettings(d) {
   mycallShow();
   if (status) { renderDcw(status.deepcw); renderV4(status.v4); }
   rpRefresh();
+  ppmRefresh();
   showPane(setPane);
 }
 
@@ -3404,3 +3405,52 @@ on('#wz-next', 'click', () => {
 });
 on('#wizard', 'change', wzShow);
 on('#wizard', 'input', (e) => { if (e.target.classList && e.target.classList.contains('upper')) e.target.value = e.target.value.toUpperCase(); });
+
+// ---- the clock's ppm measured against the RBN (Red Pitaya → Clock ppm) ----
+let ppmTimer = 0;
+const ppmNow = () => {                               // the ppm in force for the first radio
+  const h = ($('[name="radio.host"]').value.split(',')[0] || '').trim(), at = /@([+-]?[\d.]+)/.exec(h);
+  return at ? Number(at[1]) : Number(($('[name="radio.clock_ppm"]').value || '0').replace(',', '.')) || 0;
+};
+function ppmShow(d) {
+  clearTimeout(ppmTimer);
+  const st = $('#ppm-state');
+  if (!d || !st) return;
+  const left = Math.max(0, d.ends - Date.now() / 1000);
+  $('#ppm-stop').hidden = !d.running;
+  $('#ppm-start').disabled = d.running || !(cfg.data && cfg.data.may_change);
+  const has = d.suggested_ppm != null;
+  st.className = d.error ? 'bad' : 'mut';
+  st.textContent = d.error ? d.error
+    : !d.started ? ''
+    : `${d.running ? `${Math.ceil(left / 60)} min left · ` : 'done · '}${d.rbn_spots} RBN spots, ${d.own_spots} of ours, ${d.pairs} pairs` +
+      (has ? ` · this skimmer ${d.offset_ppm >= 0 ? '+' : ''}${d.offset_ppm.toFixed(2)} ± ${d.error_ppm.toFixed(2)} ppm off the RBN (now ${d.ppm_now.toFixed(2)})`
+        : d.pairs < 20 ? ' — 20 pairs at least for a figure' : '');
+  const use = $('#ppm-use');
+  use.hidden = !has || d.running || Math.abs(d.offset_ppm) < 0.1;
+  if (has) use.textContent = `Use ${d.suggested_ppm.toFixed(2)} ppm`, use.dataset.v = d.suggested_ppm.toFixed(2);
+  if (d.running) ppmTimer = setTimeout(async () => { try { ppmShow(await getJSON('api/ppm')); } catch (e) { /* next time */ } }, 5000);
+}
+on('#ppm-start', 'click', async () => {
+  try { ppmShow(await post('api/ppm', new URLSearchParams({ action: 'start', minutes: $('#ppm-min').value }))); }
+  catch (e) { $('#ppm-state').textContent = e.message; $('#ppm-state').className = 'bad'; }
+});
+on('#ppm-stop', 'click', async () => { try { ppmShow(await post('api/ppm', new URLSearchParams({ action: 'stop' }))); } catch (e) { /* shown next poll */ } });
+on('#ppm-use', 'click', () => {
+  const v = $('#ppm-use').dataset.v, hosts = $('[name="radio.host"]');
+  const parts = hosts.value.split(',');
+  if (/@/.test(parts[0])) {                          // the radio's own @ppm wins over clock_ppm: set that one
+    parts[0] = parts[0].replace(/@[+-]?[\d.]+/, `@${v}`);
+    hosts.value = parts.join(',');
+    hosts.dispatchEvent(new Event('input', { bubbles: true }));
+  } else {
+    const f = $('[name="radio.clock_ppm"]');
+    f.value = v;
+    f.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  $('#ppm-state').textContent = `${v} ppm put in — Save and restart to use it`;
+});
+async function ppmRefresh() {
+  if (!cfg.data || !cfg.data.may_change || !$('#ppm-start')) return;
+  try { ppmShow(await getJSON('api/ppm')); } catch (e) { /* an older skimmer */ }
+}

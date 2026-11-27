@@ -415,18 +415,28 @@ const Wf = (() => {
       reframe(false);
     }
   }
-  // the buttons: FT8 there only while the skimmer decodes FT8/FT4, JS8 while
-  // it decodes JS8; on while its palette is open
+  // the buttons follow the band shown (the matrix, Settings → Bands; Dan,
+  // 2026-11-27): RTTY while the band decodes RTTY, FT8 while it holds a dial
+  // the skimmer decodes FT8/FT4 on, JS8 the same; a palette open keeps its
+  // button (to close it), lit
+  function bandDecodes(mode) {
+    const b = bandInfo(), st = typeof status !== 'undefined' && status && status.bands;
+    const x = b && st && st.find((y) => y.band === b.name);
+    if (!x) return true;                             // nothing known yet: as before
+    return mode === 'rtty' ? !!x.rtty : true;
+  }
   function ft8Ui() {
-    const b = $('#wf-ft8'), j = $('#wf-js8');
+    const b = $('#wf-ft8'), j = $('#wf-js8'), r = $('#wf-rtty');
     if (b) {
-      b.hidden = typeof Ft8Pal === 'undefined' || !Ft8Pal.available();
+      b.hidden = typeof Ft8Pal === 'undefined' || (!ft8() && !ft8Here().length);
       b.classList.toggle('on', ft8());
     }
     if (j) {
-      j.hidden = typeof Js8Pal === 'undefined' || !Js8Pal.available();
-      j.classList.toggle('on', typeof Js8Pal !== 'undefined' && Js8Pal.isOpen());
+      const open = typeof Js8Pal !== 'undefined' && Js8Pal.isOpen();
+      j.hidden = typeof Js8Pal === 'undefined' || (!open && !js8Here().length);
+      j.classList.toggle('on', open);
     }
+    if (r) r.hidden = !pal() && !bandDecodes('rtty');
   }
   function ft8Stamp() { const p = dpal(); if (p && g) p.stamp(g, rowTimes, xOf, W); }
   function rttyUi() {

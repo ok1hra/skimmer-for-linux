@@ -293,6 +293,11 @@
               value here (53 Hz low at 14 045 kHz = +3.77); D Hz high: subtract it. Or with a carrier of a known exact frequency:
               (true − shown) / true × 10⁶. Check again after a change of season: the crystal drifts with temperature by a
               fraction of a ppm.</small></details></label>
+            <div class="ppm-m"><button type="button" class="small" id="ppm-start" title="logs in to the RBN's telnet (telnet.reversebeacon.net:7000) under Feed → Call and compares this skimmer's CW and RTTY spots with the other skimmers' spots of the same calls">Measure against the RBN</button>
+              <select id="ppm-min" class="small" title="how long: more minutes, more pairs, a closer figure"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="20">20 min</option></select>
+              <button type="button" class="small" id="ppm-stop" hidden>Stop</button>
+              <button type="button" class="small primary" id="ppm-use" hidden></button>
+              <span class="mut" id="ppm-state"></span></div>
             <label class="p1-only">Inputs <select name="rp.mode" data-default="p1">
               <option value="p1">Custom — each band picks its input (IN1 or IN2) in Settings → Bands</option>
               <option value="extended">Split — every band on IP A hears IN1, every band on IP B hears IN2</option></select>
@@ -630,7 +635,7 @@
             <label>Test for min <input name="thermal.probe_min" inputmode="numeric" placeholder="5">
               <small>with more spots a minute than that band had (2 at least) the two change places, else each goes back</small></label>
             <label>Red Pitaya FPGA °C <input name="thermal.fpga_limit_c" inputmode="decimal" placeholder="82">
-              <small>the same guard on the board's FPGA (its agent's reading, a managed board) — on whether the box above is ticked or not; on the decoder bitstream a paused band's slots are off, so it cools the board. The Zynq is specified to 85 °C; empty = 82, 0 = off</small></label>
+              <small>the same guard on the board's FPGA (its agent's reading) — on the decoder bitstream only, where a paused band's slots go off and the board cools; on Pavel Demin's original a pause would not cool it, so there it is off. On whether the box above is ticked or not. The Zynq is specified to 85 °C; empty = 82, 0 = off</small></label>
             <small class="note-s">Over the limit now and for 3 of the last 5 min (a dip under it does not start the count again): the band with the fewest spots in the last 30 min stops decoding (CW and RTTY); still hot 10 min later, the next — one band always stays. A paused band has no spots, so it is tested now and then: a band that opened takes the place of the quietest. The drop each pause brought is shown on Status.</small>
           </fieldset>
           <fieldset>

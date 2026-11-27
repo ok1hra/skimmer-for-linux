@@ -590,6 +590,14 @@ skimmer_schedule_test = executable('skimmer-schedule-test',
 )
 test('schedule', skimmer_schedule_test, timeout : 30)
 
+# The clock's ppm against the RBN: the trimmed mean, a fake RBN telnet, the pairs.
+skimmer_ppm_rbn_test = executable('skimmer-ppm-rbn-test',
+  ['src/ppm_rbn_test.c', 'src/headless/ppm_rbn.c'],
+  include_directories : [include_directories('src'), engine_inc],
+  dependencies : [glib_dep, gio_dep, m_dep],
+)
+test('ppm-rbn', skimmer_ppm_rbn_test, timeout : 60)
+
 # The governor: adaptive RTTY's hourly test (and the thermal guard).
 skimmer_governor_test = executable('skimmer-governor-test',
   ['src/governor_test.c', 'src/headless/governor.c'],
@@ -666,6 +674,7 @@ test('update', skimmer_update_test,
 headless_sources = files(
   'src/headless/config.c',          # headless.ini, parsed and checked
   'src/headless/schedule.c',        # [schedule]: UTC and sun windows
+  'src/headless/ppm_rbn.c',         # the clock's ppm measured against the RBN
   'src/headless/deepcw_model.c',    # the DeepCW model: check, fetch
   'src/headless/dxcc.c',            # a call's DXCC, from the map's data
   'src/headless/discovery.c',       # instances finding each other on the LAN

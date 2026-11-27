@@ -86,6 +86,7 @@
 #include "headless/pskreporter.h"
 #include "headless/skimsrv.h"
 #include "headless/rp_manage.h"
+#include "headless/ppm_rbn.h"
 #include "headless/visitors.h"
 #include "headless/web.h"
 #include "engine/callsign.h"
@@ -278,6 +279,7 @@ typedef struct {
   GThread      *dcw_thread;
   GCancellable *dcw_cancel;
   SkimHdRp     *rp;            /* the Red Pitaya over SSH (rp_manage.h)       */
+  SkimPpmRbn   *ppm;           /* the clock's ppm against the RBN (ppm_rbn.h) */
   guint         rp_tick;       /* seconds since its last status read          */
   gboolean      rp_probed;
 } Hd;
@@ -2430,6 +2432,42 @@ static guint8 form_mask(GHashTable *form, const char *k) {
  * the first time) | probe | status | install (take_over, sel_a, sel_b) |
  * uninstall (take_over) | sel (sel_a, sel_b, persist). The job runs on;
  * GET /api/redpitaya follows it. */
+/* GET /api/ppm: the clock against the RBN (ppm_rbn.h), managers only. */
+static char *web_ppm(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
+  (void)q; (void)who; (void)st; (void)type;
+  Hd *h = user;
+  return skim_ppm_rbn_json(h->ppm);
+}
+/* POST /api/ppm: action=start (minutes=2–30) | stop. The ppm in force: the
+ * first radio's (host@ppm, else clock_ppm); the RBN login: [feed] call. */
+static char *web_ppm_post(GHashTable *form, guint *st, gpointer user) {
+  Hd *h = user;
+  const char *a = g_hash_table_lookup(form, "action");
+  if (g_strcmp0(a, "stop") == 0) {
+    skim_ppm_rbn_stop(h->ppm);
+    return skim_ppm_rbn_json(h->ppm);
+  }
+  if (g_strcmp0(a, "start") != 0) { return json_error(st, 400, "action: start or stop"); }
+  const char *mn = g_hash_table_lookup(form, "minutes");
+  const guint minutes = mn ? (guint)g_ascii_strtoull(mn, NULL, 10) : 10;
+  const double now = h->cfg.host_ppm ? h->cfg.host_ppm[0] : h->cfg.ppm;
+  GError *err = NULL;
+  /* SKIM_PPM_RBN_HOST=host[:port]: a stand-in RBN (the gates) */
+  char *rh = g_strdup(g_getenv("SKIM_PPM_RBN_HOST"));
+  char *rc = rh ? strrchr(rh, ':') : NULL;
+  guint16 rp_port = 0;
+  if (rc) { *rc = '\0'; rp_port = (guint16)g_ascii_strtoull(rc + 1, NULL, 10); }
+  const gboolean ok = skim_ppm_rbn_start(h->ppm, rh, rp_port, h->cfg.feed_call, minutes, now, &err);
+  g_free(rh);
+  if (!ok) {
+    char *b = json_error(st, 409, err->message);
+    g_error_free(err);
+    return b;
+  }
+  g_message("ppm: measuring the clock against the RBN for %u min (now %.2f ppm)", CLAMP(minutes, 2u, 30u), now);
+  return skim_ppm_rbn_json(h->ppm);
+}
+
 static char *web_redpitaya_post(GHashTable *form, guint *st, gpointer user) {
   Hd *h = user;
   if (!h->rp) { return json_error(st, SOUP_STATUS_NOT_FOUND, "no Red Pitaya management here"); }
@@ -2836,6 +2874,9 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
     skim_hd_archive_add(h->archive, s->t, call, mode, freq_hz, snr_db, speed, band, s->src);
   }
   skim_hd_spotlog_add(h->spot_log, s);
+  if (!spot_origin && (strcmp(mode, "CW") == 0 || strcmp(mode, "RTTY") == 0)) {
+    skim_ppm_rbn_own_spot(h->ppm, call, freq_hz);   /* a ppm measurement, if one runs */
+  }
 }
 
 /* Save the spot log (each minute and at the end): a restart keeps the page. */
@@ -3461,6 +3502,7 @@ int main(int argc, char **argv) {
 
   /* every spot that goes out, whatever made it: the page's map and DXC */
   h->spot_log = skim_hd_spotlog_new(SPOT_KEEP_S, SPOT_MAX);
+  h->ppm = skim_ppm_rbn_new();                  /* the clock against the RBN, on request */
   h->spot_path = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", "spots.tsv", NULL);
   {
     const guint n = skim_hd_spotlog_load(h->spot_log, h->spot_path,
@@ -3687,7 +3729,16 @@ int main(int argc, char **argv) {
               strcmp(skim_pipeline_cw_engine_name(h->band[i].dec[M_CW].p), "cw-v4") == 0;
     }
     skim_hd_governor_set_v4(h->gov, v4);
-    if (c->thermal_fpga_limit_c > 0 && c->source == SKIM_HD_SOURCE_HPSDR_P1) {
+    /* the FPGA's guard only where a pause cools the board: on the decoder
+     * bitstream a paused band's slots go off; Pavel Demin's receivers run
+     * on whatever the skimmer decodes (2026-11-27 on rp-f08908: 20m paused
+     * 10 min, 82.6 → 82.8 °C — no drop, a band lost for nothing; his
+     * bitstream has run at 80–84 °C for years) */
+    if (c->thermal_fpga_limit_c > 0 && c->source == SKIM_HD_SOURCE_HPSDR_P1 && !c->rp_skrs) {
+      g_message("thermal: the Red Pitaya's FPGA guard is off on Pavel Demin's bitstream — pausing a band "
+                "does not cool it there (on the decoder bitstream it switches the band's slots off)");
+    }
+    if (c->thermal_fpga_limit_c > 0 && c->source == SKIM_HD_SOURCE_HPSDR_P1 && c->rp_skrs) {
       /* the FPGA's guard: the thermal guard alone, on the board's reading
        * (Dan, 2026-11-27: the own bitstream ran the Zynq to 86 °C) */
       const SkimHdGovernorConfig gf = {
@@ -3869,6 +3920,7 @@ int main(int argc, char **argv) {
       .v4bench = web_v4bench,
       .update = web_update, .update_post = web_update_post,
       .redpitaya = web_redpitaya, .redpitaya_post = web_redpitaya_post,
+      .ppm = web_ppm, .ppm_post = web_ppm_post,
       .phase = web_phase_get, .phase_post = web_phase_post, .phase_hist = web_phase_hist,
       .waterfall = web_waterfall,
       .user = h,
@@ -3964,6 +4016,7 @@ int main(int argc, char **argv) {
    * then the engines, then the feed they spot into. */
   g_clear_pointer(&web, skim_hd_web_free);
   g_clear_pointer(&h->rp, skim_hd_rp_free);     /* a job in flight is cancelled */
+  g_clear_pointer(&h->ppm, skim_ppm_rbn_free);
   g_clear_pointer(&h->disco, skim_hd_discovery_free);
   g_cancellable_cancel(h->dcw_cancel);         /* a fetch in flight stops      */
   if (h->dcw_thread) { g_thread_join(h->dcw_thread); }
