@@ -2090,7 +2090,7 @@ static char *web_config(GHashTable *q, SkimHdWebWho who, guint *st, const char *
   g_key_file_load_from_data(kf, text, len, G_KEY_FILE_NONE, NULL);
   gboolean first = TRUE;
   for (const char *const *k = SKIM_HD_EDITABLE; *k; k++) {
-    if (strcmp(*k, "bands") == 0) { continue; }
+    if (!strchr(*k, '.')) { continue; }                /* bands, schedule: whole groups */
     char *group = g_strndup(*k, (gsize)(strchr(*k, '.') - *k));
     char *v = g_key_file_get_value(kf, group, strchr(*k, '.') + 1, NULL);
     json_kv(o, *k, v ? g_strstrip(v) : "", !first);

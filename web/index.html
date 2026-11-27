@@ -231,7 +231,7 @@
         <button type="button" role="tab" data-pane="radio">Radio</button>
         <button type="button" role="tab" data-pane="rp" class="rp-only">Red Pitaya</button>
         <button type="button" role="tab" data-pane="bands">Bands</button>
-        <button type="button" role="tab" data-pane="decoding">Decoding</button>
+        <button type="button" role="tab" data-pane="decoding">CW · RTTY</button>
         <button type="button" role="tab" data-pane="digital">FT8 · JS8 · WSPR</button>
         <button type="button" role="tab" data-pane="feed">Feed</button>
         <button type="button" role="tab" data-pane="filters">Filters</button>
@@ -252,26 +252,6 @@
               <small>auto = the first idle Red Pitaya on the LAN (<code>skimmer-headless --find-radios</code> lists them);
               or addresses tried in order, address@ppm = that radio's clock correction. A worker: auto = the hub that
               names it, or the hub's address[:port]</small></label>
-            <label>Rate <select name="radio.rate" data-default="96000">
-              <option value="48000">48 kHz</option><option value="96000">96 kHz</option>
-              <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select></label>
-            <label>Clock ppm <input name="radio.clock_ppm" inputmode="decimal" placeholder="0">
-              <small>for the hosts without @ppm</small></label>
-            <label class="rp-only p1-only">Layout <select name="rp.mode" data-default="p1">
-              <option value="p1">P1 — both inputs into one set of 16 receivers, each band its input</option>
-              <option value="extended">two antennas — IN1 → IP A, IN2 → IP B</option></select>
-              <small>the board's two IPs: A = the host above (receivers 1–8), B = its second address (9–16);
-              the input of a band needs the decoder agent on the board (Red Pitaya below)</small></label>
-            <label class="rp-only">Stream <select name="rp.stream" data-default="p1">
-              <option value="p1">Protocol 1 — the stock bitstream: 8 receivers an IP, one rate an IP</option>
-              <option value="skrs">SKRS — the decoder bitstream: 24 slots, each band its own rate</option></select>
-              <small>SKRS needs the decoder bitstream and agent 0.6 on the board (docs/FPGA.md): every band one
-              slot from the host above, a phased band (Φ) two — IN1 and IN2</small></label>
-            <label class="rp-only p1-only">Rate IP B <select name="rp.b_rate" data-default="">
-              <option value="">as IP A</option><option value="48000">48 kHz</option><option value="96000">96 kHz</option>
-              <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select></label>
-            <label class="rp-only p1-only">Address IP B <input name="rp.b_host" placeholder="the agent names it">
-              <small>empty = the address the decoder agent reports</small></label>
           </fieldset>
           <fieldset>
             <legend>Recording raw IQ</legend>
@@ -285,6 +265,32 @@
         </div>
       </div>
       <div class="set-pane rp-only" data-pane="rp" role="tabpanel" hidden>
+        <div class="set-grid">
+          <fieldset>
+            <legend>Receiver</legend>
+            <label>Stream <select name="rp.stream" data-default="p1">
+              <option value="p1">Protocol 1 — the stock bitstream: 8 receivers an IP, one rate an IP</option>
+              <option value="skrs">SKRS — the decoder bitstream: 24 slots, each band its own rate</option></select>
+              <small>SKRS needs the decoder bitstream and agent 0.6 on the board (docs/FPGA.md): every band one
+              slot from Radio → Hosts, a phased band (Φ) two — IN1 and IN2</small></label>
+            <label>Rate <select name="radio.rate" data-default="96000">
+              <option value="48000">48 kHz</option><option value="96000">96 kHz</option>
+              <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select></label>
+              <small>Protocol 1: every receiver of IP A (and of IP B unless Rate IP B says otherwise); SKRS: a band without a rate of its own (Settings → Bands)</small></label>
+            <label>Clock ppm <input name="radio.clock_ppm" inputmode="decimal" placeholder="0">
+              <small>for the hosts without @ppm</small></label>
+            <label class="p1-only">Layout <select name="rp.mode" data-default="p1">
+              <option value="p1">P1 — both inputs into one set of 16 receivers, each band its input</option>
+              <option value="extended">two antennas — IN1 → IP A, IN2 → IP B</option></select>
+              <small>the board's two IPs: A = Radio → Hosts (receivers 1–8), B = its second address (9–16);
+              the input of a band needs the decoder agent on the board (Red Pitaya below)</small></label>
+            <label class="p1-only">Rate IP B <select name="rp.b_rate" data-default="">
+              <option value="">as IP A</option><option value="48000">48 kHz</option><option value="96000">96 kHz</option>
+              <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select></label>
+            <label class="p1-only">Address IP B <input name="rp.b_host" placeholder="the agent names it">
+              <small>empty = the address the decoder agent reports</small></label>
+          </fieldset>
+        </div>
         <fieldset id="rp-card" class="rp-only">
           <legend>Red Pitaya <span class="mut" id="rp-sub">…</span></legend>
           <svg id="rp-diagram" class="rp-diagram" viewBox="0 0 660 176" role="img" aria-label="the board's inputs, receiver sets, IPs and who takes them"></svg>
@@ -327,7 +333,7 @@
         <fieldset>
           <legend>Bands <span class="mut" id="band-count"></span></legend>
           <div class="wrap"><table class="grid bands-edit">
-            <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the board's IP: A = receivers 1–8, B = 9–16 (8 each)">IP</th><th class="rp-only" title="the ADC input (needs the decoder agent on the board)">input</th><th class="skrs-only" title="the band's own rate (SKRS); empty = the Rate above">rate</th><th>CW</th><th>engine</th><th>RTTY</th><th title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th title="received only in this UTC window (HHMM-HHMM, across midnight too); empty = always">UTC</th><th></th></tr></thead>
+            <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the board's IP: A = receivers 1–8, B = 9–16 (8 each)">IP</th><th class="rp-only" title="the ADC input (needs the decoder agent on the board)">input</th><th class="skrs-only" title="the band's own rate (SKRS); empty = the Rate above">rate</th><th title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th></th></tr></thead>
             <tbody id="band-rows"></tbody>
           </table></div>
           <datalist id="worker-names"></datalist>
@@ -335,13 +341,32 @@
           <button type="button" id="band-skimsrv" class="small" title="the bands CW Skimmer Server uses: its rate and the segments ticked there, from its SkimSrv.ini — found on this PC (wine), or a file you choose">From CW Skimmer</button>
           <input type="file" id="band-skimsrv-file" accept=".ini" hidden>
           <div id="band-from" class="band-from"></div>
-          <small class="mut">the Rate (Radio) sets the segments, as CW Skimmer has them: 45.5, 91 or 182 kHz each from a band's low edge — tick up to 8 a Red Pitaya IP (16 with IP B), one receiver each, in frequency order; a segment's centre can be moved (empty = its own); <i>Add band</i> = a band of your own anywhere. The Mb/s are the IQ the radio sends this PC over the network.</small>
+          <small class="mut">the Rate (Red Pitaya) sets the segments, as CW Skimmer has them: 45.5, 91 or 182 kHz each from a band's low edge — tick up to 8 a Red Pitaya IP (16 with IP B), one receiver each, in frequency order; a segment's centre can be moved (empty = its own); <i>Add band</i> = a band of your own anywhere. The Mb/s are the IQ the radio sends this PC over the network.</small>
+        </fieldset>
+        <fieldset id="mx-card">
+          <legend>Modes and schedules <span class="mut" id="mx-sub"></span></legend>
+          <div class="wrap"><table class="grid mx" id="matrix"></table></div>
+          <div id="mx-pop" class="mx-pop" hidden role="dialog" aria-label="a cell's settings">
+            <div class="mx-pop-h"><b id="mx-pop-title"></b><button type="button" class="ab-close" id="mx-pop-close" title="close" aria-label="close">×</button></div>
+            <label id="mx-pop-eng">CW engine <select id="mx-pop-engine"></select></label>
+            <label>Schedule <input id="mx-pop-sched" placeholder="always" spellcheck="false" autocomplete="off">
+              <small>windows, "," between them: <code>2000-0600</code> (UTC), <code>sunset-60..sunrise+60</code>,
+              <code>night</code>, <code>day</code>, <code>grayline</code>; empty = always</small></label>
+            <div class="mx-pre"><button type="button" class="small" data-pre="">always</button><button type="button" class="small" data-pre="night">night</button><button type="button" class="small" data-pre="day">day</button><button type="button" class="small" data-pre="grayline">grayline</button><button type="button" class="small" data-pre="sunset-60..sunrise+60">night ±1 h</button></div>
+            <div class="mut mx-pop-sun" id="mx-pop-sun"></div>
+            <div class="bad" id="mx-pop-err"></div>
+          </div>
+          <small class="note-s">What each band decodes: a tick, and a click on <b>⏱</b> (a schedule — the band's own beside its name, a
+            mode's in its cell; for CW also the engine). A band whose modes are all off — by a tick or by their schedules — is not
+            received, and on the decoder bitstream its slot is off. The sun is at the station's locator (Feed → Locator, its 4
+            characters). FT8, FT4, JS8 and WSPR decode where the band holds their frequency; they report to PSK Reporter and WSPRnet
+            under Feed → Call and Locator.</small>
         </fieldset>
       </div>
       <div class="set-pane" data-pane="decoding" role="tabpanel" hidden>
         <div class="set-grid">
           <fieldset>
-            <legend>Decoding</legend>
+            <legend>CW</legend>
             <label>CW engine <select name="decode.engine">
               <option value="v3">v3.1 (classical, weak-signal, precision rules)</option><option value="v4">v4.0 DeepCW (neural, on the CPU)</option><option value="v2">v2 (classical, v0.7)</option><option value="deepcw">DeepCW v1 (neural) — not tested</option></select>
               <small>for the bands that do not name one</small>
@@ -353,6 +378,12 @@
               cannot keep up, the v4 band with the fewest spots is paused (one always stays)</label>
             <div id="v4" class="dcw"></div>
             <label class="check"><input type="checkbox" name="decode.log"> raw decode logs per band</label>
+            <div id="dcw" class="dcw"></div>
+            <small class="note-s">The engine for every band; a band of its own in Settings → Bands → Modes (⏱ in its CW cell).</small>
+          </fieldset>
+          <fieldset>
+            <legend>RTTY</legend>
+            <label class="check"><input type="checkbox" name="feed.rtty" data-default="true"> RTTY spots on the feed too</label>
             <label class="check"><input type="checkbox" name="decode.suppress_cw_on_rtty"> CW off the RTTY stations
               (bands with CW and RTTY)</label>
             <label class="check"><input type="checkbox" name="decode.rtty_adaptive"> adaptive RTTY — the RTTY
@@ -361,35 +392,8 @@
               <small>more than this, all bands together …</small></label>
             <label>in minutes <input name="decode.rtty_adaptive_minutes" inputmode="numeric" placeholder="2">
               <small>… in the first minutes of each full hour (and of a start) keeps RTTY on until the next hour; fewer turn it off till then</small></label>
-            <div id="dcw" class="dcw"></div>
-          </fieldset>
-          <fieldset>
-            <legend>Thermal guard</legend>
-            <label class="check"><input type="checkbox" name="thermal.enabled"> pause the quietest band while the CPU runs hot</label>
-            <label>Limit °C <input name="thermal.limit_c" inputmode="decimal" placeholder="auto">
-              <small>the mean of the hottest CPU sensor; empty = the sensor's critical temperature − 15 °C (85 °C on most Intel CPUs), else 80 °C</small></label>
-            <label>Mean over min <input name="thermal.average_min" inputmode="numeric" placeholder="5">
-              <small>short bursts of work do not count</small></label>
-            <label>Margin °C <input name="thermal.restore_margin_c" inputmode="decimal" placeholder="3">
-              <small>a band comes back once the mean stays under the limit by what pausing it saved (5 °C at least) plus this, for 20 min</small></label>
-            <label>Test every min <input name="thermal.probe_every_min" inputmode="numeric" placeholder="30">
-              <small>a band paused this long is tested in place of the band with the fewest spots; 0 = never (10 at least)</small></label>
-            <label>Test for min <input name="thermal.probe_min" inputmode="numeric" placeholder="5">
-              <small>with more spots a minute than that band had (2 at least) the two change places, else each goes back</small></label>
-            <label>Red Pitaya FPGA °C <input name="thermal.fpga_limit_c" inputmode="decimal" placeholder="82">
-              <small>the same guard on the board's FPGA (its agent's reading, a managed board) — on whether the box above is ticked or not; on the decoder bitstream a paused band's slots are off, so it cools the board. The Zynq is specified to 85 °C; empty = 82, 0 = off</small></label>
-            <small class="note-s">Over the limit now and for 3 of the last 5 min (a dip under it does not start the count again): the band with the fewest spots in the last 30 min stops decoding (CW and RTTY); still hot 10 min later, the next — one band always stays. A paused band has no spots, so it is tested now and then: a band that opened takes the place of the quietest. The drop each pause brought is shown on Status.</small>
-          </fieldset>
-          <fieldset>
-            <legend>Closed bands</legend>
-            <label class="check"><input type="checkbox" name="idle.enabled"> park a band that spots nothing</label>
-            <label>After min <input name="idle.after_min" inputmode="numeric" placeholder="60">
-              <small>a band that decodes without a single CW or RTTY spot this long is parked — off, and on the decoder bitstream its slots too, so it costs neither this PC nor the Red Pitaya (10 at least)</small></label>
-            <label>Test every min <input name="idle.probe_every_min" inputmode="numeric" placeholder="30">
-              <small>a parked band is switched on for a test this often (10 at least)</small></label>
-            <label>Test for min <input name="idle.probe_min" inputmode="numeric" placeholder="5">
-              <small>with a spot in it the band stays on, else it is parked again</small></label>
-            <small class="note-s">Not every band is open at once: at night 10 m and 6 m are usually silent, at noon 160 m. A parked band shows "(closed)" on Status. One band always stays on, one test at a time.</small>
+            <small class="note-s">45.45 Bd, 170 Hz shift, on the bands Settings → Bands → Modes ticks for RTTY; its palette below
+              decodes in the browser what the waterfall plays.</small>
           </fieldset>
           <fieldset>
             <legend>RTTY palette</legend>
@@ -417,12 +421,16 @@
         </div>
       </div>
       <div class="set-pane" data-pane="digital" role="tabpanel" hidden>
+        <!-- the file's keys of before: the page keeps them in step with the matrix (formBody) -->
+        <input type="hidden" name="ft8.enabled"><input type="hidden" name="ft8.ft8"><input type="hidden" name="ft8.ft4">
+        <input type="hidden" name="ft8.bands"><input type="hidden" name="ft8.call"><input type="hidden" name="ft8.locator">
+        <input type="hidden" name="js8.enabled"><input type="hidden" name="js8.bands">
+        <input type="hidden" name="wspr.enabled"><input type="hidden" name="wspr.call"><input type="hidden" name="wspr.locator">
+        <p class="mut note">Which bands decode FT8, FT4, JS8 and WSPR, and when: Settings → Bands → Modes and schedules.
+          The reports to PSK Reporter and WSPRnet go under Feed → Call and the first 4 characters of Feed → Locator.</p>
         <div class="set-grid">
           <fieldset>
             <legend>FT8 / FT4</legend>
-            <label class="check"><input type="checkbox" name="ft8.enabled"> decode FT8 and FT4 on every FT8/FT4 frequency inside the bands received</label>
-            <label class="check"><input type="checkbox" name="ft8.ft8" data-default="true"> FT8 <small>(15 s cycles)</small></label>
-            <label class="check"><input type="checkbox" name="ft8.ft4" data-default="true"> FT4 <small>(7.5 s cycles)</small></label>
             <label class="check"><input type="checkbox" name="ft8.feed" data-default="true"> spots to the telnet feed <small>(off: the web page only)</small></label>
             <label>Depth <select name="ft8.depth" data-default="2">
               <option value="1">1 — Fast: one pass</option>
@@ -432,15 +440,9 @@
             <label>Audio from <input name="ft8.lo_hz" inputmode="numeric" placeholder="200" size="6"> to
               <input name="ft8.hi_hz" inputmode="numeric" placeholder="3500" size="6"> Hz above the dial
               <small>from 200–1000, to 2000–4000</small></label>
-            <label>Bands <input name="ft8.bands" placeholder="every band" spellcheck="false">
-              <small>the Bands names whose FT8/FT4 frequencies are decoded, e.g. "40m, 20m"; empty = every band</small></label>
             <label>Decoders <input name="ft8.threads" inputmode="numeric" placeholder="2" size="4">
               <small>side by side (1–8); a cycle they are still behind on when its next is done is skipped</small></label>
             <label class="check"><input type="checkbox" name="ft8.upload"> send the stations heard to PSK Reporter (pskreporter.info)</label>
-            <label>Call <input name="ft8.call" class="upper" placeholder="as Station and feed" autocapitalize="characters">
-              <small>the receiver's call on PSK Reporter; empty = Station and feed → Call</small></label>
-            <label>Locator <input name="ft8.locator" class="upper" placeholder="as Station and feed" maxlength="6" autocapitalize="characters">
-              <small>the receiver's locator there, public as written (6 characters: a few km); empty = Station and feed → Locator</small></label>
             <small class="note-s" id="ft8-note"></small>
             <small class="note-s">WSJT-X's own FT8 and FT4 decoders (built in) on its dial frequencies, every cycle — the radio's IQ,
               no extra receiver. Each station that sends (a CQ, a report, an RR73…) is a spot once a band and mode in 10 min at its
@@ -452,7 +454,6 @@
           </fieldset>
           <fieldset>
             <legend>JS8</legend>
-            <label class="check"><input type="checkbox" name="js8.enabled"> decode JS8 on every JS8 frequency inside the bands received</label>
             <label>Submodes <input name="js8.submodes" placeholder="normal,fast,turbo,slow" spellcheck="false">
               <small>normal (15 s), fast (10 s), turbo (6 s), slow (30 s, the deepest: −28 dB) — all decoded at once from the same audio; empty = all four</small></label>
             <label class="check"><input type="checkbox" name="js8.feed" data-default="true"> spots to the telnet feed <small>(a deep frame's call only once confirmed; off: the web page only)</small></label>
@@ -462,11 +463,9 @@
             <label>Audio from <input name="js8.lo_hz" inputmode="numeric" placeholder="200" size="6"> to
               <input name="js8.hi_hz" inputmode="numeric" placeholder="3500" size="6"> Hz above the dial
               <small>from 200–1000, to 2000–4000</small></label>
-            <label>Bands <input name="js8.bands" placeholder="every band" spellcheck="false">
-              <small>the Bands names whose JS8 frequencies are decoded, e.g. "40m, 20m"; empty = every band</small></label>
             <label>Decoders <input name="js8.threads" inputmode="numeric" placeholder="2" size="4">
               <small>side by side (1–8); a period they are still behind on when its next is done is skipped</small></label>
-            <label class="check"><input type="checkbox" name="js8.upload"> send the confirmed stations to PSK Reporter <small>(under FT8 / FT4 → Call and Locator)</small></label>
+            <label class="check"><input type="checkbox" name="js8.upload"> send the confirmed stations to PSK Reporter</label>
             <small class="note-s" id="js8-note"></small>
             <small class="note-s">JS8Call-improved's own JS8 decoder (built in) on JS8Call's dial frequencies, every submode every
               period — the radio's IQ, no extra receiver. A heartbeat, a CQ, a directed frame names its sender: a spot once a band in
@@ -476,14 +475,9 @@
           </fieldset>
           <fieldset>
             <legend>WSPR</legend>
-            <label class="check"><input type="checkbox" name="wspr.enabled"> decode WSPR on every WSPR frequency inside the bands received</label>
             <label class="check"><input type="checkbox" name="wspr.deep"> Deeper candidate search <small>(wsprd -d: slower, a few more decodes)</small></label>
             <label class="check"><input type="checkbox" name="wspr.subtract" data-default="true"> Subtract decoded signals <small>(decoded ones are taken out and the rest decoded again — WSJT-X's default; off = one pass, wsprd -s)</small></label>
             <label class="check"><input type="checkbox" name="wspr.upload"> send the spots to WSPRnet (wsprnet.org)</label>
-            <label>Call <input name="wspr.call" class="upper" placeholder="as Station and feed" autocapitalize="characters">
-              <small>the receiver's call on WSPRnet; empty = Station and feed → Call</small></label>
-            <label>Locator <input name="wspr.locator" class="upper" placeholder="as Station and feed" maxlength="6" autocapitalize="characters">
-              <small>the receiver's locator on WSPRnet, public there as written (6 characters: a few km); empty = Station and feed → Locator</small></label>
             <small class="note-s" id="wspr-note"></small>
             <small class="note-s">WSPR-2 on WSJT-X's dial frequencies (USB, the signals 1400–1600 Hz above), each even UTC minute,
               WSJT-X's own decoder (wsprd) one band after the other — the radio's IQ, no extra receiver. A frequency counts when
@@ -496,12 +490,12 @@
         <div class="set-grid">
           <fieldset>
             <legend>Station and feed</legend>
-            <label>Call <input name="feed.call" class="upper" placeholder="YOURCALL" autocapitalize="characters"></label>
+            <label>Call <input name="feed.call" class="upper" placeholder="YOURCALL" autocapitalize="characters">
+              <small>the feed's call, and the receiver's on PSK Reporter and WSPRnet</small></label>
             <label>Locator <input name="station.locator" class="upper" placeholder="JN18EU" maxlength="6" autocapitalize="characters">
-              <small>the centre of the map on Status, the distances and bearings; the public pages show its first four characters only (JN18) — empty: the centre is your call's DXCC</small></label>
+              <small>the centre of the map on Status, the distances and bearings; the public pages show its first four characters only (JN18) — empty: the centre is your call's DXCC. Its first four characters are also what PSK Reporter and WSPRnet get, and where the schedules' sun rises and sets</small></label>
             <label>Port <input name="feed.port" inputmode="numeric" placeholder="7300">
               <small>0 = off</small></label>
-            <label class="check"><input type="checkbox" name="feed.rtty" data-default="true"> RTTY spots on the feed too</label>
             <label>Telnet address <input name="feed.address" placeholder="skimmer.example.net:7300" spellcheck="false" autocomplete="off">
               <small>how the world reaches the feed — host:port, or a telnet:// or http(s):// URL; shown in the header of the page to everyone (empty: not shown)</small></label>
           </fieldset>
@@ -607,6 +601,34 @@
       </div>
       <div class="set-pane" data-pane="system" role="tabpanel" hidden>
         <div class="set-grid">
+          <fieldset>
+            <legend>Thermal guard</legend>
+            <label class="check"><input type="checkbox" name="thermal.enabled"> pause the quietest band while the CPU runs hot</label>
+            <label>Limit °C <input name="thermal.limit_c" inputmode="decimal" placeholder="auto">
+              <small>the mean of the hottest CPU sensor; empty = the sensor's critical temperature − 15 °C (85 °C on most Intel CPUs), else 80 °C</small></label>
+            <label>Mean over min <input name="thermal.average_min" inputmode="numeric" placeholder="5">
+              <small>short bursts of work do not count</small></label>
+            <label>Margin °C <input name="thermal.restore_margin_c" inputmode="decimal" placeholder="3">
+              <small>a band comes back once the mean stays under the limit by what pausing it saved (5 °C at least) plus this, for 20 min</small></label>
+            <label>Test every min <input name="thermal.probe_every_min" inputmode="numeric" placeholder="30">
+              <small>a band paused this long is tested in place of the band with the fewest spots; 0 = never (10 at least)</small></label>
+            <label>Test for min <input name="thermal.probe_min" inputmode="numeric" placeholder="5">
+              <small>with more spots a minute than that band had (2 at least) the two change places, else each goes back</small></label>
+            <label>Red Pitaya FPGA °C <input name="thermal.fpga_limit_c" inputmode="decimal" placeholder="82">
+              <small>the same guard on the board's FPGA (its agent's reading, a managed board) — on whether the box above is ticked or not; on the decoder bitstream a paused band's slots are off, so it cools the board. The Zynq is specified to 85 °C; empty = 82, 0 = off</small></label>
+            <small class="note-s">Over the limit now and for 3 of the last 5 min (a dip under it does not start the count again): the band with the fewest spots in the last 30 min stops decoding (CW and RTTY); still hot 10 min later, the next — one band always stays. A paused band has no spots, so it is tested now and then: a band that opened takes the place of the quietest. The drop each pause brought is shown on Status.</small>
+          </fieldset>
+          <fieldset>
+            <legend>Closed bands</legend>
+            <label class="check"><input type="checkbox" name="idle.enabled"> park a band that spots nothing</label>
+            <label>After min <input name="idle.after_min" inputmode="numeric" placeholder="60">
+              <small>a band that decodes without a single CW or RTTY spot this long is parked — off, and on the decoder bitstream its slots too, so it costs neither this PC nor the Red Pitaya (10 at least)</small></label>
+            <label>Test every min <input name="idle.probe_every_min" inputmode="numeric" placeholder="30">
+              <small>a parked band is switched on for a test this often (10 at least)</small></label>
+            <label>Test for min <input name="idle.probe_min" inputmode="numeric" placeholder="5">
+              <small>with a spot in it the band stays on, else it is parked again</small></label>
+            <small class="note-s">Not every band is open at once: at night 10 m and 6 m are usually silent, at noon 160 m. A parked band shows "(closed)" on Status. One band always stays on, one test at a time.</small>
+          </fieldset>
           <fieldset>
             <legend>Updates</legend>
             <label>Mode <select name="update.mode" data-default="auto">
