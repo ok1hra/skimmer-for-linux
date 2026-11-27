@@ -440,7 +440,7 @@ test('rbn-feed', skimmer_rbn_test, timeout : 120)
 
 # headless.ini parsing: defaults, band modes, host@ppm, refusals with reasons.
 skimmer_config_test = executable('skimmer-config-test',
-  ['src/config_test.c', 'src/headless/config.c', 'src/headless/dxcc.c'],
+  ['src/config_test.c', 'src/headless/config.c', 'src/headless/schedule.c', 'src/headless/dxcc.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
@@ -457,7 +457,7 @@ test('peers', skimmer_peers_test, timeout : 60)
 
 # The hub's side of the hub ↔ worker link: handshake, int24 IQ, lines, lag.
 skimmer_hub_test = executable('skimmer-hub-test',
-  ['src/hub_test.c', 'src/headless/hub.c', 'src/headless/config.c', 'src/headless/dxcc.c', 'src/headless/web.c',
+  ['src/hub_test.c', 'src/headless/hub.c', 'src/headless/config.c', 'src/headless/schedule.c', 'src/headless/dxcc.c', 'src/headless/web.c',
    'src/headless/visitors.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps + [soup_dep],
@@ -581,6 +581,15 @@ if js8_enabled
   )
 endif
 
+# [schedule]: windows parsed and written back, the sun against the almanac,
+# midnight, polar day and night.
+skimmer_schedule_test = executable('skimmer-schedule-test',
+  ['src/schedule_test.c', 'src/headless/schedule.c'],
+  include_directories : [include_directories('src'), engine_inc],
+  dependencies : [glib_dep, m_dep],
+)
+test('schedule', skimmer_schedule_test, timeout : 30)
+
 # The governor: adaptive RTTY's hourly test (and the thermal guard).
 skimmer_governor_test = executable('skimmer-governor-test',
   ['src/governor_test.c', 'src/headless/governor.c'],
@@ -656,6 +665,7 @@ test('update', skimmer_update_test,
 # The product layer (src/headless/): config, IQ sources, recording, switches.
 headless_sources = files(
   'src/headless/config.c',          # headless.ini, parsed and checked
+  'src/headless/schedule.c',        # [schedule]: UTC and sun windows
   'src/headless/deepcw_model.c',    # the DeepCW model: check, fetch
   'src/headless/dxcc.c',            # a call's DXCC, from the map's data
   'src/headless/discovery.c',       # instances finding each other on the LAN
@@ -700,7 +710,7 @@ web_res = gnome.compile_resources('skimmer-web',
 # A call's DXCC from the map's data (dxcc.c = SkMap.locate) and the bad
 # calls of [filter] by prefix, call and country name.
 skimmer_dxcc_test = executable('skimmer-dxcc-test',
-  ['src/dxcc_test.c', 'src/headless/config.c', 'src/headless/dxcc.c', web_res],
+  ['src/dxcc_test.c', 'src/headless/config.c', 'src/headless/schedule.c', 'src/headless/dxcc.c', web_res],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
