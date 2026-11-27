@@ -349,7 +349,7 @@ static unsigned fifo_count(Inst *in) {
   if (!hw.sim) { return *in->cntr[0]; }
   const double avail = (mono_ns() * 1e-9 - hw.t0[in->k]) * rate_hz(in) - (double)hw.taken[in->k];
   const double halves = avail * 2;
-  return halves >= 4095 ? 4095 : halves <= 0 ? 0 : (unsigned)halves;
+  return halves >= 65535 ? 65535 : halves <= 0 ? 0 : (unsigned)halves;
 }
 
 static uint64_t sim_sample(double rate, int rx, int in2, uint64_t t) {
@@ -1176,7 +1176,10 @@ static void *ep6_thread(void *arg) {
       continue;
     }
     unsigned c = fifo_count(in);
-    if (c >= 2048 || (hw.sim && hw.force_overflow[in->k])) {
+    /* the stock FIFO's depth; --sim: 8× — a gate on a loaded PC (12 on 8
+     * cores, 2026-11-27) missed 2.7 ms at 384 k and counted overflows the
+     * board never has; ctl sim-overflow forces one where a gate wants it */
+    if (c >= (hw.sim ? 16384u : 2048u) || (hw.sim && hw.force_overflow[in->k])) {
       pthread_rwlock_unlock(&fifo_rw);
       hw.force_overflow[in->k] = 0;
       in->overflows++;
