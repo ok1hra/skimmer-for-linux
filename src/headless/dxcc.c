@@ -178,7 +178,10 @@ static const Dxcc *locate(const char *call) {
         strcmp(x, "AM") == 0 || strcmp(x, "QRP") == 0 || (g_ascii_isdigit(x[0]) && !x[1])) {
       continue;
     }
-    if (strlen(x) > strlen(base)) { base = x; }   /* the first of the longest, as a stable sort */
+    /* a portable call's country is its shorter part: 9A/OK1XYZ and
+     * OK1XYZ/9A are Croatia (Dan, 2026-11-27) — the first of the shortest,
+     * as map.js's stable sort */
+    if (!*base || strlen(x) < strlen(base)) { base = x; }
   }
   /* normalize: A-Z, 0-9 and / only */
   GString *b = g_string_new(NULL);

@@ -9,6 +9,10 @@
  * tested in place of the weakest, the two swapped when it spots more).
  * The v4 load guard: late minutes pause the quietest v4 band, one stays,
  * calm minutes bring them back last-in first-out, v3 bands never go.
+ * Two guards side by side (the CPU's, the FPGA's): a band off elsewhere is
+ * not picked — the next quietest is.
+ * The idle guard: bands without a spot for after_min parked (one stays),
+ * tested every probe_every_min for probe_min, kept on when they spotted.
  *
  * Part of skimmer-for-linux. GPL-3.0-or-later.
  */
@@ -374,12 +378,75 @@ static void load_guard(void) {
   skim_hd_governor_free(g);
 }
 
+static void elsewhere(void) {
+  printf("two guards side by side\n");
+  SkimHdGovernorConfig c = { .thermal = TRUE, .limit_c = 85, .average_min = 1, .restore_margin_c = 3,
+                             .tag = "fpga-thermal", .sensor = "the Red Pitaya's FPGA" };
+  SkimHdGovernor *g = skim_hd_governor_new(&c, AT(10, 0));
+  const char *names[] = { "80m", "40m", "20m" };
+  const gboolean can[] = { TRUE, TRUE, TRUE };
+  skim_hd_governor_set_bands(g, 3, names, can);
+  const guint spots[] = { 20, 5, 90 };
+  for (int m = 0; m < 30; m++) { skim_hd_governor_minute(g, AT(10, m), 0, spots); }
+  now = AT(10, 30) * 60;
+  skim_hd_governor_set_off_elsewhere(g, 1u << 1);               /* 40m: the CPU's guard has it */
+  run(g, 90, 60 + 180);
+  check("40m off elsewhere: this guard pauses 80m, the next quietest",
+        skim_hd_governor_band_shed(g, 0) && !skim_hd_governor_band_shed(g, 1));
+  check("… and with 80m and 40m off, 20m stays (one band always does)",
+        !run(g, 90, 1200) && !skim_hd_governor_band_shed(g, 2));
+  skim_hd_governor_free(g);
+}
+
+static void idle(void) {
+  printf("idle guard\n");
+  SkimHdGovernorConfig c = { .idle = TRUE, .idle_after_min = 10, .idle_probe_every_min = 30,
+                             .idle_probe_min = 5 };
+  SkimHdGovernor *g = skim_hd_governor_new(&c, AT(10, 0));
+  const char *names[] = { "10m", "20m", "6m" };
+  skim_hd_governor_set_bands(g, 3, names, NULL);
+  const guint quiet[] = { 0, 5, 0 };
+  gboolean ch = FALSE;
+  for (int m = 0; m < 9; m++) { ch |= skim_hd_governor_minute(g, AT(10, m), 0, quiet); }
+  check("9 min without a spot: nothing parked yet", !ch && !skim_hd_governor_band_idle(g, 0));
+  ch = skim_hd_governor_minute(g, AT(10, 9), 0, quiet);
+  check("10 min: 10m and 6m parked, 20m (spotting) on", ch && skim_hd_governor_band_idle(g, 0) &&
+        !skim_hd_governor_band_idle(g, 1) && skim_hd_governor_band_idle(g, 2));
+  for (int m = 10; m < 39; m++) { skim_hd_governor_minute(g, AT(10, m), 0, quiet); }
+  check("30 min parked: not tested yet", skim_hd_governor_band_idle(g, 0));
+  ch = skim_hd_governor_minute(g, AT(10, 39), 0, quiet);
+  check("… then 10m on for a test, 6m waits its turn", ch && !skim_hd_governor_band_idle(g, 0) &&
+        skim_hd_governor_band_idle(g, 2));
+  const guint open10[] = { 2, 5, 0 };
+  for (int m = 40; m < 44; m++) { skim_hd_governor_minute(g, AT(10, m), 0, open10); }
+  skim_hd_governor_minute(g, AT(10, 44), 0, open10);
+  check("10m spotted in its test: it stays on; 6m's test starts",
+        !skim_hd_governor_band_idle(g, 0) && !skim_hd_governor_band_idle(g, 2));
+  for (int m = 45; m < 50; m++) { skim_hd_governor_minute(g, AT(10, m), 0, open10); }
+  check("6m silent in its test: parked again", skim_hd_governor_band_idle(g, 2));
+  GString *j = g_string_new(NULL);
+  skim_hd_governor_json(g, j);
+  check("status: idle, 6m parked", strstr(j->str, "\"idle\":{\"after_min\":10") &&
+        strstr(j->str, "\"parked\":[{\"band\":\"6m\""));
+  g_string_free(j, TRUE);
+  skim_hd_governor_free(g);
+  g = skim_hd_governor_new(&c, AT(10, 0));
+  skim_hd_governor_set_bands(g, 3, names, NULL);
+  const guint none[] = { 0, 0, 0 };
+  for (int m = 0; m < 12; m++) { skim_hd_governor_minute(g, AT(10, m), 0, none); }
+  check("nothing spots anywhere: one band stays on",
+        skim_hd_governor_band_idle(g, 0) + skim_hd_governor_band_idle(g, 1) + skim_hd_governor_band_idle(g, 2) == 2);
+  skim_hd_governor_free(g);
+}
+
 int main(void) {
   g_log_set_default_handler(quiet, NULL);
   rtty();
   thermal();
   rotation();
   load_guard();
+  elsewhere();
+  idle();
   printf("%d/%d checks passed\n", checks - fails, checks);
   return fails ? 1 : 0;
 }

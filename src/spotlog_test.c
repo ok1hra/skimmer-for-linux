@@ -122,14 +122,16 @@ int main(void) {
     q1.phased = TRUE;
     q1.phase_db = 2.14;
     q1.phase_a_db = NAN;
+    q1.ab_db = -4.2;
+    q1.ab_deg = 35;
     SkimHdSpot q2 = spot(now - 20, "W1UNP", 7013300, "");
     skim_hd_spotlog_add(p, &q1);
     skim_hd_spotlog_add(p, &q2);
     check("saved", skim_hd_spotlog_save(p, path, NULL));
     char *text = NULL;
     g_file_get_contents(path, &text, NULL, NULL);
-    check("the phased line one field more (+2.1/nan), the other as before",
-          text && strstr(text, "\tJA1PH\tCW\t17.0\t25.0\t\t+2.1/nan\n") &&
+    check("the phased line one field more (+2.1/nan/-4.2/+35: G, G_A, B − A, the phase), the other as before",
+          text && strstr(text, "\tJA1PH\tCW\t17.0\t25.0\t\t+2.1/nan/-4.2/+35\n") &&
               strstr(text, "\tW1UNP\tCW\t17.0\t25.0\t\n"));
     g_free(text);
     skim_hd_spotlog_free(p);
@@ -141,6 +143,13 @@ int main(void) {
           strcmp(ph->str, "W1UNP- JA1PH+2.1/nan ") == 0);
     printf("       (%s)\n", ph->str);
     g_string_free(ph, TRUE);
+    skim_hd_spotlog_free(p);
+    /* a file of before: G/G_A only — still read, B − A and the phase unknown */
+    char *old = g_strdup_printf("%" G_GINT64_FORMAT "\t7012.3\tJA1OLD\tCW\t17.0\t25.0\t\t+1.5/-0.5\n", now - 10);
+    g_file_set_contents(path, old, -1, NULL);
+    g_free(old);
+    p = skim_hd_spotlog_new(7200, 100);
+    check("a G/G_A line of before read", skim_hd_spotlog_load(p, path, now) == 1);
     skim_hd_spotlog_free(p);
   }
 

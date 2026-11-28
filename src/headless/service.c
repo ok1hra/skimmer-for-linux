@@ -4,7 +4,9 @@
 #include <errno.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define ERR (g_quark_from_static_string("skim-hd-service"))
 
@@ -150,6 +152,50 @@ static gboolean lingering(void) {
   return ok;
 }
 
+glong skim_hd_rmem_max(void) {
+  char *t = NULL;
+  if (!g_file_get_contents("/proc/sys/net/core/rmem_max", &t, NULL, NULL)) { return -1; }
+  const glong v = strtol(t, NULL, 10);
+  g_free(t);
+  return v > 0 ? v : -1;
+}
+
+const char *skim_hd_rmem_command(void) {
+  return "printf 'net.core.rmem_max=16777216\\n' | sudo tee " SKIM_HD_SYSCTL_FILE
+         " >/dev/null && sudo sysctl -q -w net.core.rmem_max=16777216";
+}
+
+/* The UDP receive buffer the Red Pitaya's streams need: said, and on a
+ * terminal offered (sudo asks for the password; nothing without a yes). */
+static void rmem_offer(void) {
+  const glong v = skim_hd_rmem_max();
+  if (v < 0 || v >= SKIM_HD_RMEM_MIN) { return; }
+  printf("\nThe kernel lets a program buffer only %ld kB of UDP (net.core.rmem_max): a\n"
+         "Red Pitaya's streams need %d MB, or a short hiccup of this PC loses IQ. It is\n"
+         "set (now and at every boot) with:\n  %s\n",
+         v / 1024, SKIM_HD_RMEM_WANT >> 20, skim_hd_rmem_command());
+  if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) { return; }
+  printf("Set it now (sudo asks for your password)? [y/N] ");
+  fflush(stdout);
+  char line[16] = "";
+  if (!fgets(line, sizeof(line), stdin) || (line[0] != 'y' && line[0] != 'Y')) {
+    printf("  not set — the web page will remind you\n");
+    return;
+  }
+  const char *argv[] = { "/bin/sh", "-c", skim_hd_rmem_command(), NULL };
+  gint status = 0;
+  GError *err = NULL;
+  if (!g_spawn_sync(NULL, (char **)argv, NULL, G_SPAWN_CHILD_INHERITS_STDIN, NULL, NULL, NULL, NULL,
+                    &status, &err)) {
+    printf("  could not run it (%s) — run it yourself\n", err->message);
+    g_clear_error(&err);
+    return;
+  }
+  const glong now = skim_hd_rmem_max();
+  printf("  %s: net.core.rmem_max is %ld kB now\n", now >= SKIM_HD_RMEM_MIN ? "done" : "not set",
+         now / 1024);
+}
+
 gboolean skim_hd_service_install(const char *exe, const char *config, GError **error) {
   char *unit = unit_path(), *env = env_path();
   char *dir = g_path_get_dirname(unit), *edir = g_path_get_dirname(env);
@@ -180,6 +226,7 @@ gboolean skim_hd_service_install(const char *exe, const char *config, GError **e
       printf("To keep it running while you are logged out (once; this is not done for you):\n"
              "  loginctl enable-linger %s\n", g_get_user_name());
     }
+    rmem_offer();
   }
   g_free(text);
   g_free(dir);

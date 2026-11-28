@@ -33,10 +33,12 @@ const RttyPal = (() => {
   let effective = null, cfgSeen = '', rev = null;     // rev: REV pressed in this palette (null = the config's)
   let autoDone = false, lastAutoValues = null, flash = null, flashT = 0, stateT = 0;
 
-  // the config's [rtty_palette], as the last status.json brought it (app.js)
+  // the config's [rtty_palette] (status.json) as the defaults, this browser's
+  // own choices (the palette's ⚙, kept here) over them — Dan, 2026-11-27:
+  // the palette's settings belong to the palette
   function cfg() {
     const s = typeof status !== 'undefined' && status && status.rtty_palette;
-    return { ...DEF, ...(s || {}) };
+    return { ...DEF, ...(s || {}), ...(mem.prefs || {}) };
   }
   const clean = () => (typeof mem.clean === 'boolean' ? mem.clean : cfg().clean);
   const wf = () => (typeof Wf !== 'undefined' ? Wf : null);
@@ -232,7 +234,21 @@ const RttyPal = (() => {
         <button type="button" class="rp-pill rp-clean" aria-pressed="false" title="CLEAN: each decoder's text in the order decoded, no time slots (kept in this browser). Off: the time-aligned tape">CLEAN</button>
         <button type="button" class="rp-pill rp-auto">AUTOTUNE</button>
         <span class="rp-state"></span>
+        <button type="button" class="rp-gear" title="the palette's settings (kept in this browser)" aria-label="settings">⚙</button>
         <button type="button" class="rp-close" title="close (the audio stays as it is)" aria-label="close">×</button>
+      </div>
+      <div class="rp-set" hidden>
+        <label>Passband <select data-p="bandwidth">${[250, 300, 350, 400, 450, 500].map((v) => `<option value="${v}">${v} Hz</option>`).join('')}</select></label>
+        <label title="centre a steady mark/space pair once after each tuning"><input type="checkbox" data-p="autotune"> autotune</label>
+        <label title="follow a drifting station"><input type="checkbox" data-p="afc"> AFC</label>
+        <label title="how far the AFC may follow, either way">AFC within <input type="number" min="10" max="180" step="5" data-p="afc_max_hz"> Hz</label>
+        <label title="how fast the AFC follows, Hz a character">AFC speed <input type="number" min="5" max="85" step="5" data-p="afc_rate"></label>
+        <label title="over the noise; 0 = off (a weak caller is never cut)">Squelch <input type="number" min="0" max="10" step="1" data-p="squelch_db"> dB</label>
+        <label title="mark and space swapped, for every station"><input type="checkbox" data-p="reverse"> reverse</label>
+        <label title="unshift on space: letters again after a space"><input type="checkbox" data-p="usos"> USOS</label>
+        <label title="a second decoder that averages each bit and holds the rhythm"><input type="checkbox" data-p="second_decoder"> DEC 2</label>
+        <label title="hear the audio while it decodes"><input type="checkbox" data-p="sound"> sound</label>
+        <button type="button" class="rp-pill rp-def" title="forget this browser's choices: the skimmer's settings again">defaults</button>
       </div>
       <div class="rp-scope" title="the audio, 45.45 Bd / 170 Hz: green mark, red space; click to put a pair on the markers">
         <div class="rp-live"><canvas width="1024" height="81"></canvas></div>
@@ -284,6 +300,25 @@ const RttyPal = (() => {
     el.querySelector('.rp-clean').addEventListener('click', () => { mem.clean = !clean(); save(); apply(); });
     el.querySelector('.rp-rev').addEventListener('click', () => { rev = !effective.reverse; apply(); });
     el.querySelector('.rp-auto').addEventListener('click', runAutotune);
+    // ⚙: the palette's settings, this browser's
+    const set = el.querySelector('.rp-set');
+    const fill = () => {
+      const c = cfg();
+      for (const i of set.querySelectorAll('[data-p]')) {
+        if (i.type === 'checkbox') i.checked = !!c[i.dataset.p]; else i.value = String(c[i.dataset.p]);
+      }
+    };
+    el.querySelector('.rp-gear').addEventListener('click', () => { set.hidden = !set.hidden; if (!set.hidden) fill(); });
+    set.addEventListener('change', (e) => {
+      const i = e.target.closest('[data-p]');
+      if (!i) return;
+      mem.prefs = { ...(mem.prefs || {}), [i.dataset.p]: i.type === 'checkbox' ? i.checked : Number(i.value) };
+      save();
+      apply();
+      const w = wf();
+      if (w && i.dataset.p === 'bandwidth') w.paletteChanged(open);   // the audio's passband follows
+    });
+    set.querySelector('.rp-def').addEventListener('click', () => { delete mem.prefs; save(); fill(); apply(); const w = wf(); if (w) w.paletteChanged(open); });
     // the browser's own resize handle: every pixel more is decoded text
     new ResizeObserver(() => {
       if (!open) return;

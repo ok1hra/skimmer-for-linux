@@ -332,9 +332,12 @@ int main(void) {
     check("[wspr] on, upload with [feed] call and [station] locator; call/locator in capitals",
           parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
                     "[wspr]\nenabled=true\nupload=true\n", NULL) && c.wspr && c.wspr_upload &&
-          parse(&c, "[bands]\n20m=14045500\n[wspr]\nenabled=true\nupload=true\ncall=ok1hra/p\n"
-                    "locator=jo70ab\n", NULL) &&
-          g_strcmp0(c.wspr_call, "OK1HRA/P") == 0 && strcmp(c.wspr_locator, "JO70AB") == 0);
+          /* [wspr] call / locator of before: read, left (Dan, 2026-11-27: the global ones) */
+          !parse(&c, "[bands]\n20m=14045500\n[wspr]\nenabled=true\nupload=true\ncall=ok1hra/p\n"
+                     "locator=jo70ab\n", NULL) &&
+          parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
+                    "[wspr]\nenabled=true\nupload=true\ncall=ok1hra/p\nlocator=jo70ab\n", NULL) &&
+          !c.wspr_call && !c.wspr_locator[0]);
     skim_hd_config_clear(&c);
     check("[wspr] refused: an upload without a call or a locator, a bad call, a bad locator",
           !parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[wspr]\nenabled=true\nupload=true\n", NULL) &&
@@ -359,9 +362,12 @@ int main(void) {
           !c.ft8_locator[0] && !c.ft8_pskr_host &&
           parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
                     "[ft8]\nenabled=true\nupload=true\n", NULL) && c.ft8_upload &&
-          parse(&c, "[bands]\n20m=14045500\n[ft8]\nenabled=true\nupload=true\ncall=ok1hra/p\n"
-                    "locator=jo70ab\npskreporter=127.0.0.1:14739\n", NULL) &&
-          g_strcmp0(c.ft8_call, "OK1HRA/P") == 0 && strcmp(c.ft8_locator, "JO70AB") == 0 &&
+          !parse(&c, "[bands]\n20m=14045500\n[ft8]\nenabled=true\nupload=true\ncall=ok1hra/p\n"
+                     "locator=jo70ab\n", NULL) &&
+          parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
+                    "[ft8]\nenabled=true\nupload=true\ncall=ok1hra/p\nlocator=jo70ab\n"
+                    "pskreporter=127.0.0.1:14739\n", NULL) &&
+          !c.ft8_call && !c.ft8_locator[0] &&
           g_strcmp0(c.ft8_pskr_host, "127.0.0.1") == 0 && c.ft8_pskr_port == 14739);
     skim_hd_config_clear(&c);
     check("[ft8] refused: an upload without a call or a locator, a bad call, locator, host:port",
@@ -418,12 +424,74 @@ int main(void) {
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nthreads=9\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nbands=40m\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[js8]\nenabled=true\nupload=true\n", NULL));
-    check("[js8] upload: under [ft8] call/locator, else [feed] call and [station] locator",
+    check("[js8] upload: under [feed] call and [station] locator only",
           parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
                     "[js8]\nenabled=true\nupload=true\n", NULL) && c.js8_upload &&
-          parse(&c, "[bands]\n20m=14045500\n[ft8]\ncall=ok1hra\nlocator=jo70\n"
-                    "[js8]\nenabled=true\nupload=true\n", NULL));
+          !parse(&c, "[bands]\n20m=14045500\n[ft8]\ncall=ok1hra\nlocator=jo70\n"
+                     "[js8]\nenabled=true\nupload=true\n", NULL));
     skim_hd_config_clear(&c);
+    /* the band × mode matrix (Dan, 2026-11-27) */
+    check("matrix: the old way — [ft8] enabled + bands, [js8] enabled, [wspr] enabled give each band its modes",
+          parse(&c, "[bands]\n20m=14045500 cw\n40m=7045500 cw,rtty\n[ft8]\nenabled=true\nft4=false\n"
+                    "bands=40m\n[js8]\nenabled=true\n[wspr]\nenabled=true\n", NULL) && !c.digi_matrix &&
+          !c.band[0].ft8 && c.band[1].ft8 && !c.band[1].ft4 && c.band[0].js8 && c.band[1].js8 &&
+          c.band[0].wspr && c.band[1].wspr && c.ft8 && c.ft8_ft8 && !c.ft8_ft4 && c.js8 && c.wspr);
+    skim_hd_config_clear(&c);
+    check("matrix: a band line naming ft8 decides — [ft8] enabled/bands, [js8], [wspr] enabled left",
+          parse(&c, "[bands]\n20m=14045500 cw,ft4,wspr\n40m=7045500 rtty,ft8,js8\n[ft8]\nenabled=false\n"
+                    "bands=20m\n[js8]\nenabled=false\n", NULL) && c.digi_matrix &&
+          c.band[0].cw && !c.band[0].rtty && !c.band[0].ft8 && c.band[0].ft4 && c.band[0].wspr && !c.band[0].js8 &&
+          !c.band[1].cw && c.band[1].rtty && c.band[1].ft8 && c.band[1].js8 && !c.band[1].wspr &&
+          c.ft8 && c.ft8_ft8 && c.ft8_ft4 && c.js8 && c.wspr);
+    skim_hd_config_clear(&c);
+    check("matrix: none = received, nothing decoded; no digital mode anywhere = all off",
+          parse(&c, "[bands]\n20m=14045500 none\n40m=7045500 cw\n[ft8]\nenabled=true\n", NULL) &&
+          c.digi_matrix && !c.band[0].cw && !c.band[0].rtty && !skim_hd_band_mode_bits(&c.band[0]) &&
+          c.band[1].cw && !c.ft8 && !c.js8 && !c.wspr);
+    skim_hd_config_clear(&c);
+    check("matrix: a band with no mode at all is CW, as before",
+          parse(&c, "[bands]\n20m=14045500\n", NULL) && c.band[0].cw && !c.digi_matrix);
+    skim_hd_config_clear(&c);
+    {
+      char *m = NULL;
+      parse(&c, "[bands]\n20m=14045500 cw:v4,rtty,ft8,js8,off\n40m=7045500\n", NULL);
+      m = skim_hd_band_modes(&c.listed[0], c.engine);
+      check("matrix: the line written back (cw:v4,rtty,ft8,js8,off)", g_strcmp0(m, "cw:v4,rtty,ft8,js8,off") == 0);
+      g_free(m);
+      skim_hd_config_clear(&c);
+      parse(&c, "[bands]\n20m=14045500 none\n40m=7045500\n", NULL);
+      m = skim_hd_band_modes(&c.listed[0], c.engine);
+      check("matrix: … and none", g_strcmp0(m, "none") == 0);
+      g_free(m);
+      skim_hd_config_clear(&c);
+    }
+    check("schedule: a band's and a mode's, read; utc= is the band's",
+          parse(&c, "[bands]\n20m=14045500 cw,rtty utc=0600-1800\n40m=7045500 cw,rtty\n[station]\nlocator=JN79\n"
+                    "[schedule]\n40m=2000-0600\n40m.rtty=sunset-60..sunrise+60, 1200-1300\n", NULL) &&
+          c.any_sched && c.band[0].sched[SKIM_HD_SCHED_BAND].n == 1 &&
+          c.band[1].sched[SKIM_HD_SCHED_BAND].n == 1 && c.band[1].sched[SKIM_HD_M_RTTY].n == 2 &&
+          c.sun_known && c.sun_lat == 49.5 && c.sun_lon == 15.0);
+    check("schedule: 40m at 21:00 with sunset 23:00 — RTTY off (its night starts 22:00), CW and the band on",
+          skim_hd_band_sched_off(&c.band[1], 21 * 60, 390, 1380) == (1u << SKIM_HD_M_RTTY));
+    check("schedule: 40m at 22:00 — the band on, RTTY on (night)",
+          skim_hd_band_sched_off(&c.band[1], 22 * 60, 390, 900) == 0);
+    check("schedule: 40m at 12:30 — the band off (2000-0600) though RTTY is on",
+          skim_hd_band_sched_off(&c.band[1], 750, 390, 900) & 1u);
+    skim_hd_config_clear(&c);
+    check("schedule: every mode a band decodes off = the band off",
+          parse(&c, "[bands]\n20m=14045500 cw,rtty\n[schedule]\n20m.cw=0800-1000\n20m.rtty=0800-1000\n", NULL) &&
+          skim_hd_band_sched_off(&c.band[0], 720, 0, 0) == (1u | (1u << SKIM_HD_M_CW) | (1u << SKIM_HD_M_RTTY)) &&
+          skim_hd_band_sched_off(&c.band[0], 540, 0, 0) == 0);
+    skim_hd_config_clear(&c);
+    check("schedule: a mode the band does not decode is never off",
+          parse(&c, "[bands]\n20m=14045500 cw\n[schedule]\n20m.rtty=0800-1000\n", NULL) &&
+          skim_hd_band_sched_off(&c.band[0], 720, 0, 0) == 0);
+    skim_hd_config_clear(&c);
+    check("schedule: refused — the sun without a locator, no such band, no such mode, a bad window",
+          !parse(&c, "[bands]\n20m=14045500\n[schedule]\n20m=night\n", NULL) &&
+          !parse(&c, "[bands]\n20m=14045500\n[schedule]\n30m=0800-1000\n", NULL) &&
+          !parse(&c, "[bands]\n20m=14045500\n[schedule]\n20m.psk=0800-1000\n", NULL) &&
+          !parse(&c, "[bands]\n20m=14045500\n[schedule]\n20m=0800\n", NULL));
     check("[rtty_palette] defaults: on a spot, 400 Hz, autotune, AFC 60/60, squelch off, sound",
           parse(&c, "[bands]\n20m=14045500\n[rtty_palette]\nbandwidth=\n", NULL) &&
           c.rtty_palette.open_on_spot && c.rtty_palette.bandwidth == 400 && c.rtty_palette.autotune &&

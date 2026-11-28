@@ -57,7 +57,9 @@ const SkMap = (() => {
       for (const [la, lo, p, , name] of DXCC_PREFIX_LABELS) if (!PFX[p]) PFX[p] = { lat: la / 100, lon: lo / 100, name, prefix: p };
     }
     const parts = String(call).toUpperCase().split('/').filter((x) => x && !/^(P|M|MM|AM|QRP|\d)$/.test(x));
-    const base = parts.sort((a, b) => b.length - a.length)[0] || '';
+    // a portable call's country is its shorter part — 9A/OK1XYZ and OK1XYZ/9A are
+    // Croatia (Dan, 2026-11-27); a call alone is itself
+    const base = parts.sort((a, b) => a.length - b.length)[0] || '';
     const canon = window.canonicalizeDxccPrefixAlias ? window.canonicalizeDxccPrefixAlias(base) : base;
     for (const cand of [canon, base]) {
       if (PFX[cand]) return PFX[cand];
@@ -90,7 +92,7 @@ const SkMap = (() => {
     if (store.heat) { store.dots = false; store.heatKeep.dots = true; }   // DOTS came with v3
   }
   store.v = 3;
-  const opt = { grayline: true, borders: true, prefixes: true, lines: true, dots: true, calls: true, db: true, zoom: 0, heat: false, ...store };
+  const opt = { grayline: true, borders: true, prefixes: true, lines: true, dots: true, calls: false, db: false, zoom: 0, heat: false, ...store };   // a new viewer: no calls, no SNR, no heat (Dan, 2026-11-27)
   // HEAT hides the spots' layers (and the grayline) and keeps what they were,
   // to give them back when it goes off; borders and DXCC stay as they are
   const LAYERS = ['grayline', 'borders', 'prefixes', 'lines', 'dots', 'calls', 'db'];

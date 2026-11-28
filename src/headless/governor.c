@@ -1,6 +1,9 @@
 /* governor.c — see governor.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
 #include "governor.h"
 
+/* its log lines' prefix: "thermal", or the instance's own (the FPGA's) */
+#define TAG(g) ((g)->cfg.tag ? (g)->cfg.tag : "thermal")
+
 #include <math.h>
 #include <string.h>
 
@@ -28,6 +31,8 @@ struct _SkimHdGovernor {
   char      names[SKIM_GOV_MAX_BANDS][16];
   gboolean  can[SKIM_GOV_MAX_BANDS];
   gboolean  shed_on[SKIM_GOV_MAX_BANDS];
+  gboolean  off_else[SKIM_GOV_MAX_BANDS];  /* off for another reason (the other
+                                        * guard, a schedule): not ours to pick */
   guint     spots[SKIM_GOV_MAX_BANDS][SKIM_GOV_SPOTS_MIN];   /* a ring a band  */
   gboolean  live[SKIM_GOV_MAX_BANDS][SKIM_GOV_SPOTS_MIN];    /* … on that minute */
   guint     spos;
@@ -59,6 +64,15 @@ struct _SkimHdGovernor {
   double    late_share;                /* the last minute's (NAN: none due)     */
   gint64    last_late, load_change;    /* unix minutes, 0 = never               */
   gboolean  told_load;
+  /* the idle guard */
+  gboolean  idle_on[SKIM_GOV_MAX_BANDS];
+  gint64    quiet_from[SKIM_GOV_MAX_BANDS];   /* unix minute: decoding without a
+                                               * spot since (0: not decoding)  */
+  gint64    idle_at[SKIM_GOV_MAX_BANDS];      /* parked at (unix minute)        */
+  gint64    idle_tried[SKIM_GOV_MAX_BANDS];   /* parked or last tested         */
+  int       idle_probe;                       /* the band on test, -1: none    */
+  gint64    idle_probe_end;                   /* the minute after its test     */
+  guint     idle_probe_spots;
 };
 
 static gint64 next_hour(gint64 minute) { return (minute + 59) / 60 * 60; }
@@ -70,6 +84,14 @@ SkimHdGovernor *skim_hd_governor_new(const SkimHdGovernorConfig *cfg, gint64 now
   if (g->cfg.average_min < 1) { g->cfg.average_min = 1; }
   g->last = -1;
   g->probe_k = -1;
+  g->idle_probe = -1;
+  if (g->cfg.idle) {
+    if (g->cfg.idle_after_min < 1) { g->cfg.idle_after_min = 60; }
+    if (g->cfg.idle_probe_min < 1) { g->cfg.idle_probe_min = 5; }
+    g_message("idle: a band without a spot for %u min is parked (its slots off on the skimmer's "
+              "bitstream), tested for %u min every %u min; one band always stays",
+              g->cfg.idle_after_min, g->cfg.idle_probe_min, g->cfg.idle_probe_every_min);
+  }
   /* the start tests at once: the minute running now is partial, so the test
    * counts from the next one (the decoders run from now on) */
   g->rt = RT_TEST;
@@ -102,14 +124,14 @@ void skim_hd_governor_set_bands(SkimHdGovernor *g, guint n, const char *const *n
   if (g->cfg.thermal) {
     guint k = 0;
     for (guint i = 0; i < g->nb; i++) { k += g->can[i]; }
-    g_message("thermal: guard on — over %.1f °C (the %u-min mean of the hottest CPU sensor) "
+    g_message("%s: guard on — over %.1f °C (the %u-min mean of %s) "
               "for %d of the last %d min pauses the band with the fewest spots a minute "
-              "(the last %d min), %u of %u bands may be paused (one always stays)", g->cfg.limit_c,
-              g->cfg.average_min, SKIM_GOV_OVER_NEED_S / 60, SKIM_GOV_OVER_S / 60,
+              "(the last %d min), %u of %u bands may be paused (one always stays)", TAG(g), g->cfg.limit_c,
+              g->cfg.average_min, g->cfg.sensor ? g->cfg.sensor : "the hottest CPU sensor", SKIM_GOV_OVER_NEED_S / 60, SKIM_GOV_OVER_S / 60,
               SKIM_GOV_SPOTS_MIN, k > 0 ? k - 1 : 0, g->nb);
     if (g->cfg.probe_every_min && g->cfg.probe_min) {
-      g_message("thermal: a band paused %u min is tested for %u min in place of the one with "
-                "the fewest spots; with more spots a minute (2 at least) they change places",
+      g_message("%s: a band paused %u min is tested for %u min in place of the one with "
+                "the fewest spots; with more spots a minute (2 at least) they change places", TAG(g),
                 g->cfg.probe_every_min, g->cfg.probe_min);
     }
   }
@@ -121,15 +143,17 @@ static void hm(gint64 minute, char out[8]) {
 }
 
 static gboolean rotate(SkimHdGovernor *g, gint64 minute, const guint *band_spots);
+static gboolean idle_minute(SkimHdGovernor *g, gint64 minute, const guint *band_spots);
 
 gboolean skim_hd_governor_minute(SkimHdGovernor *g, gint64 minute, guint rtty_spots,
                                  const guint *band_spots) {
   g->spos = (g->spos + 1) % SKIM_GOV_SPOTS_MIN;               /* the 30-min ring */
   for (guint i = 0; i < g->nb; i++) {
     g->spots[i][g->spos] = band_spots ? band_spots[i] : 0;
-    g->live[i][g->spos] = !(g->cfg.thermal && g->shed_on[i]) && !g->load_on[i];
+    g->live[i][g->spos] = !(g->cfg.thermal && g->shed_on[i]) && !g->load_on[i] && !g->off_else[i] &&
+                          !g->idle_on[i];
   }
-  const gboolean rot = rotate(g, minute, band_spots);
+  const gboolean rot = rotate(g, minute, band_spots) | idle_minute(g, minute, band_spots);
   if (!g->cfg.rtty_adaptive) { return rot; }
   const gboolean was_on = skim_hd_governor_rtty_on(g);
   const gint64 next = minute + 1;                       /* the minute starting */
@@ -187,7 +211,7 @@ static int weakest(const SkimHdGovernor *g, guint keep) {
   guint live = 0;
   double low = INFINITY;
   for (guint i = 0; i < g->nb; i++) {
-    if (!g->can[i] || g->shed_on[i] || g->load_on[i]) { continue; }
+    if (!g->can[i] || g->shed_on[i] || g->load_on[i] || g->off_else[i] || g->idle_on[i]) { continue; }
     live++;
     const double r = rate(g, i);
     if (r <= low) { low = r; best = (int)i; }
@@ -214,14 +238,14 @@ static gboolean rotate(SkimHdGovernor *g, gint64 minute, const guint *band_spots
     const char *pb = g->names[g->probe_band], *vb = g->names[g->probe_vs];
     if (g->probe_spots >= 2 && r > g->vs_rate) {
       s->band = g->probe_vs;                            /* the slot keeps its drop */
-      g_message("thermal: test — %s %u spots in %u min (%.1f/min) > %s %.1f/min: %s stays on, "
-                "%s paused in its place", pb, g->probe_spots, g->cfg.probe_min, r, vb, g->vs_rate,
+      g_message("%s: test — %s %u spots in %u min (%.1f/min) > %s %.1f/min: %s stays on, "
+                "%s paused in its place", TAG(g), pb, g->probe_spots, g->cfg.probe_min, r, vb, g->vs_rate,
                 pb, vb);
     } else {
       g->shed_on[g->probe_band] = TRUE;
       g->shed_on[g->probe_vs] = FALSE;
-      g_message("thermal: test — %s %u spots in %u min (%.1f/min), %s %.1f/min: %s paused again, "
-                "%s back on", pb, g->probe_spots, g->cfg.probe_min, r, vb, g->vs_rate, pb, vb);
+      g_message("%s: test — %s %u spots in %u min (%.1f/min), %s %.1f/min: %s paused again, "
+                "%s back on", TAG(g), pb, g->probe_spots, g->cfg.probe_min, r, vb, g->vs_rate, pb, vb);
     }
     s->tried = now_s;
     g->probe_k = -1;
@@ -246,7 +270,7 @@ static gboolean rotate(SkimHdGovernor *g, gint64 minute, const guint *band_spots
   g->probe_end = minute + 1 + g->cfg.probe_min;
   g->shed_on[g->probe_band] = FALSE;
   g->shed_on[vs] = TRUE;
-  g_message("thermal: test — %s on for %u min in place of %s (%.1f spots/min, the fewest)",
+  g_message("%s: test — %s on for %u min in place of %s (%.1f spots/min, the fewest)", TAG(g),
             g->names[g->probe_band], g->cfg.probe_min, g->names[vs], g->vs_rate);
   return TRUE;
 }
@@ -276,12 +300,12 @@ gboolean skim_hd_governor_temp(SkimHdGovernor *g, gint64 now_s, double temp_c) {
     if (isnan(s->drop_c) && now_s - s->at >= SKIM_GOV_NEXT_S) {
       s->drop_c = s->at_c - g->mean;
       if (s->drop_c > 0) {
-        g_message("thermal: %s paused %d min: %.1f → %.1f °C (−%.1f °C); it comes back once "
-                  "the mean stays ≤ %.1f °C for %d min", g->names[s->band], SKIM_GOV_NEXT_S / 60,
+        g_message("%s: %s paused %d min: %.1f → %.1f °C (−%.1f °C); it comes back once "
+                  "the mean stays ≤ %.1f °C for %d min", TAG(g), g->names[s->band], SKIM_GOV_NEXT_S / 60,
                   s->at_c, g->mean, s->drop_c, lim - need_c(g, s), SKIM_GOV_RESTORE_S / 60);
       } else {
-        g_message("thermal: %s paused %d min: %.1f → %.1f °C, no measurable drop (counted as "
-                  "%.0f °C)", g->names[s->band], SKIM_GOV_NEXT_S / 60, s->at_c, g->mean,
+        g_message("%s: %s paused %d min: %.1f → %.1f °C, no measurable drop (counted as "
+                  "%.0f °C)", TAG(g), g->names[s->band], SKIM_GOV_NEXT_S / 60, s->at_c, g->mean,
                   SKIM_GOV_MIN_DROP_C);
       }
     }
@@ -311,13 +335,13 @@ gboolean skim_hd_governor_temp(SkimHdGovernor *g, gint64 now_s, double temp_c) {
         g->shed_on[b] = TRUE;
         g->last_change = now_s;
         changed = TRUE;
-        g_message("thermal: %.1f °C (the %u-min mean) over %.1f °C for %.1f of the last %d "
-                  "min — %s paused (%.1f spots/min in the last %d min, the fewest)", g->mean,
+        g_message("%s: %.1f °C (the %u-min mean) over %.1f °C for %.1f of the last %d "
+                  "min — %s paused (%.1f spots/min in the last %d min, the fewest)", TAG(g), g->mean,
                   g->cfg.average_min, lim, g->on / 60.0, SKIM_GOV_OVER_S / 60, g->names[b],
                   rate(g, (guint)b), SKIM_GOV_SPOTS_MIN);
       } else if (g->probe_k < 0 && !g->told_none) {
         g->told_none = TRUE;
-        g_warning("thermal: %.1f °C over %.1f °C, and only one band is left — it stays on",
+        g_warning("%s: %.1f °C over %.1f °C, and only one band is left — it stays on", TAG(g),
                   g->mean, lim);
       }
     }
@@ -331,7 +355,7 @@ gboolean skim_hd_governor_temp(SkimHdGovernor *g, gint64 now_s, double temp_c) {
   }
   if (!g->below_since) { g->below_since = now_s; }
   if (now_s - g->below_since >= SKIM_GOV_RESTORE_S && now_s - g->last_change >= SKIM_GOV_RESTORE_S) {
-    g_message("thermal: %.1f °C ≤ %.1f − %.1f °C for %d min — %s back on", g->mean, lim,
+    g_message("%s: %.1f °C ≤ %.1f − %.1f °C for %d min — %s back on", TAG(g), g->mean, lim,
               need_c(g, s), SKIM_GOV_RESTORE_S / 60, g->names[s->band]);
     g->shed_on[s->band] = FALSE;
     g->nshed--;
@@ -369,7 +393,8 @@ static int weakest_v4(const SkimHdGovernor *g) {
   guint live = 0;
   double low = INFINITY;
   for (guint i = 0; i < g->nb; i++) {
-    if (!g->v4[i] || g->load_on[i] || (g->cfg.thermal && g->shed_on[i])) { continue; }
+    if (!g->v4[i] || g->load_on[i] || (g->cfg.thermal && g->shed_on[i]) || g->off_else[i] ||
+        g->idle_on[i]) { continue; }
     live++;
     const double r = rate(g, i);
     if (r <= low) { low = r; best = (int)i; }
@@ -512,4 +537,97 @@ void skim_hd_governor_json(const SkimHdGovernor *g, GString *out) {
     }
     g_string_append(out, "]}");
   }
+  if (g->cfg.idle) {
+    g_string_append_printf(out, ",\"idle\":{\"after_min\":%u,\"probe_every_min\":%u,\"probe_min\":%u,"
+                           "\"probe\":", g->cfg.idle_after_min, g->cfg.idle_probe_every_min,
+                           g->cfg.idle_probe_min);
+    if (g->idle_probe >= 0) {
+      g_string_append_printf(out, "{\"band\":\"%s\",\"until\":%" G_GINT64_FORMAT "}",
+                             g->names[g->idle_probe], g->idle_probe_end * 60);
+    } else {
+      g_string_append(out, "null");
+    }
+    g_string_append(out, ",\"parked\":[");
+    gboolean first = TRUE;
+    for (guint i = 0; i < g->nb; i++) {
+      if (!g->idle_on[i]) { continue; }
+      g_string_append_printf(out, "%s{\"band\":\"%s\",\"at\":%" G_GINT64_FORMAT ",\"test_at\":%" G_GINT64_FORMAT "}",
+                             first ? "" : ",", g->names[i], g->idle_at[i] * 60,
+                             (g->idle_tried[i] + (gint64)g->cfg.idle_probe_every_min) * 60);
+      first = FALSE;
+    }
+    g_string_append(out, "]}");
+  }
+}
+
+void skim_hd_governor_set_off_elsewhere(SkimHdGovernor *g, guint32 bands) {
+  for (guint i = 0; i < g->nb; i++) { g->off_else[i] = (bands >> i) & 1; }
+}
+
+/* ---- the idle guard ------------------------------------------------------------- */
+
+gboolean skim_hd_governor_band_idle(const SkimHdGovernor *g, guint i) {
+  return g->cfg.idle && i < g->nb && g->idle_on[i];
+}
+
+/* Off now for a reason not the idle guard's own. */
+static gboolean off_other(const SkimHdGovernor *g, guint i) {
+  return (g->cfg.thermal && g->shed_on[i]) || g->load_on[i] || g->off_else[i];
+}
+
+/* Minute `minute` just ended: tests end and begin, quiet bands are parked. */
+static gboolean idle_minute(SkimHdGovernor *g, gint64 minute, const guint *band_spots) {
+  if (!g->cfg.idle) { return FALSE; }
+  gboolean changed = FALSE;
+  const gint64 next = minute + 1;
+  if (g->idle_probe >= 0) {                              /* a test running      */
+    const guint b = (guint)g->idle_probe;
+    if (minute >= g->idle_probe_end - (gint64)g->cfg.idle_probe_min) {
+      g->idle_probe_spots += band_spots ? band_spots[b] : 0;
+    }
+    if (next >= g->idle_probe_end || off_other(g, b)) {
+      if (g->idle_probe_spots > 0) {
+        g->quiet_from[b] = next;
+        g_message("idle: test — %s %u spots in %u min: it stays on", g->names[b], g->idle_probe_spots,
+                  g->cfg.idle_probe_min);
+      } else {
+        g->idle_on[b] = TRUE;
+        g_message("idle: test — %s no spot in %u min: parked again", g->names[b], g->cfg.idle_probe_min);
+      }
+      g->idle_tried[b] = minute;
+      g->idle_probe = -1;
+      changed = TRUE;
+    }
+  }
+  guint live = 0;
+  for (guint i = 0; i < g->nb; i++) {
+    if (!off_other(g, i) && !g->idle_on[i]) { live++; }
+  }
+  for (guint i = 0; i < g->nb; i++) {
+    if (!g->can[i] || (int)i == g->idle_probe) { continue; }
+    if (g->idle_on[i]) {
+      if (g->idle_probe < 0 && g->cfg.idle_probe_every_min &&
+          minute - g->idle_tried[i] >= (gint64)g->cfg.idle_probe_every_min && !off_other(g, i)) {
+        g->idle_on[i] = FALSE;                           /* on for a test       */
+        g->idle_probe = (int)i;
+        g->idle_probe_end = next + g->cfg.idle_probe_min;
+        g->idle_probe_spots = 0;
+        g_message("idle: test — %s on for %u min (parked %" G_GINT64_FORMAT " min)", g->names[i],
+                  g->cfg.idle_probe_min, next - g->idle_at[i]);
+        changed = TRUE;
+      }
+      continue;
+    }
+    if (off_other(g, i)) { g->quiet_from[i] = 0; continue; }
+    if (band_spots && band_spots[i]) { g->quiet_from[i] = next; continue; }
+    if (!g->quiet_from[i]) { g->quiet_from[i] = minute; }
+    if (next - g->quiet_from[i] >= (gint64)g->cfg.idle_after_min && live > 1) {
+      g->idle_on[i] = TRUE;
+      g->idle_at[i] = g->idle_tried[i] = minute;
+      live--;
+      changed = TRUE;
+      g_message("idle: %s no spot for %u min — parked", g->names[i], g->cfg.idle_after_min);
+    }
+  }
+  return changed;
 }

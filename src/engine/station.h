@@ -84,6 +84,7 @@ typedef struct {
    * NAN where a meter has no reading yet. They ride with snr2_db. */
   gboolean phased;
   double  snr2_a_db, snr2_b_db, phase_gain_db;
+  double  phase_deg;          /* its phase on B against A (combiner.h)     */
 } SkimStation;
 
 typedef struct _SkimStationTable SkimStationTable;

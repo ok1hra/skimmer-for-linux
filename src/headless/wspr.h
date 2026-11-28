@@ -100,6 +100,7 @@ typedef struct {
   const char *dir;                      /* state: wspr.tsv, wspr/ (the decoder's
                                          * work dir and its hash table)          */
   const char *decoder;                  /* NULL = skim_wspr_find_decoder()      */
+  const gboolean *band_on;              /* the matrix: per receiver (NULL = all) */
   guint       flags;                    /* SKIM_WSPR_DEEP | SKIM_WSPR_NO_SUBTRACT
                                          * (0 = wsprd's default: subtraction on,
                                          * no deeper search)                    */
@@ -115,6 +116,8 @@ void        skim_hd_wspr_free(SkimHdWspr *w);
 
 /* Source thread: one IQ block of band b (returns at once without a dial). */
 void skim_hd_wspr_push(SkimHdWspr *w, guint b, const float *iq, guint n);
+/* Does receiver b hold one of its dials (its IQ is wanted)? NULL: no. */
+gboolean skim_hd_wspr_band_used(SkimHdWspr *w, guint b);
 /* … the last frame at real time t_end_us (the gate's own clock). */
 void skim_hd_wspr_push_at(SkimHdWspr *w, guint b, const float *iq, guint n, gint64 t_end_us);
 

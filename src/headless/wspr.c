@@ -649,7 +649,7 @@ SkimHdWspr *skim_hd_wspr_new(const SkimHdWsprConfig *cfg, guint nb, const char *
   }
   for (guint b = 0; b < nb && b < G_N_ELEMENTS(w->by_band); b++) {
     w->by_band[b] = g_ptr_array_new();
-    for (const SkimWsprDial *d = SKIM_WSPR_DIALS; d->band; d++) {
+    for (const SkimWsprDial *d = SKIM_WSPR_DIALS; (!cfg->band_on || cfg->band_on[b]) && d->band; d++) {
       if (!skim_wspr_covers(centres[b], rates[b], d->dial_hz) || w->nslots >= SKIM_WSPR_MAX_SLOTS) {
         continue;
       }
@@ -889,4 +889,9 @@ char *skim_hd_wspr_stations_json(SkimHdWspr *w, guint hours, gint64 now) {
   g_ptr_array_unref(list);
   g_hash_table_unref(by);
   return g_string_free(s, FALSE);
+}
+
+/* Does receiver b hold one of its dials (its IQ is wanted)? */
+gboolean skim_hd_wspr_band_used(SkimHdWspr *w, guint b) {
+  return w && b < G_N_ELEMENTS(w->by_band) && w->by_band[b] && w->by_band[b]->len > 0;
 }

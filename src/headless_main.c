@@ -86,6 +86,7 @@
 #include "headless/pskreporter.h"
 #include "headless/skimsrv.h"
 #include "headless/rp_manage.h"
+#include "headless/ppm_rbn.h"
 #include "headless/visitors.h"
 #include "headless/web.h"
 #include "engine/callsign.h"
@@ -155,6 +156,10 @@ typedef struct {
   gint          remote_prev[M_N];   /* main loop: at the last minute's end    */
   guint         shed_s;        /* main loop: the minute's s the thermal guard had it off */
   volatile gint ft8_paused;    /* the thermal guard has the band off: no FT8 (nor JS8) either */
+  volatile gint sched_off;     /* its schedule has it off (or every mode it
+                                * decodes): nothing decodes it               */
+  volatile gint mode_off;      /* the modes its schedules have off now
+                                * (1 << SKIM_HD_M_*)                          */
   /* a phased band's own IQ from both antennas (band_combine.h; source thread) */
   SkimBandCombine *bc;
   float        *bc_y;          /* the combination of the block in hand        */
@@ -224,6 +229,9 @@ typedef struct {
 
   SkimStats *stats;            /* the 7-day history (stats.h)                 */
   SkimHdGovernor *gov;         /* adaptive RTTY: what pauses on its own       */
+  guint32         bands_used;  /* bands_in_use() as last handed to the source  */
+  SkimHdGovernor *gov_fpga;    /* [thermal] fpga_limit_c: the same guard on the
+                                * Red Pitaya's FPGA °C (its own instance)     */
   SkimHdVisitors *vis;         /* [visitors]: sign-in and the visitors' log   */
   SkimHdArchive *archive;      /* [archive]: every spot, a file a day; NULL   */
   SkimHdWaterfall *wf;         /* the page's waterfall (idle while unwatched) */
@@ -271,6 +279,7 @@ typedef struct {
   GThread      *dcw_thread;
   GCancellable *dcw_cancel;
   SkimHdRp     *rp;            /* the Red Pitaya over SSH (rp_manage.h)       */
+  SkimPpmRbn   *ppm;           /* the clock's ppm against the RBN (ppm_rbn.h) */
   guint         rp_tick;       /* seconds since its last status read          */
   gboolean      rp_probed;
 } Hd;
@@ -446,11 +455,16 @@ static void rx_iq2_cb(guint i, const float *iq, const float *iq_b, guint n, doub
   const float *band_iq = iq;                   /* what the band's own IQ is */
   if (h->cfg.band[i].phased) { band_iq = phase_band_iq(b, iq, iq_b, n, rate); }
   skim_hd_waterfall_push(h->wf, i, band_iq, n, rate, centre);   /* nothing unless watched */
-  skim_hd_wspr_push(h->wspr, i, band_iq, n);   /* nothing without a WSPR dial */
-  if (h->ft8 && !g_atomic_int_get(&b->ft8_paused)) {   /* … an FT8/FT4 dial; off with the */
-    skim_hd_ft8_push(h->ft8, i, band_iq, n);            /* thermal guard's band          */
+  if (g_atomic_int_get(&b->sched_off)) { return; }   /* outside its schedule: watched only */
+  const guint mo = (guint)g_atomic_int_get(&b->mode_off);
+  if (!(mo & (1u << SKIM_HD_M_WSPR))) {
+    skim_hd_wspr_push(h->wspr, i, band_iq, n); /* nothing without a WSPR dial */
   }
-  if (h->js8 && !g_atomic_int_get(&b->ft8_paused)) {   /* … a JS8 dial, the same       */
+  if (h->ft8 && !g_atomic_int_get(&b->ft8_paused)) {   /* … an FT8/FT4 dial; off with the */
+    skim_hd_ft8_push(h->ft8, i, band_iq, n);            /* thermal guard's band (and FT8 /
+                                                         * FT4 by their schedules inside) */
+  }
+  if (h->js8 && !g_atomic_int_get(&b->ft8_paused) && !(mo & (1u << SKIM_HD_M_JS8))) {
     skim_hd_js8_push(h->js8, i, band_iq, n);
   }
   if (b->worker) {                             /* decoded on another PC     */
@@ -503,12 +517,69 @@ static void phase_json(GString *json, Band *b) {
   g_string_append_c(json, '}');
 }
 
+/* The thermal guards (the CPU's, the FPGA's) have band i off now. */
+static gboolean band_shed(const Hd *h, guint i) {
+  return (h->gov && (skim_hd_governor_band_shed(h->gov, i) || skim_hd_governor_band_idle(h->gov, i))) ||
+         (h->gov_fpga && skim_hd_governor_band_shed(h->gov_fpga, i));
+}
+
 /* Why the governor pauses mode k of band i now (NULL: it runs). */
 static const char *paused_why(const Hd *h, guint i, guint k) {
+  if (g_atomic_int_get(&h->band[i].sched_off)) { return "schedule"; }
+  if ((guint)g_atomic_int_get(&h->band[i].mode_off) & (1u << (k == M_CW ? SKIM_HD_M_CW : SKIM_HD_M_RTTY))) {
+    return "schedule";
+  }
   if (h->gov && skim_hd_governor_band_shed(h->gov, i)) { return "thermal"; }
+  if (h->gov_fpga && skim_hd_governor_band_shed(h->gov_fpga, i)) { return "fpga-hot"; }
+  if (h->gov && skim_hd_governor_band_idle(h->gov, i)) { return "idle"; }
   if (k == M_CW && h->gov && skim_hd_governor_band_load_shed(h->gov, i)) { return "v4-load"; }
   if (k == M_RTTY && h->gov && !skim_hd_governor_rtty_on(h->gov)) { return "rtty-adaptive"; }
   return NULL;
+}
+
+/* The bands whose IQ something here uses now: a decoder that runs, an
+ * FT8/JS8/WSPR dial (unless the thermal guard has the band off), a
+ * waterfall viewer, a worker, a recording. The source spares the radio the
+ * rest (SKRS: their slots off — Dan, 2026-11-27: "pokud skimmer použije 4
+ * pásma z 11, ty ostatní nemusí zatěžovat RP"). */
+static guint32 bands_in_use(Hd *h) {
+  guint32 m = 0;
+  for (guint i = 0; i < h->nb && i < 32; i++) {
+    const Band *b = &h->band[i];
+    gboolean use = b->worker || b->rec || skim_hd_waterfall_watched(h->wf, i);
+    const gboolean shed = band_shed(h, i) || g_atomic_int_get(&b->sched_off);
+    for (guint k = 0; k < M_N && !use; k++) { use = b->dec[k].p && !paused_why(h, i, k); }
+    if (!use && !shed) {
+      const guint mo = (guint)g_atomic_int_get(&b->mode_off);
+      use = skim_hd_ft8_band_used(h->ft8, i) ||
+            (skim_hd_js8_band_used(h->js8, i) && !(mo & (1u << SKIM_HD_M_JS8))) ||
+            (skim_hd_wspr_band_used(h->wspr, i) && !(mo & (1u << SKIM_HD_M_WSPR)));
+    }
+    if (use) { m |= 1u << i; }
+  }
+  return m;
+}
+
+/* Each guard learns what is off for other reasons: the other guard's
+ * pauses, the utc= windows (so the FPGA's guard does not pick the band the
+ * CPU's just paused — 2026-11-27 both took 6 m, and the board stayed hot). */
+static void guards_cross(Hd *h) {
+  guint32 sched = 0, cpu = 0, fpga = 0;
+  for (guint i = 0; i < h->nb && i < 32; i++) {
+    if (g_atomic_int_get(&h->band[i].sched_off)) { sched |= 1u << i; }
+    if (h->gov && (skim_hd_governor_band_shed(h->gov, i) || skim_hd_governor_band_load_shed(h->gov, i) ||
+                   skim_hd_governor_band_idle(h->gov, i))) {
+      cpu |= 1u << i;
+    }
+    if (h->gov_fpga && skim_hd_governor_band_shed(h->gov_fpga, i)) { fpga |= 1u << i; }
+  }
+  if (h->gov) { skim_hd_governor_set_off_elsewhere(h->gov, sched | fpga); }
+  if (h->gov_fpga) { skim_hd_governor_set_off_elsewhere(h->gov_fpga, sched | cpu); }
+}
+
+static void bands_apply(Hd *h) {
+  h->bands_used = bands_in_use(h);
+  if (h->src) { skim_iq_source_set_bands_active(h->src, h->bands_used); }
 }
 
 /* The pipelines' paused flags as the governor has them now. */
@@ -517,8 +588,43 @@ static void pause_apply(Hd *h) {
     for (guint k = 0; k < M_N; k++) {
       if (h->band[i].dec[k].p) { g_atomic_int_set(&h->band[i].dec[k].paused, paused_why(h, i, k) != NULL); }
     }
-    g_atomic_int_set(&h->band[i].ft8_paused, h->gov && skim_hd_governor_band_shed(h->gov, i));
+    g_atomic_int_set(&h->band[i].ft8_paused, band_shed(h, i) || g_atomic_int_get(&h->band[i].sched_off));
+    const guint mo = (guint)g_atomic_int_get(&h->band[i].mode_off);
+    skim_hd_ft8_pause(h->ft8, i, (mo & (1u << SKIM_HD_M_FT8) ? 1u : 0) | (mo & (1u << SKIM_HD_M_FT4) ? 2u : 0));
   }
+  guards_cross(h);
+  bands_apply(h);
+}
+
+/* [schedule] (the matrix's windows, utc= too): a band or a mode that left
+ * or entered its window now (once a second; the sun at the station). */
+static void schedule_tick(Hd *h) {
+  if (!h->cfg.any_sched) { return; }
+  const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
+  const int m = (int)((now / 60) % 1440);
+  int rise, set;
+  skim_hd_config_sun(&h->cfg, now, &rise, &set);
+  gboolean changed = FALSE;
+  for (guint i = 0; i < h->nb; i++) {
+    const guint off = skim_hd_band_sched_off(&h->cfg.band[i], m, rise, set);
+    const gint band_off = (off & 1u) != 0;
+    const guint was = (guint)g_atomic_int_get(&h->band[i].mode_off);
+    const gint was_band = g_atomic_int_get(&h->band[i].sched_off);
+    if (band_off == was_band && (off & ~1u) == was) { continue; }
+    for (guint k = SKIM_HD_SCHED_BAND; k < SKIM_HD_SCHED_N; k++) {
+      const gboolean now_off = k ? (off & (1u << k)) != 0 : band_off;
+      const gboolean then_off = k ? (was & (1u << k)) != 0 : was_band;
+      if (now_off == then_off) { continue; }
+      char *w = skim_sched_text(&h->cfg.band[i].sched[k]);
+      g_message("schedule: %s%s%s %s (%s)", h->band[i].name, k ? " " : "", SKIM_HD_MODE_KEY[k],
+                now_off ? "outside its window — paused" : "in its window — on", *w ? w : "every mode off");
+      g_free(w);
+    }
+    g_atomic_int_set(&h->band[i].mode_off, (gint)(off & ~1u));
+    g_atomic_int_set(&h->band[i].sched_off, band_off);
+    changed = TRUE;
+  }
+  if (changed) { pause_apply(h); }
 }
 
 /* ---- status ---------------------------------------------------------------------- */
@@ -1149,7 +1255,7 @@ static void status_build(Hd *h, gboolean print) {
   const gint64 now = g_get_monotonic_time();
   const SkimIqSourceStatus *src = &h->src_st;
   const guint64 lost = src->lost_frames;
-  guint64 frames0 = h->nb ? h->band[0].frames : 0;
+  guint64 frames0 = src->frames ? src->frames : h->nb ? h->band[0].frames : 0;
   const double lost_pct = frames0 ? 100.0 * (double)lost / (double)frames0 : 0;
   const guint fclients = h->feed ? skim_rbn_feed_clients(h->feed) : 0;
   const guint64 flines = h->feed ? skim_rbn_feed_lines(h->feed) : 0;
@@ -1249,7 +1355,34 @@ static void status_build(Hd *h, gboolean print) {
       h->cfg.suppress_cw_on_rtty ? "true" : "false",
       h->feed ? h->cfg.feed_port : 0, h->cfg.feed_rtty ? "true" : "false", fclients, flines,
       (guint)skim_callsign_dict_size(), up_s);
+  if (h->cfg.source == SKIM_HD_SOURCE_HPSDR_P1) {     /* the UDP buffer the board's streams want */
+    g_string_append_printf(json, ",\"rmem_max\":%ld,\"rmem_want\":%d,\"rmem_min\":%d,\"rmem_command\":\"",
+                           skim_hd_rmem_max(), SKIM_HD_RMEM_WANT, SKIM_HD_RMEM_MIN);
+    skim_json_append(json, skim_hd_rmem_command());
+    g_string_append_c(json, '"');
+  }
+  if (h->cfg.rp_skrs) {                        /* the board's slots, band by band */
+    g_string_append(json, ",\"rp_bands\":[");
+    for (guint i = 0; i < h->nb; i++) {
+      const gboolean on = (h->bands_used >> i) & 1;
+      const char *why = on ? NULL : paused_why(h, i, M_CW);
+      if (!on && !why) { why = paused_why(h, i, M_RTTY); }
+      g_string_append_printf(json, "%s{\"band\":\"%s\",\"slots\":%u,\"on\":%s,\"why\":", i ? "," : "",
+                             h->band[i].name, h->cfg.band[i].phased ? 2u : 1u, on ? "true" : "false");
+      if (why) { g_string_append_printf(json, "\"%s\"}", why); } else { g_string_append(json, on ? "null}" : "\"unused\"}"); }
+    }
+    g_string_append_c(json, ']');
+  }
   if (h->gov) { skim_hd_governor_json(h->gov, json); }   /* "rtty_adaptive" */
+  if (h->gov_fpga) {                           /* its "thermal" as "fpga_thermal" */
+    GString *g = g_string_new(NULL);
+    skim_hd_governor_json(h->gov_fpga, g);
+    if (g_str_has_prefix(g->str, ",\"thermal\":")) {
+      g_string_append(json, ",\"fpga_thermal\":");
+      g_string_append(json, g->str + strlen(",\"thermal\":"));
+    }
+    g_string_free(g, TRUE);
+  }
   {                                            /* the managed Red Pitaya (rp_manage.h) */
     char *rpj = h->rp ? skim_hd_rp_status_block(h->rp) : NULL;
     g_string_append_printf(json, ",\"redpitaya\":%s", rpj ? rpj : "null");
@@ -1502,6 +1635,7 @@ static void stats_minute(Hd *h) {
   }
   h->guard_s = 0;
   if (h->gov && skim_hd_governor_minute(h->gov, h->minute, rtty_spots, band_spots)) { pause_apply(h); }
+  if (h->gov_fpga && skim_hd_governor_minute(h->gov_fpga, h->minute, 0, band_spots)) { pause_apply(h); }
   {                                            /* CW v4: the minute's late share */
     SkimCwV4Stats vs;
     skim_decode_cw_v4_stats(&vs, TRUE);
@@ -1513,8 +1647,10 @@ static void stats_minute(Hd *h) {
     }
   }
   const SkimIqSourceStatus *src = &h->src_st;
-  const guint64 frames = h->nb ? h->band[0].frames : 0;
-  const guint64 df = frames - h->min_frames_prev, dl = src->lost_frames - h->min_lost_prev;
+  /* received: every stream's (SKRS keeps them), else band 0's */
+  const guint64 frames = src->frames ? src->frames - src->lost_frames : h->nb ? h->band[0].frames : 0;
+  const guint64 df = frames >= h->min_frames_prev ? frames - h->min_frames_prev : frames;   /* a new stream: from 0 */
+  const guint64 dl = src->lost_frames >= h->min_lost_prev ? src->lost_frames - h->min_lost_prev : src->lost_frames;
   /* CPU: the minute's mean — the whole process, and the CW and RTTY
    * pipelines' engine threads in it (the rest is IQ in, feed, web) */
   const gint64 now_us = g_get_monotonic_time();
@@ -1625,6 +1761,8 @@ static void phase_hist_tick(Hd *h) {
 static gboolean tick(gpointer data) {
   Hd *h = data;
   skim_iq_source_tick(h->src);
+  schedule_tick(h);                                /* utc= windows          */
+  bands_apply(h);                                  /* a viewer came or went */
   skim_iq_source_status(h->src, &h->src_st);
   rp_tick(h);
   phase_hist_tick(h);
@@ -1668,9 +1806,14 @@ static gboolean tick(gpointer data) {
   if (h->gov && skim_hd_governor_temp(h->gov, g_get_real_time() / G_USEC_PER_SEC, h->temp_c)) {
     pause_apply(h);                                    /* the thermal guard     */
   }
-  if (h->gov && h->cfg.thermal) {                      /* its share, a minute   */
+  if (h->gov_fpga) {                                   /* … and the FPGA's      */
+    SkimHdRpReadings rd = { NAN, NAN, { NAN, NAN } };
+    const double fc = h->rp && skim_hd_rp_readings(h->rp, &rd) ? rd.fpga_c : NAN;
+    if (skim_hd_governor_temp(h->gov_fpga, g_get_real_time() / G_USEC_PER_SEC, fc)) { pause_apply(h); }
+  }
+  if ((h->gov && h->cfg.thermal) || h->gov_fpga) {     /* its share, a minute   */
     h->guard_s++;
-    for (guint i = 0; i < h->nb; i++) { h->band[i].shed_s += skim_hd_governor_band_shed(h->gov, i); }
+    for (guint i = 0; i < h->nb; i++) { h->band[i].shed_s += band_shed(h, i); }
   }
 
   const gint64 minute = g_get_real_time() / (60 * G_USEC_PER_SEC);
@@ -1716,11 +1859,11 @@ static char *status_public(const char *full, gboolean outside) {
      * IQ lost — here and in the workers' status the hub passes on. The
      * temperature (the thermal guard's too) goes to everyone: Dan,
      * 2026-11-21 — the visitors see why bands go OFF */
-    { "\"(cpu_pct|cpu_cw_pct|cpu_rtty_pct|lost_pct|packets_per_s|rp_load|rp_mem_mb)\":-?[0-9.eE+-]+",
+    { "\"(cpu_pct|cpu_cw_pct|cpu_rtty_pct|lost_pct|packets_per_s|rp_load|rp_mem_mb|rmem_max|rmem_want)\":-?[0-9.eE+-]+",
       "\"\\1\":null" },
     /* CW v4's load and the compute check: machine readings too */
     { "\"v4\":\\{[^{}]*\\}", "\"v4\":null" },
-    { "\"(host|addr|model|dir)\":\"(?:[^\"\\\\]|\\\\.)*\"", "\"\\1\":\"\"" },
+    { "\"(host|addr|model|dir|rmem_command)\":\"(?:[^\"\\\\]|\\\\.)*\"", "\"\\1\":\"\"" },
     { "\"switches\":\\{[^{}]*\\}", "\"switches\":{}" },
     /* the locator as its square only: six characters are nearly an address */
     { "\"locator\":\"([A-Z]{2}[0-9]{2})[A-Z]*\"", "\"locator\":\"\\1\"" },
@@ -1781,6 +1924,39 @@ static char *web_status(GHashTable *q, SkimHdWebWho who, guint *st, const char *
       }
     }
     g_string_append_printf(a, "]%s%s", body[1] == '}' ? "" : ",", body + 1);
+    g_free(body);
+    body = g_string_free(a, FALSE);
+  }
+  /* the matrix's schedules: today's sun at the station (its 4-character
+   * square, as public as the locator already is) and what each band's
+   * schedules have off now — "sched_off":{"40m":["band"|"rtty",…]} */
+  if (body[0] == '{') {
+    GString *a = g_string_new("{\"sun\":");
+    int rise, set;
+    if (skim_hd_config_sun(&h->cfg, g_get_real_time() / G_USEC_PER_SEC, &rise, &set)) {
+      g_string_append_printf(a, "{\"rise_min\":%d,\"set_min\":%d}", rise, set);
+    } else {
+      g_string_append(a, "null");
+    }
+    g_string_append(a, ",\"sched_off\":{");
+    gboolean fb = TRUE;
+    for (guint i = 0; i < h->nb; i++) {
+      const guint mo = (guint)g_atomic_int_get(&h->band[i].mode_off);
+      const gboolean bo = g_atomic_int_get(&h->band[i].sched_off) != 0;
+      if (!mo && !bo) { continue; }
+      g_string_append_printf(a, "%s\"", fb ? "" : ",");
+      skim_json_append(a, h->band[i].name);
+      g_string_append(a, "\":[");
+      gboolean fm = TRUE;
+      for (guint k = 0; k < SKIM_HD_SCHED_N; k++) {
+        if (k ? !(mo & (1u << k)) : !bo) { continue; }
+        g_string_append_printf(a, "%s\"%s\"", fm ? "" : ",", k ? SKIM_HD_MODE_KEY[k] : "band");
+        fm = FALSE;
+      }
+      g_string_append_c(a, ']');
+      fb = FALSE;
+    }
+    g_string_append_printf(a, "}%s%s", body[1] == '}' ? "" : ",", body + 1);
     g_free(body);
     body = g_string_free(a, FALSE);
   }
@@ -1916,7 +2092,7 @@ static char *web_config(GHashTable *q, SkimHdWebWho who, guint *st, const char *
   g_key_file_load_from_data(kf, text, len, G_KEY_FILE_NONE, NULL);
   gboolean first = TRUE;
   for (const char *const *k = SKIM_HD_EDITABLE; *k; k++) {
-    if (strcmp(*k, "bands") == 0) { continue; }
+    if (!strchr(*k, '.')) { continue; }                /* bands, schedule: whole groups */
     char *group = g_strndup(*k, (gsize)(strchr(*k, '.') - *k));
     char *v = g_key_file_get_value(kf, group, strchr(*k, '.') + 1, NULL);
     json_kv(o, *k, v ? g_strstrip(v) : "", !first);
@@ -1958,10 +2134,22 @@ static char *web_config(GHashTable *q, SkimHdWebWho who, guint *st, const char *
                              b->centre_hz, b->cw ? "true" : "false", engine_key(b->cw_engine),
                              b->rtty ? "true" : "false", b->off ? "false" : "true");
       json_kv(o, "worker", b->worker, FALSE);
-      g_string_append_printf(o, ",\"ip\":\"%s\",\"input\":%u,\"rate\":%u,\"phase\":\"%s\"}",
+      g_string_append_printf(o, ",\"ip\":\"%s\",\"input\":%u,\"rate\":%u,\"phase\":\"%s\"",
                              b->phased && !b->same_ip ? "ab" : b->ip ? "b" : "a",
                              b->phased && b->same_ip ? 12u : b->input + 1u, b->own_rate,
                              b->phase_mode >= 0 ? skim_phase_mode_name((SkimPhaseMode)b->phase_mode) : "");
+      g_string_append_printf(o, ",\"ft8\":%s,\"ft4\":%s,\"js8\":%s,\"wspr\":%s,\"sched\":{",
+                             b->ft8 ? "true" : "false", b->ft4 ? "true" : "false",
+                             b->js8 ? "true" : "false", b->wspr ? "true" : "false");
+      gboolean sf = TRUE;
+      for (guint k = 0; k < SKIM_HD_SCHED_N; k++) {
+        if (!b->sched[k].n) { continue; }
+        char *w = skim_sched_text(&b->sched[k]);
+        json_kv(o, k ? SKIM_HD_MODE_KEY[k] : "band", w, !sf);
+        sf = FALSE;
+        g_free(w);
+      }
+      g_string_append(o, "}}");
     }
     g_string_append_c(o, ']');
     skim_hd_config_clear(&c);
@@ -2183,6 +2371,32 @@ static char *radios_lines(const char *prefix) {
   return g_string_free(o, FALSE);
 }
 
+/* GET /api/radios (managers): the Red Pitayas a broadcast finds on the LAN
+ * (1 s on the main loop, as the LAN search) — Settings → Radio → Find. */
+static char *web_radios(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
+  (void)q; (void)who; (void)st; (void)type; (void)user;
+  GArray *found = skim_iq_source_hpsdr_discover();
+  GString *o = g_string_new("{\"radios\":[");
+  for (guint i = 0; i < found->len; i++) {
+    const SkimHpsdrFound *f = &g_array_index(found, SkimHpsdrFound, i);
+    const guint8 *m = f->info.mac;
+    g_string_append_printf(o, "%s{\"host\":\"%s\",\"name\":\"", i ? "," : "", f->host);
+    skim_json_append(o, f->info.name[0] ? f->info.name : "HPSDR");
+    g_string_append_printf(o, "\",\"nrx\":%u,\"busy\":%s,\"mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"agent\":%s",
+                           f->info.nrx, f->info.busy ? "true" : "false", m[0], m[1], m[2], m[3], m[4], m[5],
+                           f->info.agent ? "true" : "false");
+    if (f->info.agent) {
+      g_string_append_printf(o, ",\"agent_version\":\"%u.%u\",\"inst\":%u,\"peer\":\"%s\",\"slots\":%u",
+                             f->info.agent_major, f->info.agent_minor, f->info.agent_inst, f->info.agent_peer,
+                             f->info.agent_slots);
+    }
+    g_string_append_c(o, '}');
+  }
+  g_array_unref(found);
+  g_string_append(o, "]}");
+  return g_string_free(o, FALSE);
+}
+
 /* --find-radios */
 /* --- the Red Pitaya over SSH (rp_manage.h) ------------------------------------- */
 
@@ -2244,6 +2458,42 @@ static guint8 form_mask(GHashTable *form, const char *k) {
  * the first time) | probe | status | install (take_over, sel_a, sel_b) |
  * uninstall (take_over) | sel (sel_a, sel_b, persist). The job runs on;
  * GET /api/redpitaya follows it. */
+/* GET /api/ppm: the clock against the RBN (ppm_rbn.h), managers only. */
+static char *web_ppm(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
+  (void)q; (void)who; (void)st; (void)type;
+  Hd *h = user;
+  return skim_ppm_rbn_json(h->ppm);
+}
+/* POST /api/ppm: action=start (minutes=2–30) | stop. The ppm in force: the
+ * first radio's (host@ppm, else clock_ppm); the RBN login: [feed] call. */
+static char *web_ppm_post(GHashTable *form, guint *st, gpointer user) {
+  Hd *h = user;
+  const char *a = g_hash_table_lookup(form, "action");
+  if (g_strcmp0(a, "stop") == 0) {
+    skim_ppm_rbn_stop(h->ppm);
+    return skim_ppm_rbn_json(h->ppm);
+  }
+  if (g_strcmp0(a, "start") != 0) { return json_error(st, 400, "action: start or stop"); }
+  const char *mn = g_hash_table_lookup(form, "minutes");
+  const guint minutes = mn ? (guint)g_ascii_strtoull(mn, NULL, 10) : 10;
+  const double now = h->cfg.host_ppm ? h->cfg.host_ppm[0] : h->cfg.ppm;
+  GError *err = NULL;
+  /* SKIM_PPM_RBN_HOST=host[:port]: a stand-in RBN (the gates) */
+  char *rh = g_strdup(g_getenv("SKIM_PPM_RBN_HOST"));
+  char *rc = rh ? strrchr(rh, ':') : NULL;
+  guint16 rp_port = 0;
+  if (rc) { *rc = '\0'; rp_port = (guint16)g_ascii_strtoull(rc + 1, NULL, 10); }
+  const gboolean ok = skim_ppm_rbn_start(h->ppm, rh, rp_port, h->cfg.feed_call, minutes, now, &err);
+  g_free(rh);
+  if (!ok) {
+    char *b = json_error(st, 409, err->message);
+    g_error_free(err);
+    return b;
+  }
+  g_message("ppm: measuring the clock against the RBN for %u min (now %.2f ppm)", CLAMP(minutes, 2u, 30u), now);
+  return skim_ppm_rbn_json(h->ppm);
+}
+
 static char *web_redpitaya_post(GHashTable *form, guint *st, gpointer user) {
   Hd *h = user;
   if (!h->rp) { return json_error(st, SOUP_STATUS_NOT_FOUND, "no Red Pitaya management here"); }
@@ -2629,6 +2879,8 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
     s->phased = TRUE;
     s->phase_db = phase->gain_db;
     s->phase_a_db = phase->gain_a_db;
+    s->ab_db = phase->ab_db;
+    s->ab_deg = phase->ab_deg;
   }
   s->t = g_get_real_time() / G_USEC_PER_SEC;
   g_strlcpy(s->call, call, sizeof(s->call));
@@ -2650,6 +2902,9 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
     skim_hd_archive_add(h->archive, s->t, call, mode, freq_hz, snr_db, speed, band, s->src);
   }
   skim_hd_spotlog_add(h->spot_log, s);
+  if (!spot_origin && (strcmp(mode, "CW") == 0 || strcmp(mode, "RTTY") == 0)) {
+    skim_ppm_rbn_own_spot(h->ppm, call, freq_hz);   /* a ppm measurement, if one runs */
+  }
 }
 
 /* Save the spot log (each minute and at the end): a restart keeps the page. */
@@ -2683,11 +2938,12 @@ static gboolean spot_json(const SkimHdSpot *s, gpointer user) {
   skim_json_append(o, s->src);
   g_string_append_c(o, '"');
   if (s->phased) {                             /* a phased band's: phasing's gain */
-    const double v[2] = { s->phase_db, s->phase_a_db };
-    for (int k = 0; k < 2; k++) {
+    const double v[4] = { s->phase_db, s->phase_a_db, s->ab_db, s->ab_deg };
+    static const char *const K[4] = { "phase", "phase_a", "ab_db", "ab_deg" };
+    for (int k = 0; k < 4; k++) {
       char n[G_ASCII_DTOSTR_BUF_SIZE];
-      g_ascii_formatd(n, sizeof(n), "%.1f", v[k]);
-      g_string_append_printf(o, ",\"%s\":%s", k ? "phase_a" : "phase", isnan(v[k]) ? "null" : n);
+      g_ascii_formatd(n, sizeof(n), k == 3 ? "%.0f" : "%.1f", v[k]);
+      g_string_append_printf(o, ",\"%s\":%s", K[k], isnan(v[k]) ? "null" : n);
     }
   }
   g_string_append_c(o, '}');
@@ -3313,6 +3569,7 @@ int main(int argc, char **argv) {
 
   /* every spot that goes out, whatever made it: the page's map and DXC */
   h->spot_log = skim_hd_spotlog_new(SPOT_KEEP_S, SPOT_MAX);
+  h->ppm = skim_ppm_rbn_new();                  /* the clock against the RBN, on request */
   h->spot_path = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", "spots.tsv", NULL);
   {
     const guint n = skim_hd_spotlog_load(h->spot_log, h->spot_path,
@@ -3529,6 +3786,10 @@ int main(int argc, char **argv) {
       .probe_every_min = c->thermal_probe_every_min,
       .probe_min = c->thermal_probe_min,
       .v4_guard = c->v4_guard,
+      .idle = c->idle,
+      .idle_after_min = c->idle_after_min,
+      .idle_probe_every_min = c->idle_probe_every_min,
+      .idle_probe_min = c->idle_probe_min,
     };
     h->gov = skim_hd_governor_new(&gc, g_get_real_time() / (60 * G_USEC_PER_SEC));
     gboolean can[SKIM_HD_MAX_BANDS];
@@ -3542,9 +3803,48 @@ int main(int argc, char **argv) {
               strcmp(skim_pipeline_cw_engine_name(h->band[i].dec[M_CW].p), "cw-v4") == 0;
     }
     skim_hd_governor_set_v4(h->gov, v4);
+    /* the FPGA's guard only where a pause cools the board: on the decoder
+     * bitstream a paused band's slots go off; Pavel Demin's receivers run
+     * on whatever the skimmer decodes (2026-11-27 on rp-f08908: 20m paused
+     * 10 min, 82.6 → 82.8 °C — no drop, a band lost for nothing; his
+     * bitstream has run at 80–84 °C for years) */
+    if (c->thermal_fpga_limit_c > 0 && c->source == SKIM_HD_SOURCE_HPSDR_P1 && !c->rp_skrs) {
+      g_message("thermal: the Red Pitaya's FPGA guard is off on Pavel Demin's bitstream — pausing a band "
+                "does not cool it there (on the decoder bitstream it switches the band's slots off)");
+    }
+    if (c->thermal_fpga_limit_c > 0 && c->source == SKIM_HD_SOURCE_HPSDR_P1 && c->rp_skrs) {
+      /* the FPGA's guard: the thermal guard alone, on the board's reading
+       * (Dan, 2026-11-27: the own bitstream ran the Zynq to 86 °C) */
+      const SkimHdGovernorConfig gf = {
+        .tag = "fpga-thermal",
+        .sensor = "the Red Pitaya's FPGA",
+        .thermal = TRUE,
+        .limit_c = c->thermal_fpga_limit_c,
+        .average_min = c->thermal_average_min,
+        .restore_margin_c = c->thermal_margin_c,
+        .probe_every_min = c->thermal_probe_every_min,
+        .probe_min = c->thermal_probe_min,
+      };
+      h->gov_fpga = skim_hd_governor_new(&gf, g_get_real_time() / (60 * G_USEC_PER_SEC));
+      skim_hd_governor_set_bands(h->gov_fpga, h->nb, names, can);
+      g_message("thermal: the Red Pitaya's FPGA guard at %.0f °C (its agent's reading)",
+                c->thermal_fpga_limit_c);
+    }
     pause_apply(h);
   }
 
+  /* the decoders report under the station's call and its locator's 4
+   * characters (Dan, 2026-11-27: "dekodéry si mají vzít call a locator (4
+   * znaky) z globálního nastavení"), on the bands the matrix gives them */
+  char loc4[5] = "";
+  g_strlcpy(loc4, c->locator, sizeof loc4);
+  gboolean wspr_on[SKIM_HD_MAX_BANDS], js8_on[SKIM_HD_MAX_BANDS];
+  guint8 ft8_modes[SKIM_HD_MAX_BANDS];
+  for (guint i = 0; i < h->nb; i++) {
+    wspr_on[i] = c->band[i].wspr;
+    js8_on[i] = c->band[i].js8;
+    ft8_modes[i] = (guint8)((c->band[i].ft8 ? 1u : 0) | (c->band[i].ft4 ? 2u : 0));
+  }
   if (c->wspr) {                               /* [wspr]: before the web page reads it */
     double centres[SKIM_HD_MAX_BANDS], rates[SKIM_HD_MAX_BANDS];
     for (guint i = 0; i < h->nb; i++) {
@@ -3553,8 +3853,9 @@ int main(int argc, char **argv) {
     }
     char *wdir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
     const SkimHdWsprConfig wc = {
-      .call = c->wspr_call ? c->wspr_call : c->feed_call,
-      .locator = c->wspr_locator[0] ? c->wspr_locator : c->locator,
+      .call = c->feed_call,
+      .locator = loc4,
+      .band_on = wspr_on,
       .upload = c->wspr_upload,
       .upload_url = c->wspr_upload_url,
       .dir = wdir,
@@ -3584,8 +3885,8 @@ int main(int argc, char **argv) {
                                up8 ? "WSJT-X 3.0.2 FT8/FT4" : "", up8 && upj ? ", " : "",
                                upj ? "JS8Call-improved JS8" : "");
     const SkimPskrConfig pc = {
-      .call = c->ft8_call ? c->ft8_call : c->feed_call,
-      .locator = c->ft8_locator[0] ? c->ft8_locator : c->locator,
+      .call = c->feed_call,
+      .locator = loc4,
       .software = sw, .host = c->ft8_pskr_host, .port = (guint16)c->ft8_pskr_port,
       .interval_s = c->ft8_pskr_host ? 1 : 0,  /* the gate's stand-in: at once */
     };
@@ -3610,7 +3911,7 @@ int main(int argc, char **argv) {
     const SkimHdFt8Config fc = {
       .ft8 = c->ft8_ft8, .ft4 = c->ft8_ft4, .depth = c->ft8_depth,
       .lo_hz = c->ft8_lo_hz, .hi_hz = c->ft8_hi_hz, .threads = c->ft8_threads,
-      .bands = (const char *const *)c->ft8_bands,
+      .band_modes = ft8_modes,
       .dir = fdir, .spot = ft8_spot, .user = h,
     };
     h->ft8 = skim_hd_ft8_new(&fc, h->nb, names, centres, rates);
@@ -3643,7 +3944,7 @@ int main(int argc, char **argv) {
     const SkimHdJs8Config jc = {
       .submodes = c->js8_submodes, .lo_hz = c->js8_lo_hz, .hi_hz = c->js8_hi_hz,
       .threads = c->js8_threads, .serve = c->js8_serve, .clean_quality = c->js8_clean,
-      .bands = (const char *const *)c->js8_bands, .dir = jdir, .spot = js8_spot, .user = h,
+      .band_on = js8_on, .dir = jdir, .spot = js8_spot, .user = h,
     };
     h->js8 = skim_hd_js8_new(&jc, h->nb, names, centres, rates);
     g_free(jdir);
@@ -3693,6 +3994,7 @@ int main(int argc, char **argv) {
       .v4bench = web_v4bench,
       .update = web_update, .update_post = web_update_post,
       .redpitaya = web_redpitaya, .redpitaya_post = web_redpitaya_post,
+      .ppm = web_ppm, .ppm_post = web_ppm_post, .radios = web_radios,
       .phase = web_phase_get, .phase_post = web_phase_post, .phase_hist = web_phase_hist,
       .waterfall = web_waterfall,
       .user = h,
@@ -3768,6 +4070,15 @@ int main(int argc, char **argv) {
   }
   h->src->iq2_cb = rx_iq2_cb;                  /* phased bands (ip=ab)        */
   g_free(hub_frag);
+  if (c->source == SKIM_HD_SOURCE_HPSDR_P1) {
+    const glong rm = skim_hd_rmem_max();
+    if (rm >= 0 && rm < SKIM_HD_RMEM_MIN) {
+      g_warning("udp: the kernel lets a socket buffer only %ld kB (net.core.rmem_max) — a Red Pitaya's "
+                "streams want %d MB, or a short hiccup loses IQ; as root: %s", rm / 1024,
+                SKIM_HD_RMEM_WANT >> 20, skim_hd_rmem_command());
+    }
+  }
+  schedule_tick(h);                            /* utc= windows before any IQ  */
   skim_iq_source_start(h->src);                /* first start attempt now     */
   tick(h);
   if (!h->exit_code) {                         /* a quit before run is lost   */
@@ -3779,6 +4090,7 @@ int main(int argc, char **argv) {
    * then the engines, then the feed they spot into. */
   g_clear_pointer(&web, skim_hd_web_free);
   g_clear_pointer(&h->rp, skim_hd_rp_free);     /* a job in flight is cancelled */
+  g_clear_pointer(&h->ppm, skim_ppm_rbn_free);
   g_clear_pointer(&h->disco, skim_hd_discovery_free);
   g_cancellable_cancel(h->dcw_cancel);         /* a fetch in flight stops      */
   if (h->dcw_thread) { g_thread_join(h->dcw_thread); }
@@ -3803,6 +4115,7 @@ int main(int argc, char **argv) {
   }
   g_clear_pointer(&h->stats, skim_stats_free);  /* saves                       */
   g_clear_pointer(&h->gov, skim_hd_governor_free);
+  g_clear_pointer(&h->gov_fpga, skim_hd_governor_free);
   g_clear_pointer(&h->archive, skim_hd_archive_free);   /* flushes             */
   g_clear_pointer(&h->archive_err, g_free);
   g_clear_pointer(&h->temp_paths, g_ptr_array_unref);

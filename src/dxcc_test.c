@@ -68,8 +68,13 @@ int main(int argc, char **argv) {
   dx("AH6X", "KH6");
   dx("JA1ABC", "JA");
   dx("OK1HRA/P", "OK");
-  dx("F/OK1HRA", "OK");
-  dx("SV9/OK1HRA", "OK");          /* the longest part, as the page */
+  /* a portable call's country is its shorter part (Dan, 2026-11-27) */
+  dx("F/OK1HRA", "F");
+  dx("9A/OK1XYZ", "9A");
+  dx("OK1XYZ/9A", "9A");
+  dx("DL/OK1XYZ", "DL");
+  dx("OK1XYZ/P", "OK");
+  dx("W1AW/4", "K");
   dx("QQQ", NULL);
 
   printf("== [filter] bad\n");

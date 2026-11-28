@@ -17,7 +17,9 @@
  *                                    re-executes in place, at once, instead
  *                                    of waiting out RestartSec
  * A crash restarts after 60 s too. Lingering (running while logged out) is
- * the user's call: the install prints the command, it never runs it.
+ * the user's call: the install prints the command, it never runs it. The
+ * UDP receive buffer (skim_hd_rmem_max) is said too and, on a terminal,
+ * offered with sudo — a yes runs it, nothing else does.
  *
  * Part of skimmer-for-linux. GPL-3.0-or-later.
  */
@@ -41,6 +43,19 @@ char *skim_hd_service_exe(void);
  * is reported, not an error. */
 gboolean skim_hd_service_install(const char *exe, const char *config, GError **error);
 gboolean skim_hd_service_uninstall(GError **error);
+
+/* The kernel's cap on a socket's receive buffer (net.core.rmem_max, bytes;
+ * -1: unknown). The Red Pitaya's streams want SKIM_HD_RMEM_WANT: Debian's
+ * 208 kB hold ≈ 30 ms of 13 SKRS streams, and a scheduling hiccup longer
+ * than that loses datagrams (2026-11-27, hra2: 0.1–0.3 %). Under
+ * SKIM_HD_RMEM_MIN the skimmer warns (log, the web page to local users) and
+ * --install-service offers to set it. */
+#define SKIM_HD_RMEM_WANT (16 * 1024 * 1024)
+#define SKIM_HD_RMEM_MIN  (8 * 1024 * 1024)
+#define SKIM_HD_SYSCTL_FILE "/etc/sysctl.d/90-skimmer-for-linux.conf"
+glong       skim_hd_rmem_max(void);
+/* The command that sets it, now and at every boot (root: sudo). */
+const char *skim_hd_rmem_command(void);
 
 /* Running as a systemd service (INVOCATION_ID set by systemd). */
 gboolean skim_hd_service_under_systemd(void);

@@ -243,6 +243,11 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 /* a mode left out: the number counted, then all of them in dark grey */
 .ladder td.n .all { color: var(--faint); margin-left: 3px; }
 .ladder td.bar.stack i.x { background: var(--faint) !important; opacity: .55; }
+/* the active decoders: the modes' colours muted, under the spots */
+.ladder td.bar.stack.act i { opacity: .38; filter: saturate(.55); }
+.ladder td.bar.stack.act span { height: 6px; }
+.ladder td.bar.stack.act i { height: 6px; }
+.ladder td.n.act { color: var(--faint); }
 .ladder tr.paused td.bar.stack i { background: var(--faint) !important; }
 /* the legend over the bars: a mode, its colour and its eye */
 .ladder tr.legend-row th { border-bottom: 0; padding-bottom: 0; cursor: default; }
@@ -537,7 +542,7 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .rp-zoom button.on, .rp-pill.on { border-color: var(--hot); color: var(--hot); background: #0f2a1d; }
 .rp-state { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
             letter-spacing: .02em; font-size: 12px; font-variant-numeric: tabular-nums; }
-.rp-state.bad { color: var(--warn); }
+.rp-state.bad, .rp-state.warn { color: var(--warn); }
 .rp-close { background: none; border: 0; color: var(--muted); font: 16px/1 RC, sans-serif; padding: 0 3px; cursor: pointer; }
 .rp-close:hover { color: var(--bad); }
 .rp-scope { position: relative; flex: none; cursor: crosshair; }
@@ -760,7 +765,7 @@ body.touring { overflow: hidden; }
 /* SKRS (the skimmer's own bitstream): a rate a band, no IP B */
 .skrs-only { display: none; }
 body.skrs .skrs-only { display: table-cell; }
-body.skrs .p1-only { display: none; }
+body.skrs .p1-only, body.skrs #settings label.p1-only { display: none; }
 td.rxl { white-space: nowrap; }
 /* Statistics → Phasing: the coarse waterfall of what phasing gave */
 .phase-ctl { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 4px 0 8px; font-size: 13px; }
@@ -778,3 +783,111 @@ td.rxl { white-space: nowrap; }
 .wf-phase-panel button { padding: 1px 7px; }
 .wf-phase-panel .pp-modes button.on, .wf-phase-panel .pp-m.set { color: var(--hot-ink); background: #ffd24a; border-color: #ffd24a; }
 .wf-phase-panel .pp-m.empty { opacity: .55; }
+
+/* Statistics → Red Pitaya: the bands' slots on the board (SKRS) */
+.rp-slots { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 10px; font-size: 13px; }
+.rp-slot { white-space: nowrap; }
+.rp-slot.on { color: var(--ok); }
+
+/* ---- Settings → Bands → Modes and schedules: the band × mode matrix ---- */
+#mx-card { position: relative; }
+table.mx { border-collapse: collapse; }
+table.mx th, table.mx td { padding: 4px 8px; border-bottom: 1px solid var(--ln); text-align: center; vertical-align: middle; }
+table.mx thead th { color: var(--mut); font-weight: 400; }
+table.mx th.mx-b { text-align: left; white-space: nowrap; color: var(--fg); text-transform: none; letter-spacing: 0; font-size: 14px; }
+table.mx small { display: block; color: var(--mut); font-size: 11px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 auto; }
+table.mx th.mx-b small { margin: 0; }
+.mx-col { background: none; border: 0; color: var(--mut); font: inherit; cursor: pointer; padding: 2px 4px; }
+.mx-col:hover:not(:disabled) { color: var(--fg); text-decoration: underline; }
+td.mx-c { min-width: 64px; }
+td.mx-c.on { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+td.mx-c.nodial input { opacity: .45; }
+td.mx-c.nodial { color: var(--faint); }
+td.mx-c.now-off, th.mx-b.now-off { background: var(--off-bg); }
+td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
+.mx-t { background: none; border: 0; color: var(--faint); cursor: pointer; font-size: 13px; padding: 0 2px; margin-left: 4px; }
+.mx-t.set { color: var(--accent); }
+.mx-t:hover:not(:disabled) { color: var(--fg); }
+.mx-pop { position: absolute; z-index: 20; width: min(380px, calc(100% - 16px)); background: var(--deep); border: 1px solid var(--ln2);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .45); padding: 8px 12px 10px; display: grid; gap: 6px; }
+.mx-pop[hidden] { display: none; }
+.mx-pop-h { display: flex; justify-content: space-between; align-items: center; }
+.mx-pre { display: flex; flex-wrap: wrap; gap: 4px; }
+.mx-pop-sun { font-size: 12px; }
+.mx-pop .bad { font-size: 12px; min-height: 1em; }
+@media (max-width: 600px) { table.mx th, table.mx td { padding: 3px 4px; } td.mx-c { min-width: 44px; } }
+
+/* ---- the board's diagram: antennas, receivers / slots, IPs ---- */
+.rp-diag { margin: 4px 0 10px; }
+.rp-diag svg.board { width: 100%; max-width: 900px; height: auto; display: block; }
+.board text { fill: var(--fg); font-size: 12px; }
+.board text.mut { fill: var(--mut); font-size: 11px; }
+.board text.legend { font-size: 11px; }
+.board .cell rect { fill-opacity: .22; stroke-width: 1.2; }
+.board .cell rect.stripe { fill-opacity: 1; stroke: none; }
+.board .cell text { font-size: 12px; font-weight: 600; }
+.board .cell.over rect { stroke: var(--bad) !important; stroke-dasharray: 3 2; }
+.board rect.cell.free { fill: none; stroke: var(--ln2); stroke-dasharray: 3 3; }
+.board .box { fill: var(--deep); stroke: var(--ln2); }
+.board .box.on { stroke: var(--accent); }
+.board .box.busy { stroke: var(--warn); }
+.board .box.off { stroke: var(--faint); stroke-dasharray: 4 3; }
+.board path { fill: none; stroke: var(--ln2); stroke-width: 1.5; }
+.board path.on { stroke: var(--accent); }
+.board path.busy { stroke: var(--warn); }
+.board path.bus { stroke-width: 2.2; opacity: .85; }
+.board path.phi { stroke: var(--fg); stroke-width: 1.2; opacity: .7; }
+.board text.phi { font-size: 12px; font-weight: 700; }
+.board text.who.on { fill: var(--accent); }
+.board text.who.busy { fill: var(--warn); }
+.board text.who.off { fill: var(--faint); }
+.board .ant path { stroke: var(--faint); stroke-width: 2; }
+.board .ant circle { fill: var(--faint); }
+.board .ant.on path { stroke: var(--c); }
+.board .ant.on circle { fill: var(--c); }
+.board text.ant-n { font-size: 12px; }
+
+/* ---- the setup guide ---- */
+.wz-start { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 12px;
+  border: 1px solid var(--ln); background: var(--panel); font-size: 14px; }
+.wizard { width: min(760px, calc(100vw - 32px)); max-width: none; }
+.wizard .ab-body { min-height: 340px; }
+.wizard h3 { margin: 12px 0 6px; font-size: 15px; color: var(--fg); }
+.wz-opt { display: block; margin: 6px 0; padding: 8px 10px; border: 1px solid var(--ln); cursor: pointer; }
+.wz-opt:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.wz-opt small { display: block; color: var(--mut); margin: 2px 0 0 22px; }
+.wz-opt.big { flex: 1; }
+.wz-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.wz-row > * { flex: 1; min-width: 200px; }
+.wz-f { display: flex; flex-direction: column; gap: 3px; margin: 8px 0; font-size: 13px; color: var(--mut); }
+.wz-f small { color: var(--mut); }
+.wz-bands, .wz-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.wz-bands label, .wz-modes label { border: 1px solid var(--ln); padding: 6px 10px; cursor: pointer; user-select: none; }
+.wz-bands label:has(input:checked), .wz-modes label:has(input:checked) { border-color: var(--accent); }
+.wz-modes label small { display: block; color: var(--mut); font-size: 11px; }
+.wz-cap { margin: 10px 0 0; font-size: 13px; color: var(--mut); }
+.wz-cap .bad { color: var(--bad); }
+.wz-foot { display: flex; justify-content: space-between; padding: 8px 16px; border-top: 1px solid var(--ln); background: var(--deep); }
+#wz-plan ul { margin: 4px 0; padding-left: 18px; }
+#wz-plan li { margin: 3px 0; }
+.ppm-m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; font-size: 12px; }
+.ppm-m .bad { color: var(--bad); }
+.dxc .c-ab { white-space: nowrap; color: var(--fg); }
+.dxc .c-ab svg { vertical-align: middle; }
+.dxc .c-ab line.mid { stroke: var(--faint); stroke-width: 1; }
+.rp-gear { background: none; border: 0; color: var(--mut); cursor: pointer; font-size: 14px; padding: 0 4px; }
+.rp-gear:hover { color: var(--fg); }
+.rp-set { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--mut); }
+.rp-set[hidden] { display: none; }
+.rp-set label { display: inline-flex; align-items: center; gap: 4px; }
+.rp-set input[type=number] { width: 52px; }
+
+/* basic / advanced settings (Dan, 2026-11-27): the expert ones hidden, their values kept */
+#settings:not(.adv-on) .adv { display: none !important; }
+.adv-tg { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mut); cursor: pointer; }
+.find-r { margin: 4px 0 2px; }
+.radio-list { display: grid; gap: 4px; margin: 6px 0; }
+.radio-row { text-align: left; background: var(--deep); border: 1px solid var(--ln); color: var(--fg); padding: 6px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+.radio-row:hover { border-color: var(--accent); }
+.radio-row .ok { color: var(--ok); } .radio-row .warn { color: var(--warn); }
+small.inline-w { display: block; color: var(--warn); margin: 0 0 6px; font-size: 12px; }

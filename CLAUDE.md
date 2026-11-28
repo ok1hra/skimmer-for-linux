@@ -206,12 +206,75 @@ here; what was done and why is in git.
   on hra2 with the service stopped) builds `skimmer_rp_122_88`: 24 slots,
   each its own input, frequency and rate, two CICs + time-shared FIR and
   half-bands at unity gain, a DMA ring, a hardware index in every word,
-  ADC peaks/clips, an OUT1 tone. Agent 0.6 (`--fpga auto|stock|skrf`,
-  `--sim-skrf`) serves P1 on its slots and SKRS (`src/engine/rp_stream.c`;
-  `[rp] stream=skrs`, a band's `rate=`). Settings → Red Pitaya installs it
+  ADC peaks/clips (0.5: no DAC, a 16-bit mixer into a 3-stage CIC, an
+  unused slot's DDS held — it ran the Zynq past 85 °C: FPGA.md "Heat").
+  Agent 0.6 (`--fpga auto|stock|skrf`, `--sim-skrf`) serves P1 on its
+  slots and SKRS (`src/engine/rp_stream.c`: recvmmsg + 4 work threads;
+  `[rp] stream=skrs`, a band's `rate=`). A band the skimmer does not use
+  costs the board nothing (Dan, 2026-11-27): `bands_in_use()` (a decoder
+  running, an FT8/JS8/WSPR dial, a waterfall viewer, a worker, a
+  recording) → the source → SKRC 4, the slot off. A band's schedule
+  (`[schedule]`, `utc=` of before) pauses it outside the window ("schedule"); `[thermal] fpga_limit_c` (82)
+  is the thermal guard once more on the board's FPGA reading (a second
+  governor, "fpga-hot"; the guards skip a band the other has off);
+  `[idle]` (Settings → Closed bands, off by default) parks a band without
+  a spot for after_min (60), tested every 30 min for 5 ("idle").
+  Statistics → Red Pitaya shows each band's slots on/off (`rp_bands`).
+  The PC needs `net.core.rmem_max` ≥ 8 MB (16 MB in
+  /etc/sysctl.d; `--install-service` offers it, the page warns locally). Settings → Red Pitaya installs it
   (the .bit in `fpga/bin/`, shipped like the agent; `--redpitaya
   install-fpga|install-stock`); Statistics shows the ADC peaks and clips.
-- **`meson test` = 49 gates** (DeepCW skips without the model, golden skips
+- **The band × mode matrix** (2026-11-27 at Dan's request; Settings →
+  Bands → Modes and schedules, `drawMatrix` in app.js): a `[bands]` line
+  names its modes — cw[:engine], rtty, ft8, ft4, js8, wspr, `none` (only
+  received); `[schedule]` `<band>=` / `<band>.<mode>=` windows
+  (`src/headless/schedule.c`: HHMM-HHMM, A..B with sunrise/sunset ±N[h],
+  night/day/grayline; the sun from `[station] locator`'s 4 characters,
+  NOAA's formulae; gate `schedule`); `utc=` is the band's schedule. Every
+  mode a band decodes off = the band off (`sched_off`, slot off); a mode
+  off = `mode_off` (paused_why "schedule", `skim_hd_ft8_pause`, JS8/WSPR
+  not pushed). No digital token in any line = the old way (`[ft8]`/`[js8]`
+  enabled + bands, `[wspr]` enabled → per band in config.c); the page keeps
+  those keys in step when it saves. FT8/FT4/JS8/WSPR report under `[feed]
+  call` and `[station] locator`[0..3] (the decoders' own call/locator keys
+  are read and left). status.json `sun` {rise_min, set_min}, `sched_off`
+  {band: ["band"|mode…]}; /api/config bands carry ft8/ft4/js8/wspr and
+  `sched`. The default ini: every mode on every band. A new viewer's map:
+  calls and SNR off. A portable call's DXCC is its shorter part (9A/OK1XYZ
+  = Croatia; map.js `locate`, dxcc.c the same).
+- **Settings → Red Pitaya, the guide, the clock** (2026-11-27, Dan's test
+  rounds): Stream = Original from Pavel Demin (P1) | Decoder bitstream
+  (SKRS); Inputs = Custom | Split (`rp.mode` p1 | extended); *Install the
+  agent* takes the bitstream Stream asks for (fpga=skimmer|stock) and the tab
+  warns when the board runs another. The board's diagram (`boardSvg` in
+  app.js, in Red Pitaya and Bands): antennas in their input's colour, a cell
+  a receiver/slot in its band's colour with the input's stripe, Φ joining a
+  phased band's cells, the IPs and who takes them (another program holding
+  IP B = phasing on IN1 alone, also "⚠ Φ off" in Bands and on Status). The
+  setup guide (`wzOpen`/`wzPlan`/`wzApply`): source, antennas + phasing,
+  board shared or not, bands + width, modes + CW engine, call/locator → a
+  plan (P1 shared: in=12 on IP A, max 4 phased; P1 alone: ip=ab, max 8;
+  over 16 receivers: SKRS) → the form, unsaved. The clock against the RBN
+  (`src/headless/ppm_rbn.c`, /api/ppm, gate `ppm-rbn`): RBN telnet under
+  [feed] call, pairs = same call ≤ 2 min and 1 kHz, trimmed mean → ppm to
+  use (into host@ppm or clock_ppm); `SKIM_PPM_RBN_HOST=host:port` a
+  stand-in. The FPGA thermal guard runs on SKRS only (on Pavel's bitstream
+  a pause did not cool the board: 82.6 → 82.8 °C). The waterfall's RTTY,
+  FT8, JS8 buttons show only where the band shown decodes that mode.
+- **Settings for a newcomer** (v0.9.1, 2026-11-27, Dan's picks A B C E G H
+  I of a novice review): class `adv` marks the expert settings, hidden
+  until "advanced settings" (`advApply`, localStorage `skadv`; hidden ones
+  keep their values; a tab left empty hides); the guide opens by itself
+  while `feed.call` is empty; GET `/api/radios` (managers, a broadcast, 1 s
+  on the main loop) behind Settings → Radio → Find Red Pitayas and the
+  guide's first step; a band ticked on with IP A full goes on IP B when the
+  board has one (agent or b_host) and nothing else holds it (`b8Room`);
+  `inlineWarn` puts a warning beside an upload/RBN without call or
+  locator, a sun schedule without a locator, SKRS on Pavel's bitstream;
+  the RTTY palette's ⚙ keeps its settings per browser over the
+  [rtty_palette] defaults (Settings keeps open_on_spot only); CW v2 and
+  DeepCW v1 are advanced choices.
+- **`meson test` = 51 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
   only with gfortran, `js8` only with C++20 + Boost headers). `headless-mock` runs
   the whole skimmer-headless on `[radio] type=mock` (no radio).
@@ -244,8 +307,8 @@ here; what was done and why is in git.
   (`Dxc.setCont`, in the Country column's menu too; a call of no known
   continent stays), and the counts and the heat map pass the cluster's other
   filters too (`Dxc.passes`); the DX cluster's columns are wifilt's, in its
-  alignment (UTC, kHz, DX, km with the bearing's arrow, From, dB, WPM,
-  then Band, Mode, Country — Mode after Band since 2026-11-27, Dan; Φ dB after dB while a phased band's
+  alignment (UTC, kHz, DX, km with the bearing's arrow, From, SNR (was dB), WPM,
+  then Band, Mode, Country — Mode after Band since 2026-11-27, Dan; Φ dB after SNR while a phased band's
   spot is listed: G of the spot's station, G_A in its tip — the pipeline
   hands them to the feed's tap only, `skim_rbn_feed_spot_phased`, the line
   unchanged; /api/spots `phase`, `phase_a`, spots.tsv an 8th field); the map's wheel zooms only inside
@@ -267,8 +330,11 @@ here; what was done and why is in git.
   kept as `stats.bin.v3` … `.v8` for an older build; ≈ 84 MB), settings (one parser:
   `skim_hd_config_apply_form` → `skim_hd_config_parse` → save with a
   backup → restart: exit 75 under `SKIM_SUPERVISED=1`, else exec) in
-  tabs of related settings, each a page (Radio, Red Pitaya, Bands,
-  Decoding, FT8 · JS8 · WSPR, Feed, Filters, Network, System; one form, Save
+  tabs of related settings, each a page (Radio = source + hosts,
+  Red Pitaya = stream, rate, ppm, layout, IP B + the board, Bands =
+  receivers + the matrix, CW · RTTY = everything CW and RTTY, FT8 · JS8 ·
+  WSPR, Feed, Filters, Network, System = thermal guard, closed bands,
+  updates; one form, Save
   takes every tab; a dot marks a tab edited, a red one a tab with a wrong
   field; long notes folded — `showPane` in app.js), log.
   Managers only (settings_from, no proxy headers, a Host that is this
@@ -406,7 +472,7 @@ here; what was done and why is in git.
   more a minute (≥ 2 spots), else each goes back. 5 min, because an open
   band spots in its first minute (hra2 11-22 after a restart). The
   Status table marks it TEST; pause/restore wait during a test.
-- **WSPR** (`[wspr] enabled`, default off; `src/headless/wspr.c`,
+- **WSPR** (`[wspr] enabled`, default off — since v0.9.0 the matrix decides its bands, and it reports under [feed] call / [station] locator, see the matrix bullet; `src/headless/wspr.c`,
   2026-11-21 at Dan's request): every WSPR-2 dial (WSJT-X's list) whose
   dial + 1500 ± 150 Hz lies inside 45 % of the rate around a received
   band's centre (the first receiver once) — at 96 kHz from the low edge
@@ -422,7 +488,7 @@ here; what was done and why is in git.
   for the next cycle. The `.c2` stores Q negated (wsprd's convention) —
   the `wspr` gate decodes two synthetic signals at 48 and 192 kHz, so a
   mirrored spectrum fails it. Needs a live check on air.
-- **FT8/FT4** (`[ft8] enabled`, default off; `src/headless/ft8.c`,
+- **FT8/FT4** (`[ft8] enabled`, default off — since v0.9.0 the matrix decides its bands, and it reports under [feed] call / [station] locator, see the matrix bullet; `src/headless/ft8.c`,
   2026-11-22 at Dan's request): every FT8/FT4 dial (WSJT-X's list) whose
   dial + `lo_hz`…`hi_hz` (200–3500) lies inside 45 % of the rate around a
   received band's centre (`bands=`: only the [bands] names listed —
@@ -461,7 +527,7 @@ here; what was done and why is in git.
   call`/`locator` (empty = [feed] call, [station] locator — needed then);
   `pskreporter=host:port` is the gates' stand-in (a datagram a second).
   Needs a live check on air.
-- **JS8** (`[js8] enabled`, default off; `src/headless/js8.c`, 2026-11-24
+- **JS8** (`[js8] enabled`, default off — since v0.9.0 the matrix decides its bands, and it reports under [feed] call / [station] locator, see the matrix bullet; `src/headless/js8.c`, 2026-11-24
   at Dan's request — "deep detection below the noise, no compromise"; plan
   `~/.claude/plans/vytvor-navrh-implementace-dala-noble-cascade-of-00096061-18cd-49d6-99b5-04c8ff11949c.md`,
   decisions and numbers `docs/JS8.md`): every JS8 dial (JS8Call's list,

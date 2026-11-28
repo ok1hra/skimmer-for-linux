@@ -80,6 +80,14 @@ typedef struct {
   guint    probe_every_min;            /* a paused band tested after (0: never) */
   guint    probe_min;                  /* … for this long (0: never)            */
   gboolean v4_guard;                   /* the v4 load guard                     */
+  gboolean idle;                       /* park the bands that spot nothing      */
+  guint    idle_after_min;             /* … after this long without a spot (60) */
+  guint    idle_probe_every_min;       /* a parked band tested after (30)       */
+  guint    idle_probe_min;             /* … for this long (5)                   */
+  const char *tag;                     /* the log lines' prefix (NULL: thermal) */
+  const char *sensor;                  /* what it reads (NULL: the hottest CPU
+                                        * sensor) — a second instance on the
+                                        * Red Pitaya's FPGA, 2026-11-27        */
 } SkimHdGovernorConfig;
 
 /* the guard's clock (s): over the limit OVER_NEED_S of the last OVER_S
@@ -115,6 +123,12 @@ gboolean skim_hd_governor_minute(SkimHdGovernor *g, gint64 minute, guint rtty_sp
  * was paused or came back. */
 gboolean skim_hd_governor_temp(SkimHdGovernor *g, gint64 now_s, double temp_c);
 
+/* The bands off now for another reason (another instance's guard — the
+ * CPU's and the FPGA's run side by side, 2026-11-27 —, a utc= window): it
+ * picks none of them to pause, to test or to swap, and their minutes off
+ * do not count against their spots. Before each call, as it changes. */
+void skim_hd_governor_set_off_elsewhere(SkimHdGovernor *g, guint32 bands);
+
 /* The thermal guard pauses band i now. */
 gboolean skim_hd_governor_band_shed(const SkimHdGovernor *g, guint i);
 
@@ -129,6 +143,16 @@ gboolean skim_hd_governor_load(SkimHdGovernor *g, gint64 minute, double late_sha
 /* The v4 load guard pauses band i now. */
 gboolean skim_hd_governor_band_load_shed(const SkimHdGovernor *g, guint i);
 
+/* The idle guard ([idle], Dan 2026-11-27: "nikdy nebudou otevřena všechna
+ * najednou"): a band decoding with no spot (CW + RTTY) for idle_after_min
+ * minutes is parked — off like a paused band, and on the skimmer's own
+ * bitstream its slots off; every idle_probe_every_min it is on for
+ * idle_probe_min minutes, and stays on if it spotted, else is parked
+ * again. One test at a time; one band always stays on. It parks none the
+ * thermal or load guard has off, nor one off elsewhere, and they pick
+ * none it parked. */
+gboolean skim_hd_governor_band_idle(const SkimHdGovernor *g, guint i);
+
 /* The mean the guard judges by (NAN: not yet, or the guard off). */
 double skim_hd_governor_mean_c(const SkimHdGovernor *g);
 
@@ -136,7 +160,7 @@ double skim_hd_governor_mean_c(const SkimHdGovernor *g);
 gboolean skim_hd_governor_rtty_on(const SkimHdGovernor *g);
 
 /* Its state for status.json: ,"rtty_adaptive":{…}, ,"thermal":{…} and
- * ,"v4_guard":{…} appended — each only while on. */
+ * ,"v4_guard":{…}, ,"idle":{…} appended — each only while on. */
 void skim_hd_governor_json(const SkimHdGovernor *g, GString *out);
 
 G_END_DECLS

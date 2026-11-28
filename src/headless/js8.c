@@ -612,6 +612,7 @@ SkimHdJs8 *skim_hd_js8_new(const SkimHdJs8Config *cfg, guint nb, const char *con
     for (const char *const *x = cfg->bands; x && *x && !want; x++) {
       want = names && names[b] && strcmp(names[b], *x) == 0;
     }
+    if (cfg->band_on) { want = want && cfg->band_on[b]; }
     for (const SkimJs8Dial *d = SKIM_JS8_DIALS; want && np && d->band; d++) {
       if (!skim_js8_covers(centres[b], rates[b], d->dial_hz, j->lo_hz, j->hi_hz) ||
           j->nslots >= SKIM_JS8_MAX_SLOTS) {
@@ -863,4 +864,9 @@ char *skim_hd_js8_frames_json(SkimHdJs8 *j, double dial_hz, gint64 since_ms) {
   g_mutex_unlock(&j->lock);
   g_string_append(s, "]}");
   return g_string_free(s, FALSE);
+}
+
+/* Does receiver b hold one of its dials (its IQ is wanted)? */
+gboolean skim_hd_js8_band_used(SkimHdJs8 *j, guint b) {
+  return j && b < G_N_ELEMENTS(j->by_band) && j->by_band[b] && j->by_band[b]->len > 0;
 }
