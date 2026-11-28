@@ -73,6 +73,7 @@ static const struct { const char *name; SkimSwitchKind kind; } KNOWN[] = {
   /* MASTER.SCP; the supervisor */
   { "SKIM_SCP_URL", S }, { "SKIM_DEEPCW_URL", S }, { "SKIM_HPSDR_DISCOVER", S },
   { "SKIM_PPM_RBN_HOST", S },             /* a stand-in RBN telnet for the ppm measurement */
+  { "SKIM_CPU_SYSFS", S },                /* cpu_ctl.c: a stand-in /sys/devices/system/cpu */
   { "SKIM_DISCOVERY_PORT", S }, { "SKIM_SUPERVISED", S }, { "SKIM_UPDATE_URL", S },
   /* the Red Pitaya over SSH (rp_manage.c): the agent file; the gate's fake
    * ssh, board root and port; the askpass's socket (ssh's child only) */
