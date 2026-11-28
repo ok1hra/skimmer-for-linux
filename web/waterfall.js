@@ -19,7 +19,7 @@ const Wf = (() => {
   const SPANS = [0, 48000, 24000, 12000, 6000, 3000, 1500];   // 0 = the whole band
   const RATES = [1, 2, 5, 10, 20];
   const DEF = { band: '', span: 0, centre: 0, rate: 5, range: 50, floor: 0, spec: true, calls: true, abw: 250,
-                phaseLine: 'drop' };
+                phaseLine: 'drop', fast: true };
   const BWS = [50, 100, 150, 200, 250, 300, 400, 500];
   const store = (() => { try { return JSON.parse(localStorage.getItem('skwf') || '{}'); } catch (e) { return {}; } })();
   if (store.v !== 2) { store.spec = true; store.v = 2; }        // v2: the spectrum on by default
@@ -36,7 +36,9 @@ const Wf = (() => {
   const abw = () => (pal() ? RttyPal.bandwidth() : opt.abw);
 
   let ws = null, active = false, retry = 0, hello = null, band = -1, shownBand = '', leaveT = 0, away = false;
-  let W = 0, H = 0, cv, g, sc, sg, sp, spg, rowCv, rowG;
+  // cv/g: the picture, a row a pixel (offscreen); vis/vg: what the page
+  // shows of it (compose(): the fast top, or the picture as it is)
+  let W = 0, H = 0, cv, g, vis, vg, sc, sg, sp, spg, rowCv, rowG;
   let view = { lo: 0, hi: 0 };                        // what the canvas shows now
   let floorB = null, envelope = null, rowTimes = [];
   let spots = [], spotsAt = 0, callHits = [];
@@ -72,6 +74,32 @@ const Wf = (() => {
     return { lo: c - opt.span / 2, hi: c + opt.span / 2 };
   }
   const xOf = (hz) => ((hz - view.lo) / (view.hi - view.lo)) * W;
+
+  // ---- the fast top (Quisk's waterfall_scroll_mode) ------------------------------
+  // The newest row is drawn K pixels tall, the next K−1 … the (K−1)th 2, and
+  // every older one a pixel: a new signal shows at once and slows to the
+  // normal speed going down. Quisk's K is 8 (35 px); here the ramp is about
+  // as deep as the spectrum above it (Dan, 2026-11-28) — K = 14, 104 px.
+  // Only the view changes: the picture (cv) stays a row a pixel, so the
+  // palettes' lines and stamps, the history and a zoom work on it as before.
+  // On by default; "fast top" in the bar turns it off (per viewer).
+  const SPEC_H = 110;                                   // the spectrum's height
+  const rampOf = (k) => ((k + 2) * (k - 1)) / 2;         // K + … + 2
+  const FAST_K = (() => { let k = 2; while (Math.abs(rampOf(k + 1) - SPEC_H) < Math.abs(rampOf(k) - SPEC_H)) k++; return k; })();
+  const FAST_T = rampOf(FAST_K);
+  // the picture's rows the view leaves out at the bottom (the ramp shows K−1 rows in FAST_T px)
+  const rowsLost = () => (opt.fast ? FAST_T - (FAST_K - 1) : 0);
+  let composeQ = 0;
+  function show() { if (!composeQ && vg) composeQ = requestAnimationFrame(compose); }
+  function compose() {
+    composeQ = 0;
+    if (!W || !H) return;
+    vg.imageSmoothingEnabled = false;
+    if (!opt.fast || H <= FAST_T) { vg.drawImage(cv, 0, 0); return; }
+    let y = 0, r = 0;
+    for (let k = FAST_K; k > 1; k--, r++) { vg.drawImage(cv, 0, r, W, 1, 0, y, W, k); y += k; }
+    vg.drawImage(cv, 0, r, W, H - y, 0, y, W, H - y);
+  }
   const hzOf = (x) => view.lo + (x / W) * (view.hi - view.lo);
 
   // hist: ask for the picture so far, drawn anew at this window and width
@@ -104,6 +132,7 @@ const Wf = (() => {
       const span = v.hi - v.lo, dx = ((view.lo - v.lo) / span) * W, dw = ((view.hi - view.lo) / span) * W;
       g.drawImage(tmp, dx, 0, dw, H);
     }
+    show();
     view = v;
     drawScale();
     drawTop();
@@ -147,7 +176,7 @@ const Wf = (() => {
   function placeWspr() {
     const box = $('#wf-wspr');
     if (!box) return;
-    const list = view.hi ? passes() : [], w = cv.clientWidth, span = view.hi - view.lo;
+    const list = view.hi ? passes() : [], w = vis.clientWidth, span = view.hi - view.lo;
     while (box.children.length > list.length) box.lastChild.remove();
     while (box.children.length < list.length) box.appendChild(document.createElement('div'));
     list.forEach((d, i) => {
@@ -229,7 +258,7 @@ const Wf = (() => {
     if (!el) return;
     el.hidden = !au.f || !view.hi;
     if (el.hidden) return;
-    const w = cv.clientWidth, span = view.hi - view.lo;
+    const w = vis.clientWidth, span = view.hi - view.lo;
     const x0 = ((au.f - abw() / 2 - view.lo) / span) * w, x1 = ((au.f + abw() / 2 - view.lo) / span) * w;
     el.style.left = `${x0}px`; el.style.width = `${Math.max(1, x1 - x0)}px`;
     el.classList.toggle('on', au.on);
@@ -438,7 +467,7 @@ const Wf = (() => {
     }
     if (r) r.hidden = !pal() && !bandDecodes('rtty');
   }
-  function ft8Stamp() { const p = dpal(); if (p && g) p.stamp(g, rowTimes, xOf, W); }
+  function ft8Stamp() { const p = dpal(); if (p && g) { p.stamp(g, rowTimes, xOf, W); show(); } }
   function rttyUi() {
     const b = $('#wf-rtty'), bw = $('#wf-bw');
     if (!b) return;
@@ -647,7 +676,7 @@ const Wf = (() => {
   function drawTop(dbFloor) {
     if (dbFloor != null) lastFloor = dbFloor;
     if (!topShown()) return;
-    const dpr = devicePixelRatio || 1, w = sp.clientWidth, h = opt.spec ? 110 : 64;
+    const dpr = devicePixelRatio || 1, w = sp.clientWidth, h = opt.spec ? SPEC_H : 64;
     if (sp.width !== Math.round(w * dpr) || sp.height !== Math.round(h * dpr)) {
       sp.width = Math.round(w * dpr); sp.height = Math.round(h * dpr); sp.style.height = `${h}px`;
     }
@@ -730,6 +759,7 @@ const Wf = (() => {
       }
     }
     drawTop(dbFloor);
+    show();
     bytes += buf.byteLength;
   }
   // The picture so far, from the skimmer's history at this window: each row
@@ -758,6 +788,7 @@ const Wf = (() => {
       g.drawImage(rows[k].cv, 0, 0, w, 1, xOf(lo), y, xOf(hi) - xOf(lo), 1);
     }
     if (dpal()) { dpal().restamp(); dpal().stamp(g, rowTimes, xOf, W); }   // the labels anew
+    show();
     bytes += buf.byteLength;
   }
   function cloneRow(w) {
@@ -773,8 +804,9 @@ const Wf = (() => {
   // second asked for; a minute at least, 15 at most
   function shownS(now) {
     let old = 0;
-    if (rowTimes.length >= H) for (let k = rowTimes.length - 1; k >= 0 && !old; k--) old = rowTimes[k];
-    const s = old ? now - old : H / (opt.rate || 5);
+    const n = H - rowsLost();                      // the fast top shows fewer rows
+    if (rowTimes.length >= n) for (let k = n - 1; k >= 0 && !old; k--) old = rowTimes[k];
+    const s = old ? now - old : n / (opt.rate || 5);
     return Math.min(CALL_KEEP_S, Math.max(60, s));
   }
   let skew = 0;                                      // the skimmer's clock − ours (s)
@@ -893,7 +925,7 @@ const Wf = (() => {
       // back after a pause: the picture stays, a line marks the gap
       const same = view.hi && shownBand === opt.band;
       reframe(!same);
-      if (same) { g.fillStyle = 'rgba(125,143,166,.6)'; g.fillRect(0, 0, W, 1); rowTimes.unshift(0); }
+      if (same) { g.fillStyle = 'rgba(125,143,166,.6)'; g.fillRect(0, 0, W, 1); rowTimes.unshift(0); show(); }
       shownBand = opt.band;
       send(true);                                        // whatever the skimmer still keeps
       if (au.on) audioSend();                           // back: listening again
@@ -917,10 +949,12 @@ const Wf = (() => {
     if (w === W && h === H) return false;
     const keep = W ? (() => { const t = document.createElement('canvas'); t.width = W; t.height = H; t.getContext('2d').drawImage(cv, 0, 0); return t; })() : null;
     W = w; H = h;
-    cv.width = W; cv.height = H; cv.style.height = `${H}px`;
+    cv.width = W; cv.height = H;
+    vis.width = W; vis.height = H; vis.style.height = `${H}px`;
     g.fillStyle = '#00000c'; g.fillRect(0, 0, W, H);
     if (keep) g.drawImage(keep, 0, 0, W, keep.height);
     if (rowTimes.length > H) rowTimes.length = H;
+    compose();                                        // a resized canvas is blank until then
     return true;
   }
   // the span list: its steps, and the span the wheel left between them
@@ -941,6 +975,7 @@ const Wf = (() => {
     $('#wf-auto').classList.toggle('on', opt.range === DEF.range && opt.floor === DEF.floor);
     $('#wf-spec').checked = opt.spec;
     $('#wf-calls').checked = opt.calls;
+    $('#wf-fast').checked = opt.fast;
     $('#wf-spec-cv').hidden = !topShown();
   }
   // another band: its own audio, the picture anew (centre: where to look)
@@ -1003,7 +1038,8 @@ const Wf = (() => {
   function mount() {
     if (mounted) return;
     mounted = true;
-    cv = $('#wf-cv'); g = cv.getContext('2d');
+    vis = $('#wf-cv'); vg = vis.getContext('2d');
+    cv = document.createElement('canvas'); g = cv.getContext('2d');
     sc = $('#wf-scale'); sg = sc.getContext('2d');
     sp = $('#wf-spec-cv'); spg = sp.getContext('2d');
     rowCv = document.createElement('canvas'); rowCv.height = 1; rowG = rowCv.getContext('2d');
@@ -1025,6 +1061,7 @@ const Wf = (() => {
       opt.spec = e.target.checked; envelope = null; save(); bar(); size(); drawTop(); send();
     });
     $('#wf-calls').addEventListener('change', (e) => { opt.calls = e.target.checked; save(); bar(); size(); drawTop(); });
+    $('#wf-fast').addEventListener('change', (e) => { opt.fast = e.target.checked; save(); bar(); show(); drawTop(); });
     // the wheel zooms around the cursor, a drag pans, a double click centres
     const zoomAt = (x, dir) => {
       const b = bandInfo();
@@ -1037,8 +1074,8 @@ const Wf = (() => {
       bar();
       reframe(false);
     };
-    const xIn = (e) => ((e.clientX - cv.getBoundingClientRect().left) / cv.clientWidth) * W;
-    for (const el of [cv, sc]) {
+    const xIn = (e) => ((e.clientX - vis.getBoundingClientRect().left) / vis.clientWidth) * W;
+    for (const el of [vis, sc]) {
       el.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(xIn(e), e.deltaY < 0 ? 1 : -1); }, { passive: false });
     }
     // the wheel over the spectrum tunes: a notch a step of 10–100 Hz (finer
@@ -1070,12 +1107,12 @@ const Wf = (() => {
     fi.addEventListener('blur', () => { fi.classList.remove('bad'); audioUi(); });
     let drag = null;
     let down = null;                                   // a press: a click, or the start of a drag
-    cv.addEventListener('pointerdown', (e) => {
+    vis.addEventListener('pointerdown', (e) => {
       down = { x: xIn(e) };
       if (opt.span) drag = { x: xIn(e), c: opt.centre };
-      try { cv.setPointerCapture(e.pointerId); } catch (err) { /* not a live pointer */ }
+      try { vis.setPointerCapture(e.pointerId); } catch (err) { /* not a live pointer */ }
     });
-    cv.addEventListener('pointermove', (e) => {
+    vis.addEventListener('pointermove', (e) => {
       const x = xIn(e);
       tip(e, hzOf(x));
       if (!drag) return;
@@ -1083,12 +1120,12 @@ const Wf = (() => {
       reframe(false);
     });
     // a click (no drag): listen there
-    cv.addEventListener('pointerup', (e) => {
+    vis.addEventListener('pointerup', (e) => {
       if (down && Math.abs(xIn(e) - down.x) < 4) audioTune(Math.round(hzOf(xIn(e))));
       down = null; drag = null;
     });
-    cv.addEventListener('pointercancel', () => { down = null; drag = null; });
-    cv.addEventListener('pointerleave', () => { $('#wf-tip').hidden = true; });
+    vis.addEventListener('pointercancel', () => { down = null; drag = null; });
+    vis.addEventListener('pointerleave', () => { $('#wf-tip').hidden = true; });
     $('#wf-rtty').addEventListener('click', () => {
       if (typeof RttyPal === 'undefined') return;
       // made in the click: a browser lets the audio start only from one
@@ -1157,7 +1194,7 @@ const Wf = (() => {
       if (au.on) audioSend();
       audioUi();
     });
-    cv.addEventListener('dblclick', (e) => { if (opt.span) { opt.centre = hzOf(xIn(e)); reframe(false); } });
+    vis.addEventListener('dblclick', (e) => { if (opt.span) { opt.centre = hzOf(xIn(e)); reframe(false); } });
     addEventListener('resize', () => { if (active && size()) { drawScale(); send(); } });
     setInterval(() => {                              // kB/s, the spots
       if (!active) return;

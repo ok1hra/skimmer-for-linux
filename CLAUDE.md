@@ -364,7 +364,11 @@ here; what was done and why is in git.
   while nobody watches it; a watched band runs FFTs of 8192 (16384 at
   192 kHz), half overlapping, into a 32-frame ring; each viewer asks for
   band/lo/hi/w/rate and gets bytes (0.5 dB from -160 dBFS), acks each row
-  (no ack → fewer rows). Gate `waterfall`: a tone's pixel and level. While WSPR decodes, each
+  (no ack → fewer rows). The fast top (Quisk's waterfall_scroll_mode, 2026-11-28 at
+  Dan's request; `opt.fast`, "fast top" in the bar, on by default): the
+  newest row drawn 14 px tall, the next 13 … 2, then a pixel a row — a ramp
+  as deep as the spectrum (`SPEC_H`); only the view (`compose()`), the
+  picture `cv` stays a row a pixel. Gate `waterfall`: a tone's pixel and level. While WSPR decodes, each
   WSPR passband of the band shown is dark red with "WSPR RX" (status.json
   `wspr.dials[].lo_hz/hi_hz`); the calls near the cursor show in a tip at
   the mouse. The audio packet ends with an f32: the passband's loudest
