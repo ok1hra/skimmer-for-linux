@@ -104,6 +104,10 @@ typedef struct {
   guint       flags;                    /* SKIM_WSPR_DEEP | SKIM_WSPR_NO_SUBTRACT
                                          * (0 = wsprd's default: subtraction on,
                                          * no deeper search)                    */
+  /* each decode once it is kept — the decoder thread; NULL = none (the
+   * skimmer's page takes them: its map and DX cluster) */
+  void      (*spot)(const SkimWsprSpot *s, gpointer user);
+  gpointer    spot_user;
 } SkimHdWsprConfig;
 
 typedef struct _SkimHdWspr SkimHdWspr;

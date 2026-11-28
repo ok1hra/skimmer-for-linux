@@ -151,7 +151,7 @@ const Dxc = (() => {
       case 'speed': return `<div class="fm-t">Speed (WPM; RTTY: baud)</div>${range('spMin', 'spMax', 0, 99, 1, '')}`;
       case 'mode': return `<div class="fm-t">Mode</div>${checks('modes', ['CW', 'RTTY', 'FT8', 'FT4', 'JS8', 'WSPR'])}` +
         '<div class="fm-note">The same switches as the eyes in the Bands legend: a mode left out is out of the ' +
-        'bands\' counts, the heat map, the map and this table. WSPR has no rows here.</div>';
+        'bands\' counts, the heat map, the map and this table. WSPR: a row a station and band in 10 min, as FT8.</div>';
       case 'country': return `<div class="fm-t">Country contains</div><input data-f="country" value="${esc(F.country)}" placeholder="Japan, Russia…">` +
         `<div class="fm-t">Continents</div><div class="fm-grid">${checks('conts', CONTS.map(([c]) => c), (c) => CONTS.find(([k]) => k === c)[1])}</div>` +
         '<div class="fm-note">The same switches as the eyes over the Bands\' heat map: a continent left out is out of the ' +

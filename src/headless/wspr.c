@@ -383,6 +383,8 @@ struct _SkimHdWspr {
   guint   last_decodes;
   char   *error;                        /* the last trouble; NULL = none         */
   guint   appended;
+  void  (*spot)(const SkimWsprSpot *s, gpointer user);   /* each decode kept; NULL */
+  gpointer spot_user;
 };
 
 static void set_error(SkimHdWspr *w, const char *fmt, ...) G_GNUC_PRINTF(2, 3);
@@ -509,6 +511,7 @@ static void keep(SkimHdWspr *w, GArray *got) {
   }
   g_mutex_unlock(&w->lock);
   g_string_free(add, TRUE);
+  for (guint i = 0; w->spot && i < got->len; i++) { w->spot(&g_array_index(got, SkimWsprSpot, i), w->spot_user); }
 }
 
 static void decode_job(SkimHdWspr *w, Job *j) {
@@ -633,6 +636,8 @@ SkimHdWspr *skim_hd_wspr_new(const SkimHdWsprConfig *cfg, guint nb, const char *
   w->locator = g_strdup(cfg->locator ? cfg->locator : "");
   w->upload = cfg->upload && w->call[0] && w->locator[0];
   w->flags = cfg->flags;
+  w->spot = cfg->spot;
+  w->spot_user = cfg->spot_user;
   w->url = g_strdup(cfg->upload_url && *cfg->upload_url ? cfg->upload_url : SKIM_WSPR_URL);
   w->dir = g_strdup(cfg->dir);
   w->work = g_build_filename(cfg->dir, "wspr", NULL);

@@ -20,6 +20,11 @@
 int printdata = 0;                     /* wsprsim.c's, which the encoder reads */
 
 static int fails;
+/* the page's callback (headless_main.c's wspr_spot): what it gets */
+static void spot_seen(const SkimWsprSpot *s, gpointer user) {
+  g_ptr_array_add(user, g_strdup_printf("%s %s %.0f %d %s", s->call, s->band, s->freq_hz, s->snr, s->grid));
+}
+
 static void check(const char *what, gboolean ok) {
   g_print("%s %s\n", ok ? "PASS" : "FAIL", what);
   if (!ok) { fails++; }
@@ -223,8 +228,10 @@ static void whole(const char *dir) {
 
   const char *names[] = { "20m-ish", "40m" };
   const double centres[] = { CENTRE, 7045500 };
+  GPtrArray *heard = g_ptr_array_new_with_free_func(g_free);   /* the page's: each decode */
   const SkimHdWsprConfig cfg = { .call = "OK1XYZ", .locator = "JO60AA", .upload = TRUE,
-                                 .upload_url = url, .dir = dir, .decoder = decoder };
+                                 .upload_url = url, .dir = dir, .decoder = decoder,
+                                 .spot = spot_seen, .spot_user = heard };
   SkimHdWspr *w = skim_hd_wspr_new(&cfg, 2, names, centres, (const double[]){ 48000, 48000 });
   char *dials = skim_hd_wspr_dials_text(w);
   check("the dials taken: 20m 14095.6 (RX1), 40m 7038.6 (RX2)",
@@ -251,6 +258,11 @@ static void whole(const char *dir) {
     g_usleep(20000);
   }
   g_print("  status: %s\n", st);
+  check("the page's callback: the decode once, its call, band and frequency (the map, the DX cluster)",
+        heard->len == 1 && g_str_has_prefix(heard->pdata[0], "OK1HRA 20m 14097") &&
+        g_str_has_suffix(heard->pdata[0], " JO70"));
+  if (heard->len) { g_print("  spot: %s\n", (char *)heard->pdata[0]); }
+  g_ptr_array_unref(heard);
   check("status: one cycle, one decode, uploaded, none queued",
         strstr(st, "\"cycles\":1,") && strstr(st, "\"decodes\":1,") &&
         strstr(st, "\"uploaded\":1,") && strstr(st, "\"queued\":0,") && strstr(st, "\"error\":null"));

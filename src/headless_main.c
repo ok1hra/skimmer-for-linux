@@ -236,6 +236,8 @@ typedef struct {
   SkimHdArchive *archive;      /* [archive]: every spot, a file a day; NULL   */
   SkimHdWaterfall *wf;         /* the page's waterfall (idle while unwatched) */
   SkimHdWspr *wspr;            /* [wspr]: WSPR decoded beside; NULL = off     */
+  GHashTable *wspr_fold;       /* "CALL band" → the unix s it went to the page
+                                * (wspr_spot, its decoder thread only)       */
   SkimHdFt8  *ft8;             /* [ft8]: FT8/FT4 decoded beside; NULL = off   */
   SkimHdJs8  *js8;             /* [js8]: JS8 decoded beside; NULL = off       */
   SkimPskr   *pskr;            /* [ft8]/[js8] upload: to PSK Reporter; NULL = off */
@@ -3050,6 +3052,33 @@ static void js8_spot(const char *call, double freq_hz, int snr_db, gboolean cq, 
   }
 }
 
+/* A WSPR decode (wspr.c's decoder thread): [filter], then the page alone —
+ * the spot log, so the map and the DX cluster show it as they show FT8
+ * (Dan, 2026-11-28: WSPR was in the bands table only); never the telnet
+ * feed nor the RBN's port, WSPRnet takes WSPR its own way. Once a call and
+ * band in 10 min, as FT8: a station sends every few cycles. */
+#define WSPR_FOLD_S 600
+static gboolean wspr_fold_old(gpointer k, gpointer v, gpointer now) {
+  (void)k;
+  return GPOINTER_TO_UINT(now) - GPOINTER_TO_UINT(v) >= WSPR_FOLD_S;
+}
+static void wspr_spot(const SkimWsprSpot *s, gpointer user) {
+  Hd *h = user;
+  if (!skim_hd_config_call_pass(&h->cfg, s->call)) { return; }   /* [filter] */
+  const guint now = (guint)(g_get_real_time() / G_USEC_PER_SEC);
+  if (g_hash_table_size(h->wspr_fold) > 4096) {
+    g_hash_table_foreach_remove(h->wspr_fold, wspr_fold_old, GUINT_TO_POINTER(now));
+  }
+  char *key = g_strdup_printf("%s %s", s->call, s->band);
+  gpointer last;
+  if (g_hash_table_lookup_extended(h->wspr_fold, key, NULL, &last) && now - GPOINTER_TO_UINT(last) < WSPR_FOLD_S) {
+    g_free(key);
+    return;
+  }
+  g_hash_table_replace(h->wspr_fold, key, GUINT_TO_POINTER(now));
+  spot_log_add(h, s->call, "WSPR", s->freq_hz, s->snr, 0, NULL);
+}
+
 /* A station FT8/FT4 heard sending (a decoder thread of ft8.c, already folded
  * there): [filter], then PSK Reporter ([ft8] upload: once an hour a band and
  * mode, pskreporter.h) and the telnet feed — never the RBN's port — or, with
@@ -3890,7 +3919,10 @@ int main(int argc, char **argv) {
       .upload_url = c->wspr_upload_url,
       .dir = wdir,
       .flags = (c->wspr_deep ? SKIM_WSPR_DEEP : 0) | (c->wspr_subtract ? 0 : SKIM_WSPR_NO_SUBTRACT),
+      .spot = wspr_spot,
+      .spot_user = h,
     };
+    h->wspr_fold = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     h->wspr = skim_hd_wspr_new(&wc, h->nb, names, centres, rates);
     g_free(wdir);
     char *dials = skim_hd_wspr_dials_text(h->wspr);
@@ -4127,6 +4159,7 @@ int main(int argc, char **argv) {
   if (h->v4b_thread) { g_thread_join(h->v4b_thread); }
   g_clear_pointer(&h->src, skim_iq_source_free);
   g_clear_pointer(&h->wspr, skim_hd_wspr_free);      /* nothing pushes into it */
+  g_clear_pointer(&h->wspr_fold, g_hash_table_unref); /* its thread has ended */
   g_clear_pointer(&h->ft8, skim_hd_ft8_free);        /* … before the feed it spots to */
   g_clear_pointer(&h->js8, skim_hd_js8_free);
   g_clear_pointer(&h->pskr, skim_pskr_free);         /* … and what waits, sent once */

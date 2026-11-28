@@ -268,7 +268,9 @@ function renderStatus(d) {
   const maxSpots = Math.max(1, ...rows.map((r) => total(r.v, 0)));
   const maxAct = Math.max(1, ...rows.map((r) => total(r.v, 1)));
   // the heat map: the modes counted, the bands shown
-  const heat = heatByBand(decoded.map((b) => b.band).filter(bandOn), (band) => per(band).filter((x) => modeOn(x.mode)),
+  // (WSPR's spots — on the map and in the DX cluster since 2026-11-28 — are
+  // counted here as its stations, below: not twice)
+  const heat = heatByBand(decoded.map((b) => b.band).filter(bandOn), (band) => per(band).filter((x) => x.mode !== 'WSPR' && modeOn(x.mode)),
                           wsprOn && modeOn('WSPR') ? { stations: wspr.data.stations.filter((x) => passes(x, keepW)) } : null, ageS);
   const heatRows = [];
   // the stacked bar and its number (the modes counted); its tip, mode by mode

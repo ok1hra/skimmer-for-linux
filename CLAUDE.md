@@ -494,7 +494,11 @@ here; what was done and why is in git.
   `vendor/wsprd/`, C only: the Fortran OSD is a stub, never called; `-C 500
   -w`, `deep=true` adds -d, `subtract=false` adds -s; nice 10) on one thread, band after band. Spots 24 h in memory +
   `<state>/wspr.tsv`; `/api/wspr` = the stations (Statistics, under the
-  bands' table); `upload=true` posts each spot to WSPRnet
+  bands' table, and the ladder's WSPR part); each decode also goes to the
+  page's spot log (`wspr_spot`: [filter], once a call and band in 10 min,
+  never the telnet feed nor the RBN port) — the map and the DX cluster
+  show WSPR as FT8 (2026-11-28, Dan); the heat map keeps counting the
+  stations, not those spots; `upload=true` posts each spot to WSPRnet
   (`function=wspr`, as WSJT-X) under `[wspr] call`/`locator` (empty = the
   feed's call, the station's locator — needed then); a failed post waits
   for the next cycle. The `.c2` stores Q negated (wsprd's convention) —

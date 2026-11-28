@@ -846,7 +846,7 @@ const Wf = (() => {
       callHits.push({ x, s: c.s });
       spg.globalAlpha = 1 - 0.6 * Math.min(1, (now - c.s.t) / keep);
       spg.fillStyle = c.s.mode === 'RTTY' ? '#ffb88a' : c.s.mode === 'FT8' || c.s.mode === 'FT4' ? '#c59bff'
-        : c.s.mode === 'JS8' ? '#f2d46b' : '#e8eef6';
+        : c.s.mode === 'JS8' ? '#f2d46b' : c.s.mode === 'WSPR' ? '#ff8a96' : '#e8eef6';
       spg.fillRect(Math.round(c.x), 0, 1, 3);           // its frequency
       spg.save();
       spg.translate(Math.round(x) + 0.5, 4);
@@ -876,7 +876,7 @@ const Wf = (() => {
     const ft8In = ft8Here().filter((d) => f >= d.lo_hz && f <= d.hi_hz).map((d) => `${d.mode} RX`);
     const js8In = js8Here().some((d) => f >= d.lo_hz && f <= d.hi_hz);
     el.innerHTML = near.slice(0, 4).map((s) =>
-      `<b class="${s.mode === 'RTTY' ? 'rtty' : s.mode === 'FT8' || s.mode === 'FT4' ? 'ft8' : s.mode === 'JS8' ? 'js8' : ''}">${esc(s.call)}</b>`).join('') +
+      `<b class="${s.mode === 'RTTY' ? 'rtty' : s.mode === 'FT8' || s.mode === 'FT4' ? 'ft8' : s.mode === 'JS8' ? 'js8' : s.mode === 'WSPR' ? 'wspr' : ''}">${esc(s.call)}</b>`).join('') +
       (near.length > 4 ? `<span class="mut">+${near.length - 4}</span>` : '') +
       (wsprIn ? '<b class="wspr">WSPR RX</b>' : '') +
       ft8In.map((l) => `<b class="ft8">${l}</b>`).join('') +
