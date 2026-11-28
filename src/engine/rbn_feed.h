@@ -73,6 +73,13 @@ guint skim_rbn_feed_delay(const SkimRbnFeed *f);
  * spotting. NULL ends it. Set it before the first spot. */
 void skim_rbn_feed_set_relay(SkimRbnFeed *f, SkimRbnFeed *relay);
 
+/* The modes whose spots are written to the clients: comma-separated mode
+ * names as the spots carry them ("CW,RTTY,FT8"); NULL = every mode (the
+ * default), "" = none. Only the lines: the tap and the relay see every spot
+ * still (the page, the archive, the RBN's port decide for themselves). Set
+ * it before the first spot. */
+void skim_rbn_feed_set_modes(SkimRbnFeed *f, const char *modes);
+
 /* Broadcast one spot to every logged-in client (after the delay). Thread-safe. */
 void skim_rbn_feed_spot(SkimRbnFeed *f, const char *call, const char *mode,
                         double freq_hz, double snr_db, double speed);

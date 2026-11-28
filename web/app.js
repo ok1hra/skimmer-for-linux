@@ -1707,7 +1707,7 @@ function paneMark(cls, els) {
 }
 function paneChanged(e) {
   const p = paneOf(e.target);
-  if (!p || !cfg.data || (!e.target.name && !e.target.closest('#band-rows, #matrix, #mx-pop'))) return;   // a config field only
+  if (!p || !cfg.data || (!e.target.name && !e.target.closest('#band-rows, #matrix, #mx-pop, #routes'))) return;   // a config field only
   const b = document.querySelector(`#set-tabs button[data-pane="${p.dataset.pane}"]`);
   if (b) b.classList.add('chg');
 }
@@ -2532,6 +2532,11 @@ function fillSettings(d) {
     else inp.value = v;
   }
   for (const inp of upperFields()) inp.value = inp.value.toUpperCase();
+  for (const [t] of ROUTE_TO) {                       // the keys of before taken over (config.c)
+    const inp = f.elements[`feed.${t}`];
+    if (inp && d.routes && d.routes[t]) inp.value = d.routes[t].modes || 'none';
+  }
+  drawRoutes();
   applyLock(f, d.may_change);
   f.classList.toggle('locked', !d.may_change);
   $('#set-export').disabled = false;                 // anyone may read the file
@@ -2620,6 +2625,11 @@ function formBody() {
   const keep = { 'ft8.enabled': any('ft8') || any('ft4'), 'ft8.ft8': any('ft8') || !any('ft4'), 'ft8.ft4': any('ft4') || !any('ft8'),
     'ft8.bands': '', 'ft8.call': '', 'ft8.locator': '', 'js8.enabled': any('js8'), 'js8.bands': '',
     'wspr.enabled': any('wspr'), 'wspr.call': '', 'wspr.locator': '' };
+  // … and with the matrix of Feed: the switches of before ([feed] rtty, [ft8]/[js8]
+  // feed and upload, [wspr] upload) as it says — the matrix's keys win
+  const rs = (t, ...m) => m.some((x) => routeSet(t).has(x));
+  Object.assign(keep, { 'feed.rtty': rs('telnet', 'RTTY'), 'ft8.feed': rs('telnet', 'FT8', 'FT4'), 'js8.feed': rs('telnet', 'JS8'),
+    'ft8.upload': rs('pskreporter', 'FT8', 'FT4'), 'js8.upload': rs('pskreporter', 'JS8'), 'wspr.upload': rs('wsprnet', 'WSPR') });
   for (const [k, v] of Object.entries(keep)) if (k in cfg.data.values) p.set(k, String(v));
   return p;
 }
@@ -3623,6 +3633,65 @@ on('#radio-list', 'click', (e) => {
 // ---- warnings where the field is (Dan, 2026-11-27: G) ----
 // A setting that needs another one says so beside itself, at once — not
 // only when Save is refused.
+// ---- Settings → Feed: where each mode goes (Dan, 2026-11-28) -----------------------
+// A column a destination ([feed] telnet, rbn, pskreporter, wsprnet, archive:
+// the modes it gets, "none" = nothing), a row a mode; a cell a destination
+// cannot take is "—". /api/config gives what the file asks for (the keys of
+// before taken over) and what each can take; every mode everywhere by default.
+const ROUTE_TO = [['telnet', 'Telnet feed'], ['rbn', 'RBN Aggregator'], ['pskreporter', 'PSK Reporter'],
+  ['wsprnet', 'WSPRnet'], ['archive', 'Spot archive']];
+const ROUTE_MODES = [['CW', 'cw'], ['RTTY', 'rtty'], ['FT8', 'ft8'], ['FT4', 'ft4'], ['JS8', 'js8'], ['WSPR', 'wspr']];
+const routeSet = (t) => new Set((($(`[name="feed.${t}"]`) || {}).value || '').split(',')
+  .map((x) => x.trim().toUpperCase()).filter((x) => x && x !== 'NONE'));
+const routeCan = (t) => new Set(((cfg.data && cfg.data.routes && cfg.data.routes[t] && cfg.data.routes[t].can) || '').split(',').filter(Boolean));
+// a destination's state under its name: off, or what it still needs
+function routeState(t) {
+  const val = (n) => (($(`[name="${n}"]`) || {}).value || '').trim();
+  const chk = (n) => !!($(`[name="${n}"]`) || {}).checked;
+  const call = val('feed.call'), loc = val('station.locator');
+  if (t === 'telnet') return val('feed.port') === '0' ? ['off', 'off (Port 0)'] : !call ? ['warn', 'needs Call'] : null;
+  if (t === 'rbn') return !chk('rbn.enabled') ? ['off', 'off — Reverse Beacon Network below'] : !call ? ['warn', 'needs Call'] : null;
+  if (t === 'archive') return !val('archive.dir') ? ['off', 'off — no Directory (advanced settings)'] : null;
+  return !call || !loc ? ['warn', `needs ${[!call ? 'Call' : '', !loc ? 'Locator' : ''].filter(Boolean).join(' and ')}`] : null;
+}
+function drawRoutes() {
+  const el = $('#routes');
+  if (!el || !cfg.data) return;
+  const head = ROUTE_TO.map(([t, name]) => {
+    const st = routeState(t);
+    return `<th><button type="button" data-route-col="${t}" title="${name}: tick or clear every mode it takes">${name}</button>` +
+      `${st ? `<small class="${st[0] === 'warn' ? 'warn' : ''}">${esc(st[1])}</small>` : ''}</th>`;
+  }).join('');
+  const rows = ROUTE_MODES.map(([m, cls]) => `<tr><td class="m"><i class="m-${cls}"></i>${m}</td>${ROUTE_TO.map(([t, name]) => {
+    if (!routeCan(t).has(m)) return `<td class="no" title="${m} does not go to ${name}">—</td>`;
+    const st = routeState(t), on = routeSet(t).has(m);
+    return `<td${st && st[0] === 'off' ? ' class="off"' : ''}><input type="checkbox" data-route="${t}" data-rmode="${m}"${on ? ' checked' : ''} ` +
+      `aria-label="${m} to ${name}" title="${m} to ${name}"></td>`;
+  }).join('')}</tr>`).join('');
+  el.innerHTML = `<thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody>`;
+}
+function routeWrite(t) {
+  const on = [...document.querySelectorAll(`#routes input[data-route="${t}"]`)].filter((x) => x.checked).map((x) => x.dataset.rmode);
+  $(`[name="feed.${t}"]`).value = on.length ? on.join(',') : 'none';
+}
+on('#routes', 'change', (e) => {
+  const x = e.target.closest('input[data-route]');
+  if (x) routeWrite(x.dataset.route);
+});
+on('#routes', 'click', (e) => {                       // a destination's name: its whole column
+  const b = e.target.closest('button[data-route-col]');
+  if (!b) return;
+  const t = b.dataset.routeCol, boxes = [...document.querySelectorAll(`#routes input[data-route="${t}"]`)];
+  const all = boxes.every((x) => x.checked);
+  for (const x of boxes) x.checked = !all;
+  routeWrite(t);
+  setDirty(true);
+  paneChanged({ target: b });
+  inlineWarn();
+});
+// the states under the names follow the fields they read
+on('#settings', 'input', (e) => { if (/^(feed\.(call|port)|station\.locator|archive\.dir)$/.test(e.target.name || '')) drawRoutes(); });
+on('#settings', 'change', (e) => { if (e.target.name === 'rbn.enabled') drawRoutes(); });
 function warnAt(el, id, text) {
   if (!el) return;
   let w = document.getElementById(id);
@@ -3636,10 +3705,8 @@ function inlineWarn() {
   const chk = (n) => !!($(`[name="${n}"]`) || {}).checked;
   const call = val('feed.call'), loc = val('station.locator');
   const need = !call || !loc ? `needs ${[!call ? 'Feed → Call' : '', !loc ? 'Feed → Locator' : ''].filter(Boolean).join(' and ')}` : '';
-  for (const [n, id] of [['ft8.upload', 'w-ft8up'], ['js8.upload', 'w-js8up'], ['wspr.upload', 'w-wsprup']]) {
-    const box = $(`[name="${n}"]`);
-    warnAt(box && box.closest('label'), id, chk(n) && need ? `the upload ${need}` : '');
-  }
+  const ups = ['pskreporter', 'wsprnet'].filter((t) => routeSet(t).size).map((t) => ROUTE_TO.find((x) => x[0] === t)[1]);
+  warnAt($('#routes') && $('#routes').closest('.routes-wrap'), 'w-up', ups.length && need ? `${ups.join(' and ')}: nothing is sent — it ${need}` : '');
   const rbn = $('[name="rbn.enabled"]');
   warnAt(rbn && rbn.closest('label'), 'w-rbn', chk('rbn.enabled') && !call ? 'the RBN needs Feed → Call (the spots go out under it)' : '');
   // the matrix: a sun window without a locator

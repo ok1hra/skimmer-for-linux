@@ -89,9 +89,13 @@ static const char DEFAULT_CONFIG[] =
   "# band a decode tap in ~/.local/share/skimmer-for-linux/headless/learn —\n"
   "# skimmer-tap-replay turns it into the gate's rows (~80 MB/day/band raw)\n"
   "#learn=false\n"
-  "# the bands that decode RTTY spot it here too (\"45 BPS\"); false keeps the\n"
-  "# feed CW only and the RTTY spots on the web page\n"
-  "#rtty=true\n"
+  "# where each mode goes (Settings → Feed): the telnet feed above, the RBN\n"
+  "# Aggregator's port ([rbn]: CW, RTTY), PSK Reporter (FT8, FT4, JS8), WSPRnet\n"
+  "# (WSPR), the spot archive ([archive]); mode names comma-separated, none =\n"
+  "# nothing. The web page shows every spot. An upload goes under call above\n"
+  "# and [station] locator (its first 4 characters) — without both, none\n"
+  "telnet=CW,RTTY,FT8,FT4,JS8,WSPR\nrbn=CW,RTTY\npskreporter=FT8,FT4,JS8\nwsprnet=WSPR\n"
+  "archive=CW,RTTY,FT8,FT4,JS8,WSPR\n"
   "# the learned feed gate (skimmer-compare gate/learn.py) is built in; gate=FILE\n"
   "# runs another model (it must name every feature). gate_mode: shadow scores\n"
   "# every spot and only reports, on holds back the ones below its threshold,\n"
@@ -145,7 +149,7 @@ static const char DEFAULT_CONFIG[] =
   "# nor the Red Pitaya; every probe_every_min minutes it is on for probe_min,\n"
   "# and stays on if it spotted. One band always stays on\n"
   "enabled=false\n#after_min=60\n#probe_every_min=30\n#probe_min=5\n"
-  "\n[archive]\n# every spot the feed sends, kept in this directory: a gzip file a UTC\n"
+  "\n[archive]\n# every spot ([feed] archive: its modes), kept in this directory: a gzip file a UTC\n"
   "# day, YYYYMMDD-spots.gz (zcat reads it), a tab-separated line a spot;\n"
   "# empty = off\ndir=\n"
   "\n[filter]\n# only the calls that match go anywhere — the feed, the RBN, the web page,\n"
@@ -173,23 +177,20 @@ static const char DEFAULT_CONFIG[] =
   "\n[wspr]\n# WSPR decoded beside CW/RTTY: every WSPR-2 frequency (dial + 1400-1600 Hz)\n"
   "# inside a band received, each even minute (WSJT-X's wsprd, built in);\n"
   "# the stations heard in the last 24 h are on the web page (Statistics).\n"
-  "# upload=true posts the spots to WSPRnet (wsprnet.org) under call and\n"
-  "# locator (empty = [feed] call, [station] locator)\n"
+  "# The spots go to WSPRnet (wsprnet.org) as [feed] wsprnet says.\n"
   "# deep=true: a deeper candidate search (wsprd -d: slower, a few more\n"
   "# decodes); subtract=false: one pass, decoded signals not subtracted (-s)\n"
-  "enabled=false\nupload=false\ncall=\nlocator=\ndeep=false\nsubtract=true\n"
+  "enabled=false\ndeep=false\nsubtract=true\n"
   "\n[ft8]\n# FT8 and FT4 decoded beside CW/RTTY: every FT8/FT4 dial frequency inside a\n"
   "# band received, each cycle (15 s / 7.5 s), by WSJT-X's own decoders (built\n"
   "# in). Each station that sends (a CQ, a report, an RR73 …) is a spot on the\n"
-  "# telnet feed at its own frequency, once a band and mode in 10 min (feed=false:\n"
-  "# the web page only); hashed calls <...> never. depth 1-3 = WSJT-X's\n"
+  "# telnet feed at its own frequency, once a band and mode in 10 min ([feed]\n"
+  "# telnet, pskreporter); hashed calls <...> never. depth 1-3 = WSJT-X's\n"
   "# Fast/Normal/Deep (3 costs much more CPU); lo_hz/hi_hz = the audio window\n"
   "# above the dial (lo 200-1000, hi 2000-4000); threads = decoders side by side\n"
-  "# upload=true sends the stations heard to PSK Reporter (pskreporter.info) under\n"
-  "# call and locator (empty = [feed] call, [station] locator), as WSJT-X does\n"
+
   "# bands = the [bands] names whose dials are decoded (empty = every band), e.g. 40m, 20m\n"
-  "enabled=false\nft8=true\nft4=true\nfeed=true\ndepth=2\nlo_hz=200\nhi_hz=3500\nthreads=2\nbands=\n"
-  "upload=false\ncall=\nlocator=\n"
+  "enabled=false\nft8=true\nft4=true\ndepth=2\nlo_hz=200\nhi_hz=3500\nthreads=2\nbands=\n"
   "\n[js8]\n# JS8 decoded beside CW/RTTY: every JS8 dial frequency inside a band received,\n"
   "# in every submode at once (normal 15 s, fast 10 s, turbo 6 s, slow 30 s), by\n"
   "# JS8Call-improved's own decoder (built in). Each station that sends (a\n"
@@ -197,13 +198,12 @@ static const char DEFAULT_CONFIG[] =
   "# band in 10 min. JS8 has only a 12-bit CRC: a frame read with many errors\n"
   "# (quality under clean) is deep — its call reaches the telnet feed only once\n"
   "# confirmed (a second decode within 30 min, MASTER.SCP, or confirmed on JS8\n"
-  "# in the last 90 days); the web page shows it at once. feed=false: the web\n"
-  "# page only. serve=true keeps one decoder a dial running, so it combines\n"
-  "# repeated frames across periods. upload=true sends the stations heard to\n"
-  "# PSK Reporter under [ft8] call and locator (empty = [feed] call, [station]\n"
-  "# locator). bands = the [bands] names whose dials are decoded (empty = all)\n"
-  "enabled=false\nsubmodes=normal,fast,turbo,slow\nfeed=true\nlo_hz=200\nhi_hz=3500\n"
-  "threads=2\nbands=\nserve=true\nclean=0.80\nupload=false\n"
+  "# in the last 90 days); the web page shows it at once ([feed] telnet,\n"
+  "# pskreporter). serve=true keeps one decoder a dial running, so it combines\n"
+  "# repeated frames across periods. bands = the [bands] names whose dials are\n"
+  "# decoded (empty = all)\n"
+  "enabled=false\nsubmodes=normal,fast,turbo,slow\nlo_hz=200\nhi_hz=3500\n"
+  "threads=2\nbands=\nserve=true\nclean=0.80\n"
   "\n[update]\n# once a day a look at the releases on GitHub (ok1hra/skimmer-for-linux):\n"
   "# auto = a newer version is downloaded, checked (sha256, a trial run on\n"
   "# this config) and swapped in for the running AppImage at hour_utc, the old\n"
@@ -345,6 +345,31 @@ static gboolean bad(GError **error, const char *path, const char *fmt, ...) {
   g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "%s: %s", path, msg);
   g_free(msg);
   return FALSE;
+}
+
+const char *const SKIM_HD_TO_KEY[SKIM_HD_TO_N] = { "telnet", "rbn", "pskreporter", "wsprnet", "archive" };
+/* the telnet feed and the archive take every mode; the RBN's port CW and
+ * RTTY (the RBN takes the digital modes its own way); PSK Reporter FT8, FT4
+ * and JS8 (as WSJT-X and JS8Call report); WSPRnet WSPR */
+const guint SKIM_HD_TO_CAN[SKIM_HD_TO_N] = {
+  SKIM_HD_R_ALL, SKIM_HD_R_CW | SKIM_HD_R_RTTY, SKIM_HD_R_FT8 | SKIM_HD_R_FT4 | SKIM_HD_R_JS8,
+  SKIM_HD_R_WSPR, SKIM_HD_R_ALL,
+};
+const char *const SKIM_HD_R_NAME[6] = { "CW", "RTTY", "FT8", "FT4", "JS8", "WSPR" };
+
+guint skim_hd_mode_bit(const char *mode) {
+  for (guint k = 0; mode && k < G_N_ELEMENTS(SKIM_HD_R_NAME); k++) {
+    if (g_ascii_strcasecmp(mode, SKIM_HD_R_NAME[k]) == 0) { return 1u << k; }
+  }
+  return 0;
+}
+
+char *skim_hd_route_modes(guint bits) {
+  GString *s = g_string_new(NULL);
+  for (guint k = 0; k < G_N_ELEMENTS(SKIM_HD_R_NAME); k++) {
+    if (bits & (1u << k)) { g_string_append_printf(s, "%s%s", s->len ? "," : "", SKIM_HD_R_NAME[k]); }
+  }
+  return g_string_free(s, FALSE);
 }
 
 /* A key with a value: present and not blank. A blank value ("port=", what the
@@ -1659,14 +1684,59 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
       h->js8 = aj;
       h->wspr = aw;
     }
-    const gboolean nocall = !h->feed_call || !*h->feed_call || !h->locator[0];
-    if (((h->ft8 && h->ft8_upload) || (h->js8 && h->js8_upload)) && nocall) {
-      ok = bad(error, path, "PSK Reporter ([ft8] / [js8] upload) needs the station's call and "
-               "locator — [feed] call and [station] locator");
-    } else if (h->wspr && h->wspr_upload && nocall) {
-      ok = bad(error, path, "WSPRnet ([wspr] upload) needs the station's call and locator — "
-               "[feed] call and [station] locator");
+    /* where each mode goes (Dan, 2026-11-28: one matrix in Settings → Feed):
+     * [feed] telnet/rbn/pskreporter/wsprnet/archive; a key left out takes
+     * the keys of before (their own defaults: the feed takes RTTY, FT8/FT4
+     * and JS8), an upload never asked about is on — every mode where it can
+     * go. WSPR had no way to the telnet feed before: on. */
+    const gboolean up8 = given(kf, "ft8", "upload", NULL) ? h->ft8_upload : TRUE;
+    const gboolean upj = given(kf, "js8", "upload", NULL) ? h->js8_upload : TRUE;
+    const gboolean upw = given(kf, "wspr", "upload", NULL) ? h->wspr_upload : TRUE;
+    const guint was[SKIM_HD_TO_N] = {
+      SKIM_HD_R_CW | (h->feed_rtty ? SKIM_HD_R_RTTY : 0) | (h->ft8_feed ? SKIM_HD_R_FT8 | SKIM_HD_R_FT4 : 0) |
+          (h->js8_feed ? SKIM_HD_R_JS8 : 0) | SKIM_HD_R_WSPR,
+      SKIM_HD_R_CW | (h->feed_rtty ? SKIM_HD_R_RTTY : 0),
+      (up8 ? SKIM_HD_R_FT8 | SKIM_HD_R_FT4 : 0) | (upj ? SKIM_HD_R_JS8 : 0),
+      upw ? SKIM_HD_R_WSPR : 0,
+      SKIM_HD_R_ALL,
+    };
+    for (guint t = 0; ok && t < SKIM_HD_TO_N; t++) {
+      h->route[t] = was[t] & SKIM_HD_TO_CAN[t];
+      if (!given(kf, "feed", SKIM_HD_TO_KEY[t], NULL)) { continue; }
+      char *v = g_key_file_get_string(kf, "feed", SKIM_HD_TO_KEY[t], NULL);
+      char **m = g_strsplit_set(v ? v : "", ", ", -1);
+      guint bits = 0;
+      for (char **x = m; ok && *x; x++) {
+        if (!**x || g_ascii_strcasecmp(*x, "none") == 0) { continue; }
+        const guint b = skim_hd_mode_bit(*x);
+        if (!b) {
+          ok = bad(error, path, "[feed] %s: \"%s\" is no mode (CW, RTTY, FT8, FT4, JS8, WSPR, or none)",
+                   SKIM_HD_TO_KEY[t], *x);
+        } else if (!(b & SKIM_HD_TO_CAN[t])) {
+          char *can = skim_hd_route_modes(SKIM_HD_TO_CAN[t]);
+          ok = bad(error, path, "[feed] %s: %s cannot go there (%s)", SKIM_HD_TO_KEY[t], *x, can);
+          g_free(can);
+        }
+        bits |= b;
+      }
+      g_strfreev(m);
+      g_free(v);
+      h->route[t] = bits;
     }
+    /* the switches of before, as the code reads them; an upload needs the
+     * station's call and locator — without them it stays off, and the page
+     * and the log say why */
+    const gboolean nocall = !h->feed_call || !*h->feed_call || !h->locator[0];
+    const guint *r = h->route;
+    h->feed_rtty = (r[SKIM_HD_TO_TELNET] & SKIM_HD_R_RTTY) != 0;
+    h->ft8_feed = (r[SKIM_HD_TO_TELNET] & (SKIM_HD_R_FT8 | SKIM_HD_R_FT4)) != 0;
+    h->js8_feed = (r[SKIM_HD_TO_TELNET] & SKIM_HD_R_JS8) != 0;
+    h->upload_no_station = nocall && ((h->ft8 && (r[SKIM_HD_TO_PSKR] & (SKIM_HD_R_FT8 | SKIM_HD_R_FT4))) ||
+                                      (h->js8 && (r[SKIM_HD_TO_PSKR] & SKIM_HD_R_JS8)) ||
+                                      (h->wspr && (r[SKIM_HD_TO_WSPRNET] & SKIM_HD_R_WSPR)));
+    h->ft8_upload = !nocall && (r[SKIM_HD_TO_PSKR] & (SKIM_HD_R_FT8 | SKIM_HD_R_FT4));
+    h->js8_upload = !nocall && (r[SKIM_HD_TO_PSKR] & SKIM_HD_R_JS8);
+    h->wspr_upload = !nocall && (r[SKIM_HD_TO_WSPRNET] & SKIM_HD_R_WSPR);
   }
   /* a worker learns its bands from its hub: none of its own is fine */
   if (ok && h->nlisted == 0 && h->source != SKIM_HD_SOURCE_HUB) {
@@ -1761,6 +1831,7 @@ const char *const SKIM_HD_EDITABLE[] = {
   "decode.engine", "decode.log", "decode.suppress_cw_on_rtty", "decode.rtty_adaptive",
   "decode.rtty_adaptive_spots", "decode.rtty_adaptive_minutes", "decode.v4_workers", "decode.v4_guard",
   "feed.call", "feed.port", "feed.rtty", "feed.address",
+  "feed.telnet", "feed.rbn", "feed.pskreporter", "feed.wsprnet", "feed.archive",
   "rbn.enabled", "rbn.port", "rbn.delay_s",
   "peers.hosts", "hub.name", "hub.port", "station.locator",
   "status.console_s", "status.http_port",

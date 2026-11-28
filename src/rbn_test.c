@@ -734,6 +734,47 @@ int main(void) {
     g_string_free(tapped, TRUE);
   }
 
+  /* -- the modes a feed writes (Settings → Feed, the matrix): the lines only —
+   *    the tap and the relay get every spot; the relay has a mask of its own ---- */
+  {
+    GError *err = NULL;
+    SkimRbnFeed *f = skim_rbn_feed_new("OK1BR", 0, &err);
+    SkimRbnFeed *r = skim_rbn_feed_new("OK1BR", 0, &err);
+    skim_rbn_feed_set_relay(f, r);
+    skim_rbn_feed_set_modes(f, "CW,FT8, WSPR");          /* no RTTY, no FT4 on the telnet feed */
+    skim_rbn_feed_set_modes(r, "RTTY");                  /* the RBN's port: RTTY only */
+    GString *tapped = g_string_new(NULL);
+    skim_rbn_feed_set_tap(f, tap_cb, tapped);
+    Cap *a = cap_new(skim_rbn_feed_port(f)), *b = cap_new(skim_rbn_feed_port(r));
+    cap_wait(a, "Please enter your call:", 3000);
+    cap_wait(b, "Please enter your call:", 3000);
+    cap_send(a, "LOCAL\r\n");
+    cap_send(b, "AGGR\r\n");
+    cap_wait(a, "Hello LOCAL", 3000);
+    cap_wait(b, "Hello AGGR", 3000);
+    skim_rbn_feed_spot(f, "DL1RT", "RTTY", 14085100.0, 20.0, 45.0);
+    skim_rbn_feed_spot_digital(f, "VK2QSO", "FT4", 14081900.0, 3.0, FALSE);
+    skim_rbn_feed_spot_digital(f, "JA1WS", "WSPR", 14097100.0, -21.0, FALSE);
+    skim_rbn_feed_spot(f, "DL1CW", "CW", 14025100.0, 25.0, 22.0);
+    check("modes: the telnet feed writes CW and WSPR (DE), not RTTY nor FT4",
+          cap_wait(a, "DL1CW", 3000) && cap_count(a, "JA1WS") == 1 && cap_count(a, "DL1RT") == 0 &&
+              cap_count(a, "VK2QSO") == 0);
+    char *lw = cap_line(a, "JA1WS");
+    check("modes: the WSPR line — WSPR -21 dB DE", lw && strstr(lw, "JA1WS") && strstr(lw, "WSPR -21 dB  DE"));
+    if (lw) { printf("       %s\n", lw); }
+    g_free(lw);
+    check("modes: the tap still gets every spot (the page, the archive)",
+          strstr(tapped->str, "DL1RT RTTY") && strstr(tapped->str, "VK2QSO FT4") && strstr(tapped->str, "JA1WS WSPR") &&
+              strstr(tapped->str, "DL1CW CW"));
+    check("modes: the RBN's port gets the RTTY the feed did not write, and not the CW its mask leaves out",
+          cap_wait(b, "DL1RT", 3000) && !cap_wait(b, "DL1CW", 500));
+    cap_free(a);
+    cap_free(b);
+    skim_rbn_feed_free(f);
+    skim_rbn_feed_free(r);
+    g_string_free(tapped, TRUE);
+  }
+
   /* -- spots from other skimmers: cross-source dedup; a sink with a tap ------------ */
   {
     GError *err = NULL;

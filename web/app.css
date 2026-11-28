@@ -372,6 +372,21 @@ table.dxc { border-collapse: collapse; width: 100%; background: var(--well); fon
 .fmenu.eyemenu .fm-act button:hover, .fmenu.eyemenu .fm-act button:focus-visible { border-color: var(--fg); }
 
 /* ---- settings ---- */
+/* Settings → Feed: where each mode goes (a column a destination) */
+.routes-fs { grid-column: 1 / -1; }
+.routes-wrap { overflow-x: auto; }
+.routes { border-collapse: collapse; font-size: 13px; }
+.routes th, .routes td { padding: 4px 10px; text-align: center; border-bottom: 1px solid var(--ln); }
+.routes th { font-weight: 400; color: var(--mut); vertical-align: bottom; }
+.routes th button { font: inherit; color: var(--fg); background: none; border: 0; padding: 0; cursor: pointer; letter-spacing: .04em; }
+.routes th button:hover { color: var(--hot); }
+.routes th small { display: block; font-size: 11px; color: var(--faint); max-width: 13em; margin: 2px auto 0; line-height: 1.25; }
+.routes th small.warn { color: var(--warn); }
+.routes td.m { text-align: left; white-space: nowrap; letter-spacing: .08em; }
+.routes td.m i { display: inline-block; width: 14px; height: 8px; margin-right: 6px; vertical-align: 1px; }
+.routes td.no { color: var(--faint); }
+.routes td.off input { opacity: .45; }
+.routes input { margin: 0; cursor: pointer; }
 #tab-settings, #tab-stats, #tab-log, .pad { padding: 14px 18px; }
 fieldset { border: 1px solid var(--ln); background: var(--panel); margin: 0 0 12px; padding: 8px 14px 12px; min-width: 0; }
 legend { font-weight: 700; padding: 0 6px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--hot); }

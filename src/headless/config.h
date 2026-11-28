@@ -216,6 +216,25 @@ typedef struct {
   double       mem[3][2];             /* m1..m3: gain dB, phase ° (NAN none)   */
 } SkimHdBand;
 
+/* The modes a spot has, as bits, and where they go (Settings → Feed, the
+ * matrix; [feed] telnet=, rbn=, pskreporter=, wsprnet=, archive=: mode names,
+ * comma-separated, "none" = nothing; a key left out takes the keys of before
+ * — [feed] rtty, [ft8]/[js8] feed and upload, [wspr] upload — else every mode
+ * the destination can take). */
+enum {
+  SKIM_HD_R_CW = 1 << 0, SKIM_HD_R_RTTY = 1 << 1, SKIM_HD_R_FT8 = 1 << 2,
+  SKIM_HD_R_FT4 = 1 << 3, SKIM_HD_R_JS8 = 1 << 4, SKIM_HD_R_WSPR = 1 << 5,
+};
+#define SKIM_HD_R_ALL 0x3fu
+enum { SKIM_HD_TO_TELNET, SKIM_HD_TO_RBN, SKIM_HD_TO_PSKR, SKIM_HD_TO_WSPRNET, SKIM_HD_TO_ARCHIVE, SKIM_HD_TO_N };
+extern const char *const SKIM_HD_TO_KEY[SKIM_HD_TO_N];   /* "telnet" … "archive" */
+extern const guint       SKIM_HD_TO_CAN[SKIM_HD_TO_N];   /* the modes each can take */
+extern const char *const SKIM_HD_R_NAME[6];              /* "CW" … "WSPR", bit order */
+/* A spot's mode → its bit (0: none of the six) */
+guint skim_hd_mode_bit(const char *mode);
+/* The bits as mode names, "CW,RTTY" ("" = none) */
+char *skim_hd_route_modes(guint bits);
+
 typedef struct {
   char            *path;              /* the file read (relative paths in it
                                        * resolve next to it)                 */
@@ -278,6 +297,12 @@ typedef struct {
   char            *feed_address;      /* the telnet address the page header
                                        * shows (host:port or a telnet/http(s)
                                        * URL); NULL = none                   */
+  /* where each mode goes ([feed] telnet, rbn, pskreporter, wsprnet,
+   * archive — Settings → Feed, the matrix): SKIM_HD_R_* bits a destination,
+   * as wanted (an upload without [feed] call and [station] locator stays
+   * off: upload_no_station) */
+  guint            route[SKIM_HD_TO_N]; /* SKIM_HD_TO_*                       */
+  gboolean         upload_no_station; /* an upload wanted, no call/locator   */
   /* [rbn] */
   gboolean         rbn_on;
   int              rbn_port;

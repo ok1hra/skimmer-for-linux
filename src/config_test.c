@@ -67,6 +67,13 @@ int main(void) {
     check("status 10 s / 8073, no recording",
           ok && c.console_s == 10 && c.http_port == 8073 && !c.rec_bands);
     check("RTTY spots go to the feed unless told otherwise", ok && c.feed_rtty);
+    check("the matrix: every mode everywhere it can go (telnet + archive all six, RBN CW/RTTY, "
+          "PSK Reporter FT8/FT4/JS8, WSPRnet WSPR); no call yet: no upload, and that is said",
+          ok && c.route[SKIM_HD_TO_TELNET] == SKIM_HD_R_ALL && c.route[SKIM_HD_TO_ARCHIVE] == SKIM_HD_R_ALL &&
+          c.route[SKIM_HD_TO_RBN] == (SKIM_HD_R_CW | SKIM_HD_R_RTTY) &&
+          c.route[SKIM_HD_TO_PSKR] == (SKIM_HD_R_FT8 | SKIM_HD_R_FT4 | SKIM_HD_R_JS8) &&
+          c.route[SKIM_HD_TO_WSPRNET] == SKIM_HD_R_WSPR && !c.ft8_upload && !c.wspr_upload &&
+          c.upload_no_station);
     check("the RBN port off, 7550, no delay", ok && !c.rbn_on && c.rbn_port == 7550 &&
           c.rbn_delay_s == 0);
     check("CW is not kept off the RTTY pairs unless told to", ok && !c.suppress_cw_on_rtty);
@@ -332,16 +339,19 @@ int main(void) {
     check("[wspr] on, upload with [feed] call and [station] locator; call/locator in capitals",
           parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
                     "[wspr]\nenabled=true\nupload=true\n", NULL) && c.wspr && c.wspr_upload &&
-          /* [wspr] call / locator of before: read, left (Dan, 2026-11-27: the global ones) */
-          !parse(&c, "[bands]\n20m=14045500\n[wspr]\nenabled=true\nupload=true\ncall=ok1hra/p\n"
-                     "locator=jo70ab\n", NULL) &&
+          /* [wspr] call / locator of before: read, left (Dan, 2026-11-27: the global ones) —
+           * without [feed] call nothing is uploaded */
+          parse(&c, "[bands]\n20m=14045500\n[wspr]\nenabled=true\nupload=true\ncall=ok1hra/p\n"
+                    "locator=jo70ab\n", NULL) && !c.wspr_upload && c.upload_no_station &&
           parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
                     "[wspr]\nenabled=true\nupload=true\ncall=ok1hra/p\nlocator=jo70ab\n", NULL) &&
           !c.wspr_call && !c.wspr_locator[0]);
     skim_hd_config_clear(&c);
-    check("[wspr] refused: an upload without a call or a locator, a bad call, a bad locator",
-          !parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[wspr]\nenabled=true\nupload=true\n", NULL) &&
-          !parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=OK1HRA\n[wspr]\nenabled=true\nupload=true\n", NULL) &&
+    check("[wspr] an upload without a call or a locator: off, said (no refusal); a bad call, a bad locator refused",
+          parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[wspr]\nenabled=true\nupload=true\n", NULL) &&
+          !c.wspr_upload && c.upload_no_station &&
+          parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=OK1HRA\n[wspr]\nenabled=true\nupload=true\n", NULL) &&
+          !c.wspr_upload && c.upload_no_station &&
           !parse(&c, "[bands]\n20m=14045500\n[wspr]\ncall=OK-1\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[wspr]\nlocator=JO7\n", NULL));
     check("[ft8] default: off; FT8 + FT4, to the feed, depth 2, 200-3500 Hz, 2 threads",
@@ -356,27 +366,66 @@ int main(void) {
                     "lo_hz=300\nhi_hz=3000\nthreads=4\n", NULL) &&
           c.ft8 && c.ft8_ft8 && !c.ft8_ft4 && !c.ft8_feed && c.ft8_depth == 3 && c.ft8_lo_hz == 300 &&
           c.ft8_hi_hz == 3000 && c.ft8_threads == 4);
-    check("[ft8] PSK Reporter: off by default; on with [feed] call and [station] locator; "
-          "call/locator in capitals; the gate's host:port",
+    check("[ft8] PSK Reporter: none without a call; on by default with [feed] call and [station] locator "
+          "(every mode where it can go), off with upload=false; the gate's host:port",
           parse(&c, "[bands]\n20m=14045500\n", NULL) && !c.ft8_upload && !c.ft8_call &&
           !c.ft8_locator[0] && !c.ft8_pskr_host &&
           parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
+                    "[ft8]\nenabled=true\n", NULL) && c.ft8_upload &&
+          parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
+                    "[ft8]\nenabled=true\nupload=false\n", NULL) && !c.ft8_upload &&
+          parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
                     "[ft8]\nenabled=true\nupload=true\n", NULL) && c.ft8_upload &&
-          !parse(&c, "[bands]\n20m=14045500\n[ft8]\nenabled=true\nupload=true\ncall=ok1hra/p\n"
-                     "locator=jo70ab\n", NULL) &&
+          parse(&c, "[bands]\n20m=14045500\n[ft8]\nenabled=true\nupload=true\ncall=ok1hra/p\n"
+                    "locator=jo70ab\n", NULL) && !c.ft8_upload &&
           parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
                     "[ft8]\nenabled=true\nupload=true\ncall=ok1hra/p\nlocator=jo70ab\n"
                     "pskreporter=127.0.0.1:14739\n", NULL) &&
           !c.ft8_call && !c.ft8_locator[0] &&
           g_strcmp0(c.ft8_pskr_host, "127.0.0.1") == 0 && c.ft8_pskr_port == 14739);
     skim_hd_config_clear(&c);
-    check("[ft8] refused: an upload without a call or a locator, a bad call, locator, host:port",
-          !parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[ft8]\nenabled=true\nupload=true\n", NULL) &&
-          !parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=OK1HRA\n[ft8]\nenabled=true\nupload=true\n", NULL) &&
+    check("[ft8] an upload without a call or a locator: off (no refusal); refused: a bad call, locator, host:port",
+          parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[ft8]\nenabled=true\nupload=true\n", NULL) &&
+          !c.ft8_upload &&
+          parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=OK1HRA\n[ft8]\nenabled=true\nupload=true\n", NULL) &&
+          !c.ft8_upload &&
           !parse(&c, "[bands]\n20m=14045500\n[ft8]\ncall=OK-1\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[ft8]\nlocator=JO7\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[ft8]\npskreporter=localhost\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[ft8]\npskreporter=localhost:0\n", NULL));
+    {
+      const char *st = "[bands]\n20m=14045500\n[feed]\ncall=OK1HRA\n[station]\nlocator=JO70\n";
+      char *t1 = g_strconcat(st, "[feed]\nrtty=false\n[ft8]\nfeed=false\nupload=true\n[js8]\nupload=false\n"
+                             "[wspr]\nupload=false\n", NULL);
+      check("the matrix from the keys of before: RTTY off the telnet feed and the RBN's port, FT8/FT4 "
+            "the page only, PSK Reporter FT8/FT4 not JS8, no WSPRnet; WSPR on the telnet feed",
+            parse(&c, t1, NULL) &&
+            c.route[SKIM_HD_TO_TELNET] == (SKIM_HD_R_CW | SKIM_HD_R_JS8 | SKIM_HD_R_WSPR) &&
+            c.route[SKIM_HD_TO_RBN] == SKIM_HD_R_CW &&
+            c.route[SKIM_HD_TO_PSKR] == (SKIM_HD_R_FT8 | SKIM_HD_R_FT4) && c.route[SKIM_HD_TO_WSPRNET] == 0 &&
+            !c.feed_rtty && !c.ft8_feed && c.js8_feed);
+      g_free(t1);
+      t1 = g_strconcat(st, "[feed]\nrtty=false\ntelnet=cw, rtty,FT4\nrbn=none\npskreporter=JS8\nwsprnet=\n"
+                       "archive=CW\n[js8]\nenabled=true\nupload=false\n", NULL);
+      check("the matrix keys win over the keys of before; none = nothing, blank = the default, any case",
+            parse(&c, t1, NULL) && c.route[SKIM_HD_TO_TELNET] == (SKIM_HD_R_CW | SKIM_HD_R_RTTY | SKIM_HD_R_FT4) &&
+            c.route[SKIM_HD_TO_RBN] == 0 && c.route[SKIM_HD_TO_PSKR] == SKIM_HD_R_JS8 &&
+            c.route[SKIM_HD_TO_WSPRNET] == SKIM_HD_R_WSPR && c.route[SKIM_HD_TO_ARCHIVE] == SKIM_HD_R_CW &&
+            c.feed_rtty && c.ft8_feed /* FT4 */ && !c.js8_feed && c.js8_upload);
+      g_free(t1);
+      check("the matrix refuses a mode nobody knows and one a destination cannot take",
+            !parse(&c, "[bands]\n20m=14045500\n[feed]\ntelnet=CW,PSK31\n", NULL) &&
+            !parse(&c, "[bands]\n20m=14045500\n[feed]\nrbn=CW,FT8\n", NULL) &&
+            !parse(&c, "[bands]\n20m=14045500\n[feed]\nwsprnet=CW\n", NULL));
+      check("modes: a spot's mode to its bit and back",
+            skim_hd_mode_bit("FT4") == SKIM_HD_R_FT4 && skim_hd_mode_bit("rtty") == SKIM_HD_R_RTTY &&
+            skim_hd_mode_bit("PSK31") == 0);
+      char *m = skim_hd_route_modes(SKIM_HD_R_CW | SKIM_HD_R_WSPR), *none = skim_hd_route_modes(0);
+      check("… \"CW,WSPR\", none \"\"", strcmp(m, "CW,WSPR") == 0 && !*none);
+      g_free(m);
+      g_free(none);
+      skim_hd_config_clear(&c);
+    }
     check("[ft8] bands: none = all (NULL); \"40m, 20m\" read; a band not received refused",
           parse(&c, "[bands]\n20m=14045500\n40m=7045500\n", NULL) && !c.ft8_bands &&
           parse(&c, "[bands]\n20m=14045500\n40m=7045500\n[ft8]\nbands=40m, 20m\n", NULL) &&
@@ -415,20 +464,21 @@ int main(void) {
           c.js8_threads == 4 && !c.js8_serve && fabs(c.js8_clean - 0.9) < 1e-9 && c.js8_bands &&
           g_strv_length(c.js8_bands) == 1 && strcmp(c.js8_bands[0], "40m") == 0);
     skim_hd_config_clear(&c);
-    check("[js8] refused: ultra, no submode, clean 0.4, lo 100, 9 threads, a band not received, "
-          "an upload without a call",
+    check("[js8] refused: ultra, no submode, clean 0.4, lo 100, 9 threads, a band not received; "
+          "an upload without a call: off, not refused",
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nsubmodes=normal,ultra\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nsubmodes=,\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nclean=0.4\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nlo_hz=100\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nthreads=9\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nbands=40m\n", NULL) &&
-          !parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[js8]\nenabled=true\nupload=true\n", NULL));
+          parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[js8]\nenabled=true\nupload=true\n", NULL) &&
+          !c.js8_upload && c.upload_no_station);
     check("[js8] upload: under [feed] call and [station] locator only",
           parse(&c, "[bands]\n20m=14045500\n[feed]\ncall=ok1hra\n[station]\nlocator=jo70\n"
                     "[js8]\nenabled=true\nupload=true\n", NULL) && c.js8_upload &&
-          !parse(&c, "[bands]\n20m=14045500\n[ft8]\ncall=ok1hra\nlocator=jo70\n"
-                     "[js8]\nenabled=true\nupload=true\n", NULL));
+          parse(&c, "[bands]\n20m=14045500\n[ft8]\ncall=ok1hra\nlocator=jo70\n"
+                    "[js8]\nenabled=true\nupload=true\n", NULL) && !c.js8_upload);
     skim_hd_config_clear(&c);
     /* the band × mode matrix (Dan, 2026-11-27) */
     check("matrix: the old way — [ft8] enabled + bands, [js8] enabled, [wspr] enabled give each band its modes",

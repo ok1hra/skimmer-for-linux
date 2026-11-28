@@ -68,6 +68,7 @@ struct _SkimRbnFeed {
   volatile gint   waiting;                     /* lines held by the delay    */
   guint           delay_s;
   SkimRbnFeed    *relay;                       /* borrowed, or NULL          */
+  char          **modes;                       /* written to clients; NULL = all */
   SkimRbnFeedTap  tap;
   gpointer        tap_user;
   GMutex          recent_lock;
@@ -285,6 +286,7 @@ static void spot_out(SkimRbnFeed *f, const char *call, const char *mode, double 
   if (f->tap) { f->tap(call, mode, freq_hz, snr_db, speed, phase, f->tap_user); }
   if (f->relay && !digi) { skim_rbn_feed_spot(f->relay, call, mode, freq_hz, snr_db, speed); }
   if (!f->svc) { return; }                     /* a sink: nobody to write to */
+  if (f->modes && !g_strv_contains((const char *const *)f->modes, mode)) { return; }   /* not this mode */
   GDateTime *now = g_date_time_new_now_utc();
   Broadcast *b = g_new0(Broadcast, 1);
   b->f = f;
@@ -388,6 +390,20 @@ void skim_rbn_feed_set_delay(SkimRbnFeed *f, guint delay_s) {
 
 guint skim_rbn_feed_delay(const SkimRbnFeed *f) { return f->delay_s; }
 
+void skim_rbn_feed_set_modes(SkimRbnFeed *f, const char *modes) {
+  g_strfreev(f->modes);
+  f->modes = NULL;
+  if (!modes) { return; }
+  char **v = g_strsplit(modes, ",", -1);
+  GPtrArray *a = g_ptr_array_new();
+  for (char **x = v; *x; x++) {
+    if (*g_strstrip(*x)) { g_ptr_array_add(a, g_strdup(*x)); }
+  }
+  g_ptr_array_add(a, NULL);
+  f->modes = (char **)g_ptr_array_free(a, FALSE);
+  g_strfreev(v);
+}
+
 void skim_rbn_feed_set_relay(SkimRbnFeed *f, SkimRbnFeed *relay) {
   g_return_if_fail(f != relay);
   f->relay = relay;
@@ -428,6 +444,7 @@ static void feed_dealloc(SkimRbnFeed *f) {
   g_mutex_clear(&f->recent_lock);
   g_mutex_clear(&f->sett_lock);
   g_free(f->sett);
+  g_strfreev(f->modes);
   g_free(f);
 }
 

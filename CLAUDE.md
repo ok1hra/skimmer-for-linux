@@ -242,6 +242,22 @@ here; what was done and why is in git.
   `sched`. The default ini: every mode on every band. A new viewer's map:
   calls and SNR off. A portable call's DXCC is its shorter part (9A/OK1XYZ
   = Croatia; map.js `locate`, dxcc.c the same).
+- **Where each mode goes** (2026-11-28 at Dan's request; Settings → Feed →
+  Where the spots go, `drawRoutes` in app.js): `[feed] telnet=`, `rbn=`,
+  `pskreporter=`, `wsprnet=`, `archive=` — mode names (CW, RTTY, FT8, FT4,
+  JS8, WSPR), `none` = nothing, blank = the default; what each can take is
+  `SKIM_HD_TO_CAN` (RBN port CW/RTTY, PSK Reporter FT8/FT4/JS8, WSPRnet
+  WSPR, telnet and archive all). A key left out takes the switches of
+  before (`[feed] rtty`, `[ft8]`/`[js8]` `feed`/`upload`, `[wspr]
+  upload`; an upload never asked about = on), the page writes both in step
+  and the new keys win; cfg.route[] as wanted, the old booleans derived. The
+  telnet feed and the RBN port are `SkimRbnFeed`s with a mode mask
+  (`skim_rbn_feed_set_modes`): it stops the line only — the tap (page,
+  archive, hub) and the relay see every spot, so RTTY now always reaches
+  the feed object; the archive filters in `spot_log_add`, PSK Reporter in
+  ft8_spot/js8_spot. An upload without [feed] call and [station] locator
+  is no longer a config error: nothing is sent, `upload_no_station`, the
+  log and the page say so. Gates `config`, `rbn-feed`.
 - **Settings → Red Pitaya, the guide, the clock** (2026-11-27, Dan's test
   rounds): Stream = Original from Pavel Demin (P1) | Decoder bitstream
   (SKRS); Inputs = Custom | Split (`rp.mode` p1 | extended); *Install the
@@ -498,9 +514,10 @@ here; what was done and why is in git.
   `<state>/wspr.tsv`; `/api/wspr` = the stations (Statistics, under the
   bands' table, and the ladder's WSPR part); each decode also goes to the
   page's spot log (`wspr_spot`: [filter], once a call and band in 10 min,
-  never the telnet feed nor the RBN port) — the map and the DX cluster
+  through the telnet feed as `WSPR -21 dB DE` when [feed] telnet has WSPR,
+  never the RBN port) — the map and the DX cluster
   show WSPR as FT8 (2026-11-28, Dan); the heat map keeps counting the
-  stations, not those spots; `upload=true` posts each spot to WSPRnet
+  stations, not those spots; [feed] wsprnet (the matrix) posts each spot to WSPRnet
   (`function=wspr`, as WSJT-X) under `[wspr] call`/`locator` (empty = the
   feed's call, the station's locator — needed then); a failed post waits
   for the next cycle. The `.c2` stores Q negated (wsprd's convention) —
@@ -522,7 +539,7 @@ here; what was done and why is in git.
   once a call+band+mode in 10 min, at dial + its audio frequency, on the
   telnet feed as `FT8  -12 dB  CQ` / `DE` (`skim_rbn_feed_spot_digital`, the
   CW line byte-identical) — never on the RBN Aggregator's port (RBN takes
-  FT8 its own way); `feed=false` = the page only. Off on a worker (the hub
+  FT8 its own way); [feed] telnet without FT8/FT4 = the page only. Off on a worker (the hub
   decodes its IQ), off with the thermal guard's band. Decodes of 15 min for
   the page (`skim_hd_ft8_decodes_json`); status.json `ft8`. Real air
   (golden, depth 2): busy 20m ≈ 41 FT8 decodes a cycle, the decoder ≈ 16 %
@@ -535,7 +552,7 @@ here; what was done and why is in git.
   the bar, a click on an FT8/FT4 spot) is WSJT-X's Band Activity from
   `/api/ft8?dial=&since=` — it narrows the waterfall to the dial's window,
   draws each cycle's start and stamps each sender upright on its trace into
-  the picture, and gives the view back on close. `upload=true`
+  the picture, and gives the view back on close. [feed] pskreporter
   (`src/headless/pskreporter.c`) reports the stations heard to PSK Reporter
   as WSJT-X does: IPFIX over UDP to report.pskreporter.info:4739 (the page's
   templates: receiver R1, sender with sNR/iMD/locator), one source port, a

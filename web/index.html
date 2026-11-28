@@ -412,7 +412,6 @@
           </fieldset>
           <fieldset>
             <legend>RTTY</legend>
-            <label class="check"><input type="checkbox" name="feed.rtty" data-default="true"> RTTY spots on the feed too</label>
             <label class="adv check"><input type="checkbox" name="decode.suppress_cw_on_rtty"> CW off the RTTY stations
               (bands with CW and RTTY)</label>
             <label class="adv check"><input type="checkbox" name="decode.rtty_adaptive"> adaptive RTTY — the RTTY
@@ -440,11 +439,11 @@
         <input type="hidden" name="js8.enabled"><input type="hidden" name="js8.bands">
         <input type="hidden" name="wspr.enabled"><input type="hidden" name="wspr.call"><input type="hidden" name="wspr.locator">
         <p class="mut note">Which bands decode FT8, FT4, JS8 and WSPR, and when: Settings → Bands → Modes and schedules.
-          The reports to PSK Reporter and WSPRnet go under Feed → Call and the first 4 characters of Feed → Locator.</p>
+          Where their spots go — the telnet feed, PSK Reporter, WSPRnet, the archive: Settings → Feed, the matrix. The reports
+          go under Feed → Call and the first 4 characters of Feed → Locator.</p>
         <div class="set-grid">
           <fieldset>
             <legend>FT8 / FT4</legend>
-            <label class="check"><input type="checkbox" name="ft8.feed" data-default="true"> spots to the telnet feed <small>(off: the web page only)</small></label>
             <label class="adv">Depth <select name="ft8.depth" data-default="2">
               <option value="1">1 — Fast: one pass</option>
               <option value="2">2 — Normal: subtraction, three passes</option>
@@ -455,7 +454,6 @@
               <small>from 200–1000, to 2000–4000</small></label>
             <label class="adv">Decoders <input name="ft8.threads" inputmode="numeric" placeholder="2" size="4">
               <small>side by side (1–8); a cycle they are still behind on when its next is done is skipped</small></label>
-            <label class="check"><input type="checkbox" name="ft8.upload"> send the stations heard to PSK Reporter (pskreporter.info)</label>
             <small class="note-s" id="ft8-note"></small>
             <small class="note-s">WSJT-X's own FT8 and FT4 decoders (built in) on its dial frequencies, every cycle — the radio's IQ,
               no extra receiver. Each station that sends (a CQ, a report, an RR73…) is a spot once a band and mode in 10 min at its
@@ -469,7 +467,6 @@
             <legend>JS8</legend>
             <label class="adv">Submodes <input name="js8.submodes" placeholder="normal,fast,turbo,slow" spellcheck="false">
               <small>normal (15 s), fast (10 s), turbo (6 s), slow (30 s, the deepest: −28 dB) — all decoded at once from the same audio; empty = all four</small></label>
-            <label class="check"><input type="checkbox" name="js8.feed" data-default="true"> spots to the telnet feed <small>(a deep frame's call only once confirmed; off: the web page only)</small></label>
             <label class="adv check"><input type="checkbox" name="js8.serve" data-default="true"> one decoder a frequency kept running <small>(it combines a repeated frame across periods, and costs a tenth of the CPU of one run a period)</small></label>
             <label class="adv">Clean from quality <input name="js8.clean" inputmode="decimal" placeholder="0.80" size="5">
               <small>0.50–1.00: the decoder's quality (1 − hard errors/60) from which a frame is clean; under it a frame is deep and its call waits for a confirmation before the feed</small></label>
@@ -478,7 +475,6 @@
               <small>from 200–1000, to 2000–4000</small></label>
             <label class="adv">Decoders <input name="js8.threads" inputmode="numeric" placeholder="2" size="4">
               <small>side by side (1–8); a period they are still behind on when its next is done is skipped</small></label>
-            <label class="check"><input type="checkbox" name="js8.upload"> send the confirmed stations to PSK Reporter</label>
             <small class="note-s" id="js8-note"></small>
             <small class="note-s">JS8Call-improved's own JS8 decoder (built in) on JS8Call's dial frequencies, every submode every
               period — the radio's IQ, no extra receiver. A heartbeat, a CQ, a directed frame names its sender: a spot once a band in
@@ -490,7 +486,6 @@
             <legend>WSPR</legend>
             <label class="adv check"><input type="checkbox" name="wspr.deep"> Deeper candidate search <small>(wsprd -d: slower, a few more decodes)</small></label>
             <label class="adv check"><input type="checkbox" name="wspr.subtract" data-default="true"> Subtract decoded signals <small>(decoded ones are taken out and the rest decoded again — WSJT-X's default; off = one pass, wsprd -s)</small></label>
-            <label class="check"><input type="checkbox" name="wspr.upload"> send the spots to WSPRnet (wsprnet.org)</label>
             <small class="note-s" id="wspr-note"></small>
             <small class="note-s">WSPR-2 on WSJT-X's dial frequencies (USB, the signals 1400–1600 Hz above), each even UTC minute,
               WSJT-X's own decoder (wsprd) one band after the other — the radio's IQ, no extra receiver. A frequency counts when
@@ -511,6 +506,20 @@
               <small>0 = off</small></label>
             <label>Telnet address <input name="feed.address" placeholder="skimmer.example.net:7300" spellcheck="false" autocomplete="off">
               <small>how the world reaches the feed — host:port, or a telnet:// or http(s):// URL; shown in the header of the page to everyone (empty: not shown)</small></label>
+          </fieldset>
+          <fieldset class="routes-fs">
+            <legend>Where the spots go</legend>
+            <input type="hidden" name="feed.telnet"><input type="hidden" name="feed.rbn"><input type="hidden" name="feed.pskreporter">
+            <input type="hidden" name="feed.wsprnet"><input type="hidden" name="feed.archive">
+            <div class="routes-wrap"><table class="routes" id="routes"></table></div>
+            <small class="note-s">Each mode to each destination that takes it (— : it cannot go there): the telnet feed above
+              (FT8, FT4, JS8 and WSPR as "FT8 -12 dB CQ", DE for a station not calling CQ); the RBN Aggregator's port below — CW and
+              RTTY, the RBN takes the digital modes its own way; PSK Reporter (pskreporter.info) — FT8, FT4 and JS8 (a deep JS8 frame's
+              call once confirmed), each station once an hour a band and mode, with its locator when it sent one, in a datagram every
+              5 minutes, as WSJT-X reports; WSPRnet (wsprnet.org) — WSPR, each spot; the spot archive below. A click on a
+              destination's name ticks or clears its column. The web page — map, DX cluster — shows every spot whatever is ticked here.
+              PSK Reporter and WSPRnet get the reports under Call and the first 4 characters of Locator: without both, nothing is
+              sent.</small>
           </fieldset>
           <fieldset>
             <legend>Reverse Beacon Network</legend>

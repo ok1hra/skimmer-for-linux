@@ -281,12 +281,12 @@ rc=0; "$HL" --config "$T/bad.ini" > "$T/bad.log" 2>&1 || rc=$?
 
 "$HL" --list-switches | grep -q "^SKIM_V2_EDGE behaviour$"; check "--list-switches" $?
 out=$("$HL" --check-config --config "$T/headless.ini" 2>&1); rc=$?
-[[ $rc == 0 && $out == *"RX2    40m   7045.5 kHz  cw:v2,rtty"* && $out == *"CW and RTTY"* ]]
+[[ $rc == 0 && $out == *"RX2    40m   7045.5 kHz  cw:v2,rtty"* && $out == *"telnet CW,RTTY,"* ]]
 check "--check-config: fine, the bands listed" $?
 printf '[bands]\n40m=7045500 rtty\n[feed]\nrtty=false\n' > "$T/cwonly.ini"
 out=$("$HL" --check-config --config "$T/cwonly.ini" 2>&1); rc=$?
-[[ $rc == 0 && $out == *"40m   7045.5 kHz  rtty"* && $out == *"CW only"* ]]
-check "--check-config: an RTTY-only band, [feed] rtty=false" $?
+[[ $rc == 0 && $out == *"40m   7045.5 kHz  rtty"* && $out == *"telnet CW,FT8,"* ]]
+check "--check-config: an RTTY-only band, [feed] rtty=false (RTTY off the telnet feed: the matrix from it)" $?
 printf '[bands]\n40m=7045500\n[feed]\nrtty=maybe\n' > "$T/badbool.ini"
 rc=0; "$HL" --check-config --config "$T/badbool.ini" > "$T/bad.log" 2>&1 || rc=$?
 [[ $rc == 2 ]] && grep -q "rtty: true or false" "$T/bad.log"; check "[feed] rtty=maybe: exit 2" $?

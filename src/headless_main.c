@@ -816,7 +816,7 @@ static SkimPipeline *feed_pipeline(const Hd *h) {
   for (guint i = 0; i < h->nb; i++) {
     if (h->band[i].dec[M_CW].p) { return h->band[i].dec[M_CW].p; }
   }
-  return h->cfg.feed_rtty && h->nb ? h->band[0].dec[M_RTTY].p : NULL;
+  return h->nb ? h->band[0].dec[M_RTTY].p : NULL;
 }
 
 static void json_opt_str(GString *o, const char *v);
@@ -2154,6 +2154,19 @@ static char *web_config(GHashTable *q, SkimHdWebWho who, guint *st, const char *
       g_string_append(o, "}}");
     }
     g_string_append_c(o, ']');
+    /* the matrix of Settings → Feed: where each mode goes (the keys of
+     * before taken over), what each destination can take */
+    g_string_append(o, ",\"routes\":{");
+    for (guint t = 0; t < SKIM_HD_TO_N; t++) {
+      char *m = skim_hd_route_modes(c.route[t]), *can = skim_hd_route_modes(SKIM_HD_TO_CAN[t]);
+      g_string_append_printf(o, "%s\"%s\":{", t ? "," : "", SKIM_HD_TO_KEY[t]);
+      json_kv(o, "modes", m, FALSE);
+      json_kv(o, "can", can, TRUE);
+      g_string_append_c(o, '}');
+      g_free(m);
+      g_free(can);
+    }
+    g_string_append_c(o, '}');
     skim_hd_config_clear(&c);
   } else {
     g_string_append(o, ",\"bands\":[],\"file_error\":\"");
@@ -2862,8 +2875,7 @@ static void hub_spot(const char *worker, const char *call, const char *mode, dou
       break;
     }
   }
-  if (k == M_RTTY && !h->cfg.feed_rtty) { return; }
-  SkimRbnFeed *f = h->feed ? h->feed : h->rbn;
+  SkimRbnFeed *f = h->feed ? h->feed : h->rbn;     /* its modes decide the line ([feed] telnet) */
   spot_origin = worker;
   if (f) { skim_rbn_feed_spot_external(f, call, mode, freq_hz, snr_db, speed); }
   spot_origin = NULL;
@@ -2896,7 +2908,8 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
   s->snr_db = snr_db;
   s->speed = speed;
   if (spot_origin) { g_strlcpy(s->src, spot_origin, sizeof(s->src)); }
-  if (h->archive) {                            /* [archive]: on disk, by its day */
+  const guint mb = skim_hd_mode_bit(mode);
+  if (h->archive && (!mb || (h->cfg.route[SKIM_HD_TO_ARCHIVE] & mb))) {   /* [archive], its modes: on disk, by its day */
     const char *band = "";
     for (guint i = 0; i < h->nb; i++) {
       if (fabs(freq_hz - h->band[i].centre_hz) <= h->cfg.band[i].rate / 2.0) { band = h->band[i].name; break; }
@@ -3042,10 +3055,10 @@ static void js8_spot(const char *call, double freq_hz, int snr_db, gboolean cq, 
                      const char *grid, gint64 t, gboolean confirmed, gpointer user) {
   Hd *h = user;
   if (!skim_hd_config_call_pass(&h->cfg, call)) { return; }   /* [filter] */
-  if (confirmed && h->pskr && h->cfg.js8_upload) {
+  if (confirmed && h->pskr && h->cfg.js8_upload) {        /* [feed] pskreporter has JS8 */
     skim_pskr_add(h->pskr, call, grid, freq_hz, snr_db, "JS8", band, t);
   }
-  if (confirmed && h->cfg.js8_feed && h->feed) {
+  if (confirmed && h->feed) {                              /* [feed] telnet decides the line */
     skim_rbn_feed_spot_digital(h->feed, call, "JS8", freq_hz, snr_db, cq);   /* tap → the log */
   } else {
     spot_log_add(h, call, "JS8", freq_hz, snr_db, 0, NULL);
@@ -3076,7 +3089,11 @@ static void wspr_spot(const SkimWsprSpot *s, gpointer user) {
     return;
   }
   g_hash_table_replace(h->wspr_fold, key, GUINT_TO_POINTER(now));
-  spot_log_add(h, s->call, "WSPR", s->freq_hz, s->snr, 0, NULL);
+  if (h->feed) {
+    skim_rbn_feed_spot_digital(h->feed, s->call, "WSPR", s->freq_hz, s->snr, FALSE);   /* tap → the log */
+  } else {
+    spot_log_add(h, s->call, "WSPR", s->freq_hz, s->snr, 0, NULL);
+  }
 }
 
 /* A station FT8/FT4 heard sending (a decoder thread of ft8.c, already folded
@@ -3087,8 +3104,10 @@ static void ft8_spot(const char *call, const char *mode, double freq_hz, int snr
                      const char *band, const char *grid, gint64 t, gpointer user) {
   Hd *h = user;
   if (!skim_hd_config_call_pass(&h->cfg, call)) { return; }   /* [filter] */
-  if (h->pskr && h->cfg.ft8_upload) { skim_pskr_add(h->pskr, call, grid, freq_hz, snr_db, mode, band, t); }
-  if (h->cfg.ft8_feed && h->feed) {
+  if (h->pskr && h->cfg.ft8_upload && (h->cfg.route[SKIM_HD_TO_PSKR] & skim_hd_mode_bit(mode))) {
+    skim_pskr_add(h->pskr, call, grid, freq_hz, snr_db, mode, band, t);
+  }
+  if (h->feed) {                                           /* [feed] telnet decides the line */
     skim_rbn_feed_spot_digital(h->feed, call, mode, freq_hz, snr_db, cq);   /* tap → the log */
   } else {
     spot_log_add(h, call, mode, freq_hz, snr_db, 0, NULL);
@@ -3139,7 +3158,6 @@ static void peer_spot(const char *peer, const char *call, const char *mode, doub
    * RBN Aggregator's port (as our own) — not a "0 BPS CQ" CW-style line */
   const gboolean digi = g_strcmp0(mode, "FT8") == 0 || g_strcmp0(mode, "FT4") == 0 ||
                         g_strcmp0(mode, "JS8") == 0;
-  if (!digi && g_strcmp0(mode, "CW") != 0 && !h->cfg.feed_rtty) { return; }   /* CW-only feed */
   if (!skim_hd_config_call_pass(&h->cfg, call)) { return; }           /* [filter] */
   if (digi && !h->feed) { return; }                  /* the RBN port takes none */
   spot_origin = peer;
@@ -3188,8 +3206,10 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
     .mode = rtty ? SKIM_PIPELINE_MODE_RTTY : SKIM_PIPELINE_MODE_CW,
     .cw_engine = cb->cw_engine,
     .decode_log_path = dlog,
-    /* the local feed relays to the RBN's port; without it the RBN's alone */
-    .rbn = rtty && !c->feed_rtty ? NULL : h->feed ? h->feed : h->rbn,
+    /* the local feed relays to the RBN's port; without it the RBN's alone —
+     * RTTY too: each one's modes ([feed] telnet, rbn) write the line or not,
+     * the page and the archive see it either way */
+    .rbn = h->feed ? h->feed : h->rbn,
     .rbn_min_score = c->feed_min_score,
     .rbn_min_hearings = c->feed_min_hearings,
     .rbn_settle_s = c->feed_settle_s,
@@ -3445,8 +3465,10 @@ int main(int argc, char **argv) {
       g_free(slot);
       g_free(m);
     }
-    printf("  feed   %s port %d, %s\n", c->feed_call && c->feed_call[0] ? c->feed_call : "(no call)",
-           c->feed_port, c->feed_rtty ? "CW and RTTY" : "CW only");
+    char *tm = skim_hd_route_modes(c->route[SKIM_HD_TO_TELNET]);
+    printf("  feed   %s port %d, telnet %s\n", c->feed_call && c->feed_call[0] ? c->feed_call : "(no call)",
+           c->feed_port, *tm ? tm : "none");
+    g_free(tm);
     if (c->rbn_on) { printf("  rbn    port %d, spots held %u s\n", c->rbn_port, c->rbn_delay_s); }
     printf("  gate   %s, %s (CW)\n", h->gate_id ? h->gate_id : "none", h->feed_gate_mode);
     if (c->filter_call) {
@@ -3598,7 +3620,10 @@ int main(int argc, char **argv) {
         g_warning("feed: port %d: %s — telnet feed off", c->feed_port, err->message);
         g_clear_error(&err);
       } else {
-        g_message("feed: telnet spots on port %d as %s", c->feed_port, c->feed_call);
+        char *tm = skim_hd_route_modes(c->route[SKIM_HD_TO_TELNET]);
+        skim_rbn_feed_set_modes(h->feed, tm);          /* [feed] telnet: the lines it writes */
+        g_message("feed: telnet spots on port %d as %s, modes %s", c->feed_port, c->feed_call, *tm ? tm : "none");
+        g_free(tm);
       }
     }
   }
@@ -3619,6 +3644,10 @@ int main(int argc, char **argv) {
         g_clear_error(&err);
       } else {
         skim_rbn_feed_set_delay(h->rbn, c->rbn_delay_s);
+        char *rm = skim_hd_route_modes(c->route[SKIM_HD_TO_RBN]);
+        skim_rbn_feed_set_modes(h->rbn, rm);            /* [feed] rbn: CW, RTTY or none */
+        g_message("rbn: modes %s", *rm ? rm : "none");
+        g_free(rm);
         if (h->feed) { skim_rbn_feed_set_relay(h->feed, h->rbn); }
         g_message("rbn: the RBN Aggregator's port %d as %s, spots held %u s", c->rbn_port,
                   c->feed_call, c->rbn_delay_s);
@@ -3752,7 +3781,7 @@ int main(int argc, char **argv) {
     g_message("decode: %s%s%s%s%s", b->name, b->dec[M_CW].p ? " CW, engine " : "",
               b->dec[M_CW].p ? skim_pipeline_cw_engine_name(b->dec[M_CW].p) : "",
               b->dec[M_RTTY].p ? " + RTTY" : "",
-              b->dec[M_RTTY].p && h->feed && !c->feed_rtty ? " (not on the feed)" : "");
+              b->dec[M_RTTY].p && h->feed && !c->feed_rtty ? " (not on the telnet feed)" : "");
     if (b->pairs && c->suppress_cw_on_rtty) {
       g_message("decode: %s CW stays off the RTTY stations RTTY copies", b->name);
     }
@@ -3942,6 +3971,10 @@ int main(int argc, char **argv) {
   /* PSK Reporter ([ft8] / [js8] upload, one receiver under [ft8] call and
    * locator): before the spots come; a worker's hub reports its IQ */
   const gboolean up8 = c->ft8 && c->ft8_upload, upj = c->js8 && c->js8_upload;
+  if (c->upload_no_station) {
+    g_warning("uploads: PSK Reporter / WSPRnet are ticked in Settings → Feed, but [feed] call and "
+              "[station] locator are not both set — nothing is uploaded");
+  }
   if ((up8 || upj) && c->source != SKIM_HD_SOURCE_HUB) {
     char *sw = g_strdup_printf("skimmer-for-linux %s%s (%s%s%s)", SKIMMER_VERSION, SKIMMER_BUILD,
                                up8 ? "WSJT-X 3.0.2 FT8/FT4" : "", up8 && upj ? ", " : "",

@@ -188,8 +188,8 @@ streaming from unless told to (`--take-over`).
   what was rejected: [`docs/LIVE-AIR.md`](docs/LIVE-AIR.md).
 - **RTTY** (45.45 Bd, 170 Hz shift) beside CW on the bands that ask for it
   (`20m=14045500 cw,rtty`): a second pipeline on the same IQ, 250 Hz
-  channels, its spots on the same feed as `RTTY … 45 BPS` (`[feed]
-  rtty=false` keeps them off it). It costs about 7.5 % of one core per band
+  channels, its spots on the same feed as `RTTY … 45 BPS` (unless the
+  matrix below keeps them off it). It costs about 7.5 % of one core per band
   at 96 kHz. `[decode] suppress_cw_on_rtty=true` keeps the band's CW
   decoders off the RTTY stations it copies (an FSK tone reads as junk CW);
   off until measured live.
@@ -206,12 +206,23 @@ streaming from unless told to (`--take-over`).
   `[js8] enabled` / `bands=`, `[wspr] enabled`). FT8, FT4, JS8 and WSPR
   report to PSK Reporter and WSPRnet under `[feed] call` and the first 4
   characters of `[station] locator`.
+- **Where each mode goes:** Settings → Feed → *Where the spots go* is a
+  mode × destination matrix — the telnet feed, the RBN Aggregator's port
+  (CW, RTTY), PSK Reporter (FT8, FT4, JS8), WSPRnet (WSPR) and the spot
+  archive; every mode goes everywhere it can by default. In the file:
+  `[feed] telnet=`, `rbn=`, `pskreporter=`, `wsprnet=`, `archive=`, mode
+  names comma-separated (`none` = nothing); a file without them is read from
+  the switches of before (`[feed] rtty`, `[ft8]`/`[js8]` `feed` and `upload`,
+  `[wspr] upload`). The web page shows every spot whatever is ticked. The
+  uploads need `[feed] call` and `[station] locator` — without them nothing
+  is sent, and the page and the log say so.
 - **WSPR** beside it (Settings → Bands → Modes): every WSPR-2
   frequency inside a band ticked for WSPR is decoded each even minute by WSJT-X's
   own decoder (built in as `skimmer-wsprd`) from the same IQ — no extra
   receiver. The stations heard in the last 24 h are listed under
-  Statistics; `upload=true` sends the spots to [WSPRnet](https://wsprnet.org)
-  under the station's call and locator. At 96 kHz from each band's low edge
+  Statistics, and they are on the map and in the DX cluster; the spots go
+  to [WSPRnet](https://wsprnet.org) and the telnet feed (`WSPR -21 dB DE`)
+  as the matrix says. At 96 kHz from each band's low edge
   this takes 160/80/40/30/17/12 m; 20, 15 and 10 m need 192 kHz or a centre
   of their own.
 - **FT8 and FT4** beside it (Settings → Bands → Modes; their settings in
@@ -220,8 +231,9 @@ streaming from unless told to (`--take-over`).
   as `skimmer-ft8d`) from the same IQ. Each station that sends is a spot on
   the telnet feed once in 10 min a band and mode, at its own frequency
   (`FT8 -12 dB CQ`, `DE` for one not calling CQ) — never on the RBN
-  Aggregator's port; `upload=true` reports the stations heard to
-  [PSK Reporter](https://pskreporter.info) as WSJT-X does. The waterfall's
+  Aggregator's port; the stations heard go to
+  [PSK Reporter](https://pskreporter.info) as WSJT-X reports them (the
+  matrix decides both). The waterfall's
   **FT8 palette** shows every message of a dial as WSJT-X's Band Activity.
   A busy band (FT8 + FT4, depth 2) costs about a fifth of a core (decoder
   and DSP), measured on recorded 20 m.
@@ -235,8 +247,8 @@ streaming from unless told to (`--take-over`).
   frame), never on the RBN Aggregator's port. JS8 has only a 12-bit check, so
   a frame read with many errors is *deep*: its call is on the web page at
   once, on the telnet feed only once confirmed (a second decode within 30 min,
-  MASTER.SCP, or confirmed on JS8 in the last 90 days). `upload=true` reports
-  the confirmed stations to PSK Reporter. The waterfall's **JS8 palette**
+  MASTER.SCP, or confirmed on JS8 in the last 90 days); the confirmed
+  stations go to PSK Reporter (the matrix decides both). The waterfall's **JS8 palette**
   shows what the frames say, put back together into messages (the compressed
   text too) as JS8Call shows them. All four submodes cost about 2.5 % of a
   core a band (the decoder) plus the DSP, measured on recorded 20/40/30 m.
