@@ -751,6 +751,96 @@ int main(void) {
     g_remove(path);
   }
 
+  printf("== a version 9 file (no losses)\n");
+  {
+    enum { G9 = 18, NB9 = SKIM_STATS_BANDS, M9 = SKIM_STATS_MODES, N9 = NB9 * M9 * SKIM_SM_N + G9 };
+    typedef struct {
+      char    magic[8];
+      guint32 version, minutes, bands, modes, sm_n, sg_n;
+      char    names[NB9][16];
+      guint32 ntier, tier_res[3], tier_len[3], pad;
+    } H9;
+    typedef struct {
+      gint64 start;
+      float  band[NB9][M9][SKIM_SM_N];
+      float  glob[G9];
+      guint8 n[N9];
+    } S9;
+    const guint res[3] = { 1, 15, 60 }, tl[3] = { SKIM_STATS_MINUTES, 90 * 24 * 4, 2 * 365 * 24 };
+    gsize len = sizeof(H9);
+    for (int t = 0; t < 3; t++) { len += tl[t] * sizeof(S9); }
+    char *buf = g_malloc0(len);
+    H9 *h = (H9 *)buf;
+    memcpy(h->magic, "SKIMSTAT", 8);
+    h->version = 9;
+    h->bands = NB9;
+    h->modes = M9;
+    h->sm_n = SKIM_SM_N;
+    h->sg_n = G9;
+    h->ntier = 3;
+    for (int t = 0; t < 3; t++) { h->tier_res[t] = res[t]; h->tier_len[t] = tl[t]; }
+    g_strlcpy(h->names[0], "20m", 16);
+    g_strlcpy(h->names[1], "40m", 16);
+    gsize off = sizeof(H9);
+    for (int t = 0; t < 3; t++) {
+      S9 *sl = (S9 *)(buf + off);
+      for (guint i = 0; i < tl[t]; i++) {
+        for (guint b = 0; b < NB9; b++)
+          for (guint k = 0; k < M9; k++)
+            for (guint j = 0; j < SKIM_SM_N; j++) sl[i].band[b][k][j] = NAN;
+        for (guint j = 0; j < G9; j++) sl[i].glob[j] = NAN;
+      }
+      S9 *one = &sl[(now / res[t]) % tl[t]];
+      one->start = now - now % res[t];
+      /* 20m FT8 (band 0, mode 2): 7 spots; IN2 clipped twice (the last version 9 series) */
+      one->band[0][SKIM_STATS_FT8][SKIM_SM_SPOTS] = 7;
+      one->n[(0 * M9 + SKIM_STATS_FT8) * SKIM_SM_N + SKIM_SM_SPOTS] = 1;
+      one->band[0][SKIM_STATS_FT8][SKIM_SM_ACTIVE] = 3;   /* a mode is in the answer once it ran */
+      one->n[(0 * M9 + SKIM_STATS_FT8) * SKIM_SM_N + SKIM_SM_ACTIVE] = 1;
+      one->glob[SKIM_SG_RP_CLIP2] = 2;
+      one->n[NB9 * M9 * SKIM_SM_N + SKIM_SG_RP_CLIP2] = 1;
+      off += tl[t] * sizeof(S9);
+    }
+    g_file_set_contents(path, buf, (gssize)len, NULL);
+    g_free(buf);
+    const char *bands[] = { "20m", "40m" };
+    SkimStats *s = skim_stats_open(path, bands, 2);
+    char *j = skim_stats_json(s, now, 1, 60);
+    char *fs = series_of(strstr(j, "\"ft8\":"), "spots", "20m");
+    check("20m FT8's spots and IN2's clips carried over",
+          fs && strcmp(fs, "7") == 0 && strstr(j, "\"rp_clip2\":[2]"));
+    check("… the losses empty", strstr(j, "\"digi_drop\":[null]") && strstr(j, "\"pipe_drop\":[null]") &&
+                                    strstr(j, "\"ft8_skip\":[null]") && strstr(j, "\"js8_skip\":[null]") &&
+                                    strstr(j, "\"v4_late\":[null]"));
+    g_free(fs); g_free(j);
+    for (int i = 0; i < 2; i++) {                 /* from now on: the losses */
+      SkimStatsMinute m = minute_of(0, 0, 0, NAN);
+      m.glob[SKIM_SG_DIGI_DROP] = i ? 0.5f : 2;
+      m.glob[SKIM_SG_PIPE_DROP] = 3;
+      m.glob[SKIM_SG_FT8_SKIP] = 1;
+      m.glob[SKIM_SG_JS8_SKIP] = i;
+      m.glob[SKIM_SG_V4_LATE] = i ? 10 : 4;
+      skim_stats_put(s, now + 1 + i, &m);
+    }
+    skim_stats_free(s);                          /* written as this version  */
+    s = skim_stats_open(path, bands, 2);
+    j = skim_stats_json(s, now + 2, 1, 60);
+    check("saved as this version and reopened: the worst front-end drop (2), pipeline drops and "
+          "FT8/JS8 skips summed (6, 2, 1), CW v4's worst late share (10)",
+          strstr(j, "\"digi_drop\":[2]") && strstr(j, "\"pipe_drop\":[6]") && strstr(j, "\"ft8_skip\":[2]") &&
+          strstr(j, "\"js8_skip\":[1]") && strstr(j, "\"v4_late\":[10]"));
+    check("… the old clips still there", strstr(j, "\"rp_clip2\":[2]") != NULL);
+    g_free(j);
+    skim_stats_free(s);
+    char *keep = g_strconcat(path, ".v9", NULL);
+    GStatBuf kb;
+    check("… the version 9 file kept beside it, as it was (for an older build)",
+          g_stat(keep, &kb) == 0 && (gsize)kb.st_size == len);
+    g_remove(keep);
+    g_free(keep);
+    g_remove(path);
+  }
+
   printf("== the 15-minute and hour rings\n");
   {
     char *p2 = g_build_filename(dir, "tiers.bin", NULL);

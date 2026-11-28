@@ -584,6 +584,14 @@ gboolean skim_hd_ft8_minute(SkimHdFt8 *f, guint b, SkimHdFt8Minute *out) {
   return TRUE;
 }
 
+guint64 skim_hd_ft8_skipped(SkimHdFt8 *f) {
+  if (!f) { return 0; }
+  g_mutex_lock(&f->lock);
+  const guint64 v = f->skipped;
+  g_mutex_unlock(&f->lock);
+  return v;
+}
+
 void skim_hd_ft8_drain(SkimHdFt8 *f) {
   g_mutex_lock(&f->lock);
   while (f->pending) { g_cond_wait(&f->idle, &f->lock); }

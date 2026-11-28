@@ -162,6 +162,8 @@ typedef struct {
   GThread      *digi_t;
   volatile gint digi_queued;
   volatile gint digi_dropped;  /* frames, since the start (wraps: deltas as guint) */
+  guint         digi_drop_prev;     /* main loop: at the last minute's end    */
+  guint64       digi_frames_prev;   /* … the band's frames then               */
   volatile gint sched_off;     /* its schedule has it off (or every mode it
                                 * decodes): nothing decodes it               */
   volatile gint mode_off;      /* the modes its schedules have off now
@@ -250,6 +252,7 @@ typedef struct {
   char      *archive_err;      /* the last flush error logged (no repeats)    */
   gint64    minute;            /* the unix minute being collected             */
   guint64   min_frames_prev, min_lost_prev;
+  guint64   min_pipe_drop_prev, min_ft8_skip_prev, min_js8_skip_prev;   /* the losses' counters */
   guint64   min_cpu_prev, min_mode_prev[M_N];  /* CPU at the last minute's end  */
   guint64   min_child_prev;                     /* … the helper programs'        */
   gint64    min_cpu_us;                         /* … and when (0 = not yet)      */
@@ -1724,6 +1727,7 @@ static void stats_minute(Hd *h) {
     const guint64 dt = vs.ticks - h->v4_ticks_prev, ds = vs.skipped - h->v4_skipped_prev;
     h->v4_ticks_prev = vs.ticks;
     h->v4_skipped_prev = vs.skipped;
+    m.glob[SKIM_SG_V4_LATE] = dt ? (float)(100.0 * (double)ds / (double)dt) : NAN;
     if (h->gov && skim_hd_governor_load(h->gov, h->minute, dt ? (double)ds / dt : NAN)) {
       pause_apply(h);
     }
@@ -1792,6 +1796,32 @@ static void stats_minute(Hd *h) {
     m.glob[SKIM_SG_RP_CLIP2] = (float)rm.clips[1];
   }
   h->temp_peak = NAN;
+  {                                            /* what the decoders let go (NaN: none runs) */
+    guint64 fr = 0, dr = 0, pipe = 0;
+    gboolean digi = FALSE, pipes = FALSE;
+    for (guint i = 0; i < h->nb; i++) {
+      Band *b = &h->band[i];
+      for (guint k = 0; k < M_N; k++) {
+        if (b->dec[k].p) { pipes = TRUE; pipe += skim_pipeline_dropped_blocks(b->dec[k].p); }
+      }
+      if (!b->digi_q) { continue; }
+      digi = TRUE;
+      const guint d = (guint)g_atomic_int_get(&b->digi_dropped);
+      const guint64 f = b->frames;
+      dr += d - b->digi_drop_prev;               /* unsigned: a wrap is fine */
+      fr += f >= b->digi_frames_prev ? f - b->digi_frames_prev : 0;
+      b->digi_drop_prev = d;
+      b->digi_frames_prev = f;
+    }
+    m.glob[SKIM_SG_DIGI_DROP] = digi && fr ? (float)(100.0 * (double)dr / (double)fr) : digi ? 0 : NAN;
+    m.glob[SKIM_SG_PIPE_DROP] = pipes && pipe >= h->min_pipe_drop_prev ? (float)(pipe - h->min_pipe_drop_prev) : NAN;
+    h->min_pipe_drop_prev = pipe;
+    const guint64 f8 = skim_hd_ft8_skipped(h->ft8), j8 = skim_hd_js8_skipped(h->js8);
+    m.glob[SKIM_SG_FT8_SKIP] = h->ft8 && f8 >= h->min_ft8_skip_prev ? (float)(f8 - h->min_ft8_skip_prev) : NAN;
+    m.glob[SKIM_SG_JS8_SKIP] = h->js8 && j8 >= h->min_js8_skip_prev ? (float)(j8 - h->min_js8_skip_prev) : NAN;
+    h->min_ft8_skip_prev = f8;
+    h->min_js8_skip_prev = j8;
+  }
   m.glob[SKIM_SG_RADIO] = 0;
   for (guint i = 0; src->streaming && h->cfg.hosts[i]; i++) {
     if (strcmp(h->cfg.hosts[i], src->host) == 0) { m.glob[SKIM_SG_RADIO] = (float)(i + 1); }
@@ -2051,7 +2081,8 @@ static char *web_status(GHashTable *q, SkimHdWebWho who, guint *st, const char *
 static char *stats_public(const char *full) {
   static GRegex *re;
   if (!re) {
-    re = g_regex_new("\"(cpu|cpu_cw|cpu_rtty|lost|rp_load|rp_ovf)\":\\[[^\\]]*\\]", G_REGEX_OPTIMIZE,
+    re = g_regex_new("\"(cpu|cpu_cw|cpu_rtty|lost|rp_load|rp_ovf|digi_drop|pipe_drop|ft8_skip|js8_skip|v4_late)\":"
+                     "\\[[^\\]]*\\]", G_REGEX_OPTIMIZE,
                      0, NULL);
   }
   char *out = re ? g_regex_replace(re, full, -1, 0, "\"\\1\":null", 0, NULL) : NULL;

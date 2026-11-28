@@ -23,7 +23,8 @@
  * dropped from the config loses its history at the next save. Older files
  * are read and carried over: version 1 (no CPU split), 3 (no CPU
  * temperature), 4 (no thermal pauses), 5 (no FT8, no helpers' CPU), 6
- * (no JS8) and 7 (8 bands, no Red Pitaya series) with those empty.
+ * (no JS8), 7 (8 bands, no Red Pitaya series), 8 (no overflows, peaks,
+ * clips) and 9 (no losses) with those empty.
  *
  * Part of skimmer-for-linux. GPL-3.0-or-later.
  */
@@ -73,6 +74,15 @@ typedef enum {
   SKIM_SG_RP_PEAK2,        /* … IN2 (the skimmer's bitstream only)           */
   SKIM_SG_RP_CLIP1,        /* 5.3-ms windows IN1 clipped in, the minute …    */
   SKIM_SG_RP_CLIP2,        /* … IN2 (the skimmer's bitstream only)           */
+  /* what the decoders let go because the machine was behind (v10; Dan,
+   * 2026-11-28: "jak poznám, že některý dekodér zahazuje") — NaN where
+   * nothing of the kind runs */
+  SKIM_SG_DIGI_DROP,       /* % of the minute's IQ the FT8/JS8/WSPR front ends'
+                            * queues dropped (more than 2 s behind)          */
+  SKIM_SG_PIPE_DROP,       /* IQ blocks the CW/RTTY pipelines dropped         */
+  SKIM_SG_FT8_SKIP,        /* FT8/FT4 cycles skipped (the decoders behind)    */
+  SKIM_SG_JS8_SKIP,        /* JS8 periods skipped (the same)                  */
+  SKIM_SG_V4_LATE,         /* % of CW v4's windows skipped (its workers late) */
   SKIM_SG_N,
 } SkimStatsGlobalMetric;
 

@@ -94,6 +94,40 @@ h2.sect { margin: 4px 0 8px; }
 .tile .v { font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 700; }
 .tile .v small { font-size: 12px; color: var(--mut); font-weight: 400; letter-spacing: .04em; }
 .contents { display: contents; }
+/* Statistics' summary (Dan, 2026-11-28: the tiles were a column of numbers
+ * each): a table a mode — now, spots, calls — then the station, then what
+ * the decoders let go in the range */
+.st-sum { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 0;
+  border: 1px solid var(--ln); background: var(--panel); margin-bottom: 14px; }
+@media (max-width: 1100px) { .st-sum { grid-template-columns: 1fr 1fr; } .st-sum .sum-modes { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .st-sum { grid-template-columns: 1fr; } }
+.sum-box { padding: 8px 12px; border-right: 1px solid var(--ln); min-width: 0; }
+.sum-box:last-child { border-right: 0; }
+.sum-box .k { font-size: 11px; color: var(--mut); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 4px; }
+.sum-box .k small { text-transform: none; letter-spacing: .02em; margin-left: 4px; }
+.sum-modes { overflow-x: auto; }
+.sum-t { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.sum-t th { font-size: 11px; font-weight: 400; color: var(--mut); letter-spacing: .12em; text-transform: uppercase;
+  text-align: right; padding: 0 10px 4px; white-space: nowrap; }
+.sum-t th:first-child { text-align: left; padding-left: 0; }
+.sum-t td { padding: 3px 10px; text-align: right; border-top: 1px solid var(--ln); white-space: nowrap; }
+.sum-t td.m { text-align: left; padding-left: 0; font-weight: 700; letter-spacing: .08em; }
+.sum-t td.m i { display: inline-block; width: 12px; height: 8px; margin-right: 7px; vertical-align: 1px; }
+.sum-t td b { font-size: 18px; }
+.sum-t td small { color: var(--mut); margin-left: 4px; }
+.sum-t td.now { text-align: left; }
+.sum-t tr.cw td.m, .sum-t tr.cw td.now b { color: var(--cw); }
+.sum-t tr.rtty td.m, .sum-t tr.rtty td.now b { color: var(--rtty); }
+.sum-t tr.ft8 td.m, .sum-t tr.ft8 td.now b { color: var(--ft8); }
+.sum-t tr.js8 td.m, .sum-t tr.js8 td.now b { color: var(--js8); }
+.sum-t tr.wspr td.m, .sum-t tr.wspr td.now b { color: #e05a5a; }
+.sum-kv { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: 13px; align-items: baseline; }
+.sum-kv span { color: var(--mut); }
+.sum-kv b { font-variant-numeric: tabular-nums; text-align: right; }
+.sum-kv b.ok { color: var(--ok); } .sum-kv b.warn { color: var(--warn); } .sum-kv b.bad { color: var(--bad); }
+.sum-kv b small { color: var(--mut); font-weight: 400; margin-left: 3px; }
+.sum-box > .small { font-size: 12px; margin-top: 6px; }
+.sum-box > .small.ok { color: var(--ok); }
 .tile.hero { grid-column: span 2; background: linear-gradient(90deg, #10251c, var(--panel)); }
 .tile.hero .k { color: var(--hot); }
 .tile.hero .k small { color: var(--mut); margin-left: 4px; letter-spacing: .04em; text-transform: none; }

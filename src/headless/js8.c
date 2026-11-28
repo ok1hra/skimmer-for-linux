@@ -867,6 +867,14 @@ char *skim_hd_js8_frames_json(SkimHdJs8 *j, double dial_hz, gint64 since_ms) {
 }
 
 /* Does receiver b hold one of its dials (its IQ is wanted)? */
+guint64 skim_hd_js8_skipped(SkimHdJs8 *j) {
+  if (!j) { return 0; }
+  g_mutex_lock(&j->lock);
+  const guint64 v = j->skipped;
+  g_mutex_unlock(&j->lock);
+  return v;
+}
+
 gboolean skim_hd_js8_band_used(SkimHdJs8 *j, guint b) {
   return j && b < G_N_ELEMENTS(j->by_band) && j->by_band[b] && j->by_band[b]->len > 0;
 }

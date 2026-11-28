@@ -453,7 +453,7 @@ function renderStatus(d) {
   renderDcw(dc);
   renderV4(d.v4);
   renderArchive(d.archive);
-  if (tab === 'stats') renderDecTile(d);
+  if (tab === 'stats') renderStatsSummary();
 }
 
 // The spot archive (Settings): where today's spots go, what was written.
@@ -895,34 +895,94 @@ on('#spots-y', 'click', (e) => {
   renderStats();
 });
 
-// The CW + RTTY decoders tile: the active decoders (reading running text) now,
-// summed over the bands, CW beside RTTY, of how many channel decoders run — a
-// number fixed by the bands' spans, it tells nothing of the air (live, from
-// the status — the history has no count).
-// A paused mode (adaptive RTTY, the thermal guard) gets no IQ: its decoders
-// are not counted, the small line says how many bands are off and why; with
-// every band of a mode off the number is OFF.
-function renderDecTile(d) {
-  const el = $('#stats-dec');
-  if (!el || !d) return;
-  const all = bandsDecoded(d);
-  const cw = all.filter((b) => b.cw !== false);
-  const rt = all.filter((b) => b.rtty);
-  const n = (list, f) => list.reduce((a, b) => a + (f(b) || 0), 0);
-  const part = (label, cls, list, f) => {
-    if (!list.length) return `<div class="part ${cls}"><div class="n">–</div><div class="l">${label}<small>no band</small></div></div>`;
-    const on = list.filter((b) => !f(b).paused);
-    const off = list.filter((b) => f(b).paused);
+// Statistics' summary (Dan, 2026-11-28: the tiles were a column of numbers
+// each, hard to read): a row a mode — what it does now (live, the status),
+// its spots and the calls it decoded in the range (the history); the
+// station beside it; and what the decoders let go in the range, so a
+// decoder that cannot keep up shows. A paused mode (adaptive RTTY, the
+// thermal guard) gets no IQ: its decoders are not counted, the small line
+// says how many bands are off and why; every band of a mode off is OFF.
+function renderStatsSummary(dd) {
+  const d = dd || stats.data, st = status;
+  if (!d || !$('#stats-modes')) return;
+  const hrs = (d.n * d.step_min) / 60, span = hrs < 48 ? `${fmt(hrs)} h` : `${fmt(hrs / 24)} days`;
+  const all = (mm, k) => (mm ? d.bands.reduce((a, b) => a + sum(mm[k][b] || []), 0) : null);
+  // now (live): CW and RTTY the channel decoders reading a signal, of those
+  // running, the bands and why some are off; FT8/FT4 and JS8 the senders of
+  // the last minute; WSPR the stations of its newest cycle
+  const live = st ? bandsDecoded(st) : [];
+  const cwrt = (list, f) => {
+    if (!list.length) return '–';
+    const on = list.filter((b) => !f(b).paused), off = list.filter((b) => f(b).paused);
     const whys = [...new Set(off.map((b) => f(b).paused))];
     const offTxt = whys.map((w) => `${off.filter((b) => f(b).paused === w).length} off ${pausedShort(w)}`).join(' · ');
-    const num = on.length ? fmt(n(on, (b) => f(b).active))
-      : `<span class="${offClass(whys.includes('thermal') ? 'thermal' : whys[0])}">OFF</span>`;
-    const small = [on.length ? `of ${fmt(n(on, (b) => f(b).decoders))}` : '',
-      on.length ? `${on.length} of ${list.length} band${list.length === 1 ? '' : 's'}` : '', offTxt].filter(Boolean).join(' · ');
-    return `<div class="part ${cls}"><div class="n">${num}</div><div class="l">${label}<small>${small}</small></div></div>`;
+    const n = (g) => on.reduce((a, b) => a + (g(b) || 0), 0);
+    const num = on.length ? fmt(n((b) => f(b).active)) : `<span class="${offClass(whys.includes('thermal') ? 'thermal' : whys[0])}">OFF</span>`;
+    return `<b>${num}</b><small>${[on.length ? `of ${fmt(n((b) => f(b).decoders))} decoders` : '',
+      `${on.length} of ${list.length} band${list.length === 1 ? '' : 's'}`, offTxt].filter(Boolean).join(' · ')}</small>`;
   };
-  el.innerHTML = '<div class="k">CW + RTTY decoders <small>active now</small></div><div class="parts">' +
-    part('CW', 'cw', cw, (b) => b) + part('RTTY', 'rtty', rt, (b) => b.rtty) + '</div>';
+  const rxSum = (o, k) => (o && o.on && o.rx ? o.rx.reduce((a, r) => a + (k(r) || 0), 0) : null);
+  const ft8Now = rxSum(st && st.ft8, (r) => (r.active_ft8 || 0) + (r.active_ft4 || 0));
+  const js8Now = rxSum(st && st.js8, (r) => r.active_js8);
+  const wsNow = rxSum(st && st.wspr, (r) => r.active);
+  const w24 = wspr.data && st && st.wspr && st.wspr.on ? wspr.data : null;
+  const rows = [
+    ['CW', 'cw', live.some((b) => b.cw !== false) || d.cw, cwrt(live.filter((b) => b.cw !== false), (b) => b), d.cw,
+      'channel decoders reading running text (not noise) now, of all those running'],
+    ['RTTY', 'rtty', live.some((b) => b.rtty) || d.rtty, cwrt(live.filter((b) => b.rtty), (b) => b.rtty), d.rtty,
+      'channel decoders reading running text now, of all those running'],
+    ['FT8', 'ft8', ft8Now != null || d.ft8, ft8Now == null ? '–' : `<b>${fmt(ft8Now)}</b><small>senders in the last minute</small>`, d.ft8,
+      'FT8 and FT4: the stations heard sending in the last minute'],
+    ['JS8', 'js8', js8Now != null || d.js8, js8Now == null ? '–' : `<b>${fmt(js8Now)}</b><small>senders in the last minute</small>`, d.js8,
+      'JS8, every submode: the stations heard sending in the last minute'],
+    ['WSPR', 'wspr', wsNow != null, wsNow == null ? '–' : `<b>${fmt(wsNow)}</b><small>stations, its newest cycle</small>`, null,
+      'WSPR: the stations its newest 2-minute cycle decoded'],
+  ].filter((r) => r[2]);
+  const cell = (mm, k, mode) => {
+    if (mode === 'WSPR') {                     // its own list, of 24 h
+      if (!w24) return '–';
+      const v = k === 'spots' ? w24.spots : (w24.stations || []).length;
+      return `${fmt(v)}<small>24 h</small>`;
+    }
+    const v = all(mm, k);
+    return v == null ? '–' : fmt(v);
+  };
+  $('#stats-modes').innerHTML = `<thead><tr><th>mode</th><th style="text-align:left">now</th>` +
+    `<th title="spots sent in the range (FT8, JS8: the stations spotted; WSPR: its decodes of 24 h)">spots, ${span}</th>` +
+    `<th title="calls that came into a band's station list in the range — every call read and validated, spotted or not (heard again after it dropped out: again); FT8, JS8: the senders that appeared, none from the band in the 10 min before; WSPR: its stations of 24 h">calls decoded, ${span}</th></tr></thead><tbody>` +
+    rows.map(([m, cls, , now, mm, tip]) => `<tr class="${cls}"><td class="m"><i class="m-${cls}"></i>${m}</td>` +
+      `<td class="now" title="${esc(tip)}">${now}</td><td>${cell(mm, 'spots', m)}</td><td>${cell(mm, 'stations', m)}</td></tr>`).join('') +
+    '</tbody>';
+  // the station: the telnet feed's clients (now, and over the range), the radio
+  const cl = d.global.clients.filter((v) => v != null), streamed = mean(d.global.streaming);
+  const clNow = st && st.feed_port ? st.feed_clients : null;
+  const kv = (k, v, cls = '', tip = '') => `<span${tip ? ` title="${esc(tip)}"` : ''}>${esc(k)}</span><b class="${cls}">${v}</b>`;
+  $('#stats-station').innerHTML = '<div class="k">Station</div><div class="sum-kv">' +
+    kv('telnet clients now', clNow == null ? '<small>feed off</small>' : fmt(clNow)) +
+    kv(`… mean · busiest, ${span}`, cl.length ? `${fmt(mean(cl), 1)} · ${fmt(Math.max(...cl), 1)}` : '–') +
+    (st && st.rbn ? kv('RBN Aggregator now', fmt(st.rbn.clients)) : '') +
+    kv('radio streamed', streamed == null ? '–' : `${fmt(100 * streamed)}<small>% of the time</small>`) +
+    '</div>';
+  // what the decoders let go in the range (Dan, 2026-11-28): a decoder that
+  // cannot keep up shows here — 0 everywhere is a machine that keeps up
+  const g = d.global, has = (a) => a && a.some((v) => v != null);
+  const worst = (a) => (has(a) ? Math.max(...a.filter((v) => v != null)) : null);
+  const total = (a) => (has(a) ? sum(a.filter((v) => v != null)) : null);
+  const loss = [
+    ['IQ lost on the wire', worst(g.lost), (v) => `${fmt(v, 3)}<small>% worst min</small>`, 'IQ frames lost between the radio and this PC, the worst minute of the range'],
+    ['FT8/JS8/WSPR front ends dropped', worst(g.digi_drop), (v) => `${fmt(v, 2)}<small>% worst min</small>`,
+      'IQ the FT8, JS8 and WSPR front ends could not take: their queue was more than 2 s behind — the worst minute'],
+    ['CW/RTTY decoders dropped', total(g.pipe_drop), (v) => `${fmt(v)}<small>blocks</small>`, 'IQ blocks the CW and RTTY pipelines dropped because their thread was behind'],
+    ['CW v4 windows late', worst(g.v4_late), (v) => `${fmt(v, 1)}<small>% worst min</small>`, 'CW v4 windows its workers could not run in time and skipped — the worst minute (the v4 guard acts on it)'],
+    ['FT8/FT4 cycles skipped', total(g.ft8_skip), (v) => fmt(v), 'cycles not decoded: the next one was ready while it still waited for a decoder'],
+    ['JS8 periods skipped', total(g.js8_skip), (v) => fmt(v), 'periods not decoded: the next one was ready while it still waited for a decoder'],
+    ['Red Pitaya FIFO overflows', total(g.rp_ovf), (v) => fmt(v), 'the board\'s FIFO ran over: it could not send the IQ in time'],
+  ].filter(([, v]) => v != null);
+  const clean = loss.every(([, v]) => v === 0);
+  $('#stats-losses').innerHTML = `<div class="k">Losses <small>${span}</small></div>` + (loss.length
+    ? `<div class="sum-kv">${loss.map(([k, v, f, tip]) => kv(k, f(v), v === 0 ? 'ok' : 'warn', tip)).join('')}</div>` +
+      (clean ? '<div class="small ok">nothing let go — the machine keeps up</div>' : '')
+    : '<div class="mut small">the machine\'s readings are shown on the LAN only</div>');
 }
 // the ladder's rows: the highest band on top, 160 m at the bottom (as a
 // band map stands); a band without a centre keeps its place at the end
@@ -1208,6 +1268,29 @@ function renderCpu(d, x, g) {
       'band with the fewest spots goes OFF until the CPU cools';
   if (g.cpu) renderLoad(x, g);
   renderTemp(x, g);
+  renderLoss(x, g);
+}
+// what the decoders let go, over time (Dan, 2026-11-28): only while the
+// range has any (the LAN only: the machine's readings)
+function renderLoss(x, g) {
+  const nul = x.t.map(() => null), css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const any = (a) => a && a.some((v) => v);
+  const layers = [
+    { name: 'CW/RTTY blocks dropped', color: modeColor('cw'), values: g.pipe_drop || nul },
+    { name: 'FT8/FT4 cycles skipped', color: modeColor('ft8'), values: g.ft8_skip || nul },
+    { name: 'JS8 periods skipped', color: modeColor('js8'), values: g.js8_skip || nul },
+    { name: 'Red Pitaya FIFO overflows', color: css('--bad'), values: g.rp_ovf || nul },
+  ].filter((l) => any(l.values));
+  const dd = g.digi_drop || nul;
+  $('#card-loss').hidden = !layers.length && !any(dd);
+  if ($('#card-loss').hidden) return;
+  const right = Charts.seriesColor(7);
+  $('#legend-loss').innerHTML = layers.map((l) => `<span><i style="background:${l.color}"></i>${esc(l.name)}</span>`).join('') +
+    `<span><i class="line" style="border-color:${right};opacity:1"></i>FT8/JS8/WSPR front ends dropped, worst minute (right)</span>`;
+  const tot = x.t.map((_, i) => (layers.every((l) => l.values[i] == null) ? null : layers.reduce((a, l) => a + (l.values[i] || 0), 0)));
+  Charts.area($('#chart-loss'), x, layers.length ? layers : [{ name: '', color: 'transparent', values: x.t.map(() => 0) }],
+    layers.length ? tot : x.t.map(() => 0), (v) => fmt(v), 'let go, all',
+    { name: 'front ends dropped, worst minute', values: dd, color: right, fmtV: (v) => `${fmt(v, 2)} %`, fmtTick: (v) => `${+v.toPrecision(2)} %` });
 }
 function renderLoad(x, g) {
   const cpuCw = g.cpu_cw || g.cpu.map(() => null), cpuRt = g.cpu_rtty || g.cpu.map(() => null);
@@ -1249,29 +1332,10 @@ function renderTemp(x, g) {
 }
 function renderStatsTables(d) {
 
-  // CW, RTTY, FT8 and JS8 one under the other — in the tiles and in every table cell
+  // CW, RTTY, FT8 and JS8 one under the other in every table cell
   const modes = [['CW', d.cw], ...(d.rtty ? [['RTTY', d.rtty]] : []), ...(d.ft8 ? [['FT8', d.ft8]] : []),
     ...(d.js8 ? [['JS8', d.js8]] : [])];
-  const all = (mm, k) => d.bands.reduce((a, b) => a + sum(mm[k][b]), 0);
-  const tileM = (k, f, unit = '', title = '') => `<div class="tile"${title ? ` title="${esc(title)}"` : ''}><div class="k">${esc(k)}</div>` +
-    modes.map(([l, mm]) => `<div class="v ml ${l.toLowerCase()}">${f(mm)} <small>${l}${unit ? ` · ${esc(unit)}` : ''}</small></div>`).join('') + '</div>';
-  const streamed = mean(d.global.streaming);
-  renderDecTile(status);
-  // telnet clients: now (live), and the range's mean and busiest bucket
-  const cl = d.global.clients.filter((v) => v != null);
-  const clNow = status && status.feed_port ? status.feed_clients : null;
-  $('#stats-tiles').innerHTML = [
-    tileM('spots', (mm) => fmt(all(mm, 'spots')), `in ${stats.hours} h`),
-    tileM('calls decoded', (mm) => fmt(all(mm, 'stations')), '',
-          'calls that came into a band\'s station list in the range — every call the decoder read and ' +
-          'validated, spotted or not (a call heard again after it dropped out counts again); FT8, JS8: the ' +
-          'senders that appeared, none from the band in the 10 min before'),
-    `<div class="tile" title="clients on the telnet feed (the skimmer server's port)"><div class="k">telnet clients</div>` +
-      `<div class="v">${clNow == null ? '<span class="mut">feed off</span>' : fmt(clNow)} <small>now</small></div>` +
-      `<div class="v ml">${cl.length ? fmt(mean(cl), 1) : '–'} <small>mean · busiest ${cl.length ? fmt(Math.max(...cl), 1) : '–'}</small></div></div>`,
-    tile('radio streamed', streamed == null ? '–' : fmt(100 * streamed),
-         streamed == null ? 'no data' : '% of the recorded time'),
-  ].join('');
+  renderStatsSummary(d);
 
   const hrs = (d.n * d.step_min) / 60;
   // the range in words, for the heads: "24 h", "7 days", and when a past window

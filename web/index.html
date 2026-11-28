@@ -121,9 +121,10 @@
         title="the night at the station shaded under the charts (from its locator, else its call's country): soft at dusk and dawn; over months the share of the night">grayline</button></span>
       <span class="mut" id="stats-note"></span>
     </div>
-    <div class="tiles">
-      <div id="stats-dec" class="tile hero" title="active decoders now, all bands: channel decoders reading running text (not noise), of all those running; a band whose mode is paused (adaptive RTTY, the thermal guard) gets no IQ and is not counted"></div>
-      <div id="stats-tiles" class="contents"></div>
+    <div class="st-sum">
+      <div class="sum-box sum-modes"><table class="sum-t" id="stats-modes"></table></div>
+      <div class="sum-box" id="stats-station"></div>
+      <div class="sum-box" id="stats-losses"></div>
     </div>
     <div class="chart-card">
       <div class="chart-h"><h2>Spots per hour, by band</h2>
@@ -156,6 +157,9 @@
       <p class="sub mut" id="cpu-sub">CPU in % of one core (left), what the CW and RTTY decoders take of it; IQ frames lost on the wire, % in the worst minute of each bucket (right); below, the hottest CPU sensor in the hottest minute of each bucket</p>
       <div id="cpu-load"><div class="legend" id="legend-cpu"></div><div class="chart" id="chart-cpu"></div></div>
       <div class="legend" id="legend-temp"></div><div class="chart" id="chart-temp"></div></div>
+    <div class="chart-card" id="card-loss" hidden><h2>What the decoders let go</h2>
+      <p class="sub mut">when the machine was behind: IQ blocks the CW/RTTY decoders dropped, FT8/FT4 cycles and JS8 periods skipped, the Red Pitaya's FIFO overflows (stacked, left); the FT8/JS8/WSPR front ends' IQ dropped, % in the worst minute (right). Shown while the range has any</p>
+      <div class="legend" id="legend-loss"></div><div class="chart" id="chart-loss"></div></div>
     <div class="chart-card" id="card-rp" hidden><h2>Red Pitaya <span class="mut" id="rp-card-sub"></span></h2>
       <div class="tiles rp-tiles" id="rp-tiles"></div>
       <div class="rp-slots" id="rp-slots" hidden></div>
