@@ -2950,6 +2950,29 @@ static gboolean spot_json(const SkimHdSpot *s, gpointer user) {
   return TRUE;
 }
 
+/* The map's centre for a viewer (Dan, 2026-11-28): the locator's text stays
+ * its square from outside, but a map on the square's centre sat up to ~70 km
+ * off the station. So the centre goes as numbers of its own: the locator's
+ * whole (its subsquare's centre) to the LAN and a manager; from outside the
+ * centre of a cell of 3 × 3 subsquares (15' × 7.5', ~18 × 14 km at 50° N)
+ * — the map is right to a few pixels, and the subsquare cannot be read from
+ * it. A 4-character locator: the square's centre for everyone. FALSE: no
+ * locator. */
+static gboolean map_centre(const char *loc, gboolean exact, double *lat, double *lon) {
+  if (!loc || strlen(loc) < 4) { return FALSE; }
+  const int a = g_ascii_toupper(loc[0]) - 'A', b = g_ascii_toupper(loc[1]) - 'A';
+  if (a < 0 || a > 17 || b < 0 || b > 17 || !g_ascii_isdigit(loc[2]) || !g_ascii_isdigit(loc[3])) { return FALSE; }
+  *lon = a * 20.0 - 180.0 + (loc[2] - '0') * 2.0 + 1.0;
+  *lat = b * 10.0 - 90.0 + (loc[3] - '0') + 0.5;
+  if (strlen(loc) < 6) { return TRUE; }
+  int x = g_ascii_toupper(loc[4]) - 'A', y = g_ascii_toupper(loc[5]) - 'A';
+  if (x < 0 || x > 23 || y < 0 || y > 23) { return TRUE; }
+  if (!exact) { x = x / 3 * 3 + 1; y = y / 3 * 3 + 1; }    /* the middle subsquare of its cell */
+  *lon += (x + 0.5) / 12.0 - 1.0;
+  *lat += (y + 0.5) / 24.0 - 0.5;
+  return TRUE;
+}
+
 /* GET /api/spots?minutes=N: newest first, each with its band. */
 static char *web_spots(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
   const gboolean may = who == SKIM_HD_WEB_MANAGER;
@@ -2963,7 +2986,14 @@ static char *web_spots(GHashTable *q, SkimHdWebWho who, guint *st, const char **
                          ",\"call\":\"", now, minutes);
   skim_json_append(o, h->cfg.feed_call ? h->cfg.feed_call : "");
   /* the locator whole for a manager, its square for everyone else */
-  g_string_append_printf(o, "\",\"locator\":\"%.*s\",\"spots\":[", may ? 6 : 4, h->cfg.locator);
+  g_string_append_printf(o, "\",\"locator\":\"%.*s\"", may ? 6 : 4, h->cfg.locator);
+  double clat, clon;
+  if (map_centre(h->cfg.locator, who != SKIM_HD_WEB_PUBLIC, &clat, &clon)) {
+    char la[G_ASCII_DTOSTR_BUF_SIZE], lo[G_ASCII_DTOSTR_BUF_SIZE];
+    g_string_append_printf(o, ",\"centre\":{\"lat\":%s,\"lon\":%s}",
+                           g_ascii_formatd(la, sizeof la, "%.4f", clat), g_ascii_formatd(lo, sizeof lo, "%.4f", clon));
+  }
+  g_string_append(o, ",\"spots\":[");
   SpotsJson j = { h, o, now, minutes, 0 };
   skim_hd_spotlog_foreach_newest(h->spot_log, spot_json, &j);
   g_string_append(o, "]}");

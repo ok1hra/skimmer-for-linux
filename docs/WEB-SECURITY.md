@@ -91,7 +91,12 @@ The station's locator goes to a viewer as its square only — the first
 four characters (JN18), in `status.json` and `/api/spots` (and
 `status.json`'s `wspr` and `pskreporter` blocks, for a manager too: the
 Settings form has the whole one): a six-character locator is a few kilometres, nearly an address. A manager
-gets it whole there too, so the map sits on the station itself.
+gets it whole there too. The map's centre goes apart, as numbers
+(`/api/spots` `centre`, 2026-11-28 at Dan's request — a map on the square's
+centre sat up to ~70 km off the station): the locator whole to a manager
+and the LAN, from outside the centre of its cell of 3 × 3 subsquares
+(15' × 7.5', ~18 × 14 km at 50° N; at most ~8 km off). The map is right to
+a few pixels, and neither the page nor its data say the subsquare.
 
 Each answer carries a Content-Security-Policy (the page's own scripts,
 styles, fonts and sockets only; no framing), `X-Frame-Options: DENY`,

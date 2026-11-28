@@ -6,8 +6,9 @@
 // AUTO zooms to about 2000 km and widens as far as the farthest spot shown,
 // so the end stations stay on the map (a ladder of steps, so it does not
 // twitch at every refresh); the wheel takes over, AUTO gives it back. The
-// centre is the station's locator (Settings; a manager gets it whole, the
-// public page its first four characters only), or without one the DXCC of the station's call, or
+// centre is the station's locator (Settings; /api/spots gives it as numbers:
+// whole on the LAN, from outside a cell of 3 × 3 subsquares — its text there
+// is the square, four characters), or without one the DXCC of the station's call, or
 // Paris (JN18) without either. A spot is placed by its DXCC
 // (the prefix's label point), so the spots of one country share a point:
 // they are fanned out around it, a dot each. The cursor reads azimuth,
@@ -100,18 +101,20 @@ const SkMap = (() => {
   delete opt.center;                               // a typed-in centre (before v0.8.4) is gone
   const save = () => { try { localStorage.setItem('skmap', JSON.stringify(opt)); } catch (e) { /* private window */ } };
   let visitorCall = '';
-  let el = null, home = '', homeCall = '', spots = [], view = null, baseKey = '', base = null, grayKey = '', gray = null;
+  let el = null, home = '', homeCall = '', homeLL = null, spots = [], view = null, baseKey = '', base = null, grayKey = '', gray = null;
 
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  // the centre: the locator, else the call's DXCC, else Paris — and what it is
-  function centerFor(loc, call) {
+  // the centre: the server's (ll — the locator to the precision this viewer
+  // gets), else the locator, else the call's DXCC, else Paris — and what it is
+  function centerFor(loc, call, ll) {
+    if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lon)) return { ll: { lat: ll.lat, lon: ll.lon }, what: loc || 'the station' };
     const l = locToLL(loc);
     if (l) return { ll: l, what: loc };
     const d = call && locate(call);
     if (d) return { ll: { lat: d.lat, lon: d.lon }, what: `${d.name} — ${call}'s DXCC (no locator in Settings)` };
     return { ll: locToLL('JN18'), what: 'JN18 (Paris — no locator and no call in Settings)' };
   }
-  function centerOf() { return centerFor(home, homeCall); }
+  function centerOf() { return centerFor(home, homeCall, homeLL); }
   function centerLL() { return centerOf().ll; }
 
   // ---- projection for the current view ----------------------------------------------------
@@ -605,9 +608,12 @@ const SkMap = (() => {
   }
 
   // spots: [{ call, khz, mode, snr, band, age, hi }] — placed here by their DXCC;
-  // station: { locator, call, visitor } — the centre, and the visitor signed in (or none)
+  // station: { locator, centre, call, visitor } — the centre, and the visitor signed in (or none)
   function update(list, station) {
-    if (station) { home = station.locator || ''; homeCall = station.call || ''; visitorCall = station.visitor || ''; }
+    if (station) {
+      home = station.locator || ''; homeLL = station.centre || null;
+      homeCall = station.call || ''; visitorCall = station.visitor || '';
+    }
     spots = list.map((s) => ({ ...s, where: s.where !== undefined ? s.where : locate(s.call) }));
     draw();
   }

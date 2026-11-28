@@ -656,7 +656,9 @@ setInterval(loadUpd, 10 * 60 * 1000);
 // map, the cluster and the ladder at the next poll — also when a fetch fails
 // or the page was in another tab for a while.
 const SPOT_MAX_AGE_S = 30 * 60;
-const spots = { raw: [], list: [], at: 0, skew: 0, locator: '', call: '' };
+// centre: the map's (/api/spots: the locator whole on the LAN, a cell of
+// 3 × 3 subsquares from outside — the locator's text is its square there)
+const spots = { raw: [], list: [], at: 0, skew: 0, locator: '', call: '', centre: null };
 window.spots = spots;
 let mapMounted = false;
 function ageSpots(fresh) {
@@ -670,6 +672,7 @@ async function refreshSpots(force) {
   spots.at = Date.now();
   const d = await getJSON(`api/spots?minutes=${SPOT_MAX_AGE_S / 60}`);
   spots.locator = d.locator;
+  spots.centre = d.centre || null;
   spots.call = d.call;
   spots.skew = d.now - Date.now() / 1000;
   spots.raw = d.spots;
@@ -736,7 +739,7 @@ function mapDraw() {
     if (!o || (s.t != null && o.t != null ? s.t > o.t : s.age < o.age)) last.set(s.call, s);
   }
   SkMap.update([...last.values()].map((s) => ({ ...s, hi: s.call === mapShown.marked })),
-               { locator: spots.locator, call: spots.call, visitor: visitor.call });
+               { locator: spots.locator, centre: spots.centre, call: spots.call, visitor: visitor.call });
 }
 // A click on an eye (a mode in the legend, a band, a continent over the heat
 // map) opens a small menu by it (Dan, 2026-11-28): OFF — this one out (ON
@@ -814,7 +817,7 @@ function renderSpots() {
       renderAge();
     });
     mapMounted = true;
-    SkMap.update([], { locator: spots.locator, call: spots.call, visitor: visitor.call });   // the centre before the rows
+    SkMap.update([], { locator: spots.locator, centre: spots.centre, call: spots.call, visitor: visitor.call });   // the centre before the rows
   }
   const bands = status ? status.bands.map((b) => b.band) : [];
   const workers = status && status.hub ? status.hub.workers.map((w) => w.name) : [];

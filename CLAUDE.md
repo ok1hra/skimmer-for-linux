@@ -343,8 +343,11 @@ here; what was done and why is in git.
   machine — DNS rebinding): Settings and Log (cut out of index.html for the
   others), /api/config, /api/log, /api/skimmers, every POST; viewers get a
   status.json without addresses, paths and switches; the locator leaves
-  the skimmer as its square only (4 characters, everyone — the map's
-  centre, else the call's DXCC). A blank config value is the default (the
+  the skimmer as its square only (4 characters, everyone but a manager);
+  the map's centre goes apart as numbers (`/api/spots` `centre`,
+  `map_centre()`, 2026-11-28, Dan): the locator whole for a manager and
+  the LAN, from outside its cell of 3 × 3 subsquares (~18 × 14 km) — else
+  the call's DXCC. A blank config value is the default (the
   form sends empty fields; `given()` in config.c). Settings → Bands lists
   the Rate's segments as CW Skimmer has them (45.5/91/182 kHz from each
   band's low edge, `segments()` in app.js; a second one is `80m-2`), up to
