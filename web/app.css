@@ -210,6 +210,14 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 .map-read .spot { flex-basis: 100%; letter-spacing: .02em; }
 .map-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: 12px; letter-spacing: .04em; flex-wrap: wrap; }
 @media (max-width: 1000px) { .st-top { grid-template-columns: 1fr !important; } .st-map { border-right: 0; } .st-split { display: none; } }
+/* back to the top: once the page is scrolled, on the line between the map
+ * and the bands at the window's bottom edge (one column: at the right) */
+.to-top { position: fixed; bottom: 14px; z-index: 6; width: 34px; height: 34px; margin-left: -17px; padding: 0;
+  display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid var(--ln2);
+  background: var(--deep); color: var(--hot); cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.5); opacity: .9; }
+.to-top:hover, .to-top:focus-visible { opacity: 1; border-color: var(--hot); }
+.to-top.one { left: auto !important; right: 16px; margin-left: 0; }
+.to-top[hidden] { display: none; }
 
 /* ---- the status page: the band ladder and readouts ---- */
 .ladder { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }

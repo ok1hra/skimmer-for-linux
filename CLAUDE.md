@@ -318,7 +318,9 @@ here; what was done and why is in git.
   hands them to the feed's tap only, `skim_rbn_feed_spot_phased`, the line
   unchanged; /api/spots `phase`, `phase_a`, spots.tsv an 8th field); the map's wheel zooms only inside
   its circle; a newly opened page starts on Status (the tab is kept in
-  sessionStorage, for a reload); About (a `<dialog>`, everyone) names the
+  sessionStorage, for a reload); scrolled, an arrow up (`#to-top`) on the
+  line between the map and the bands at the window's bottom edge (one
+  column: at the right) takes the page back to its top; About (a `<dialog>`, everyone) names the
   authors and decoders, README's Credits every licence;
   the table's status column says what a worker or a guard does
   with the band; statistics (`stats.c`, three

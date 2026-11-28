@@ -715,7 +715,7 @@ placeDxc();
     if (!dragging) return;
     const w = set(e.clientX - top.getBoundingClientRect().left);
     cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => { if (typeof SkMap !== 'undefined') SkMap.redraw(); });
+    raf = requestAnimationFrame(() => { if (typeof SkMap !== 'undefined') SkMap.redraw(); toTop(); });
     try { localStorage.setItem('skimmer-mapw', String(w)); } catch (err) { /* private */ }
   });
   const end = () => { dragging = false; handle.classList.remove('on'); };
@@ -726,6 +726,30 @@ placeDxc();
     try { localStorage.removeItem('skimmer-mapw'); } catch (err) { /* private */ }
     if (typeof SkMap !== 'undefined') SkMap.redraw();
   });
+})();
+
+// Back to the top (Dan, 2026-11-28): once the Status page is scrolled, an
+// arrow on the line between the map and the bands, at the window's bottom
+// edge — it stays there over the DX cluster below, so the way up is always
+// at hand; one column (a narrow window, no line): at the right.
+const toTop = (() => {
+  const btn = $('#to-top'), map = $('.st-map');
+  let raf = 0;
+  const place = () => {
+    raf = 0;
+    if (!btn || !map) return;
+    const show = tab === 'status' && window.scrollY > 120;
+    btn.hidden = !show;
+    if (!show) return;
+    const r = map.getBoundingClientRect(), one = getComputedStyle(map).borderRightStyle === 'none' || r.right > innerWidth - 40;
+    btn.classList.toggle('one', one);
+    btn.style.left = one ? '' : `${Math.round(r.right - 0.5)}px`;
+  };
+  const ask = () => { if (!raf) raf = requestAnimationFrame(place); };
+  addEventListener('scroll', ask, { passive: true });
+  addEventListener('resize', ask);
+  if (btn) btn.addEventListener('click', () => { window.scrollTo({ top: 0, behavior: 'smooth' }); btn.blur(); });
+  return ask;
 })();
 
 // What the DX cluster shows goes to the map (its filters are the page's: the
@@ -827,7 +851,8 @@ function renderSpots() {
 }
 
 tabs.status = {
-  enter() { if (status) refreshSpots(true).catch(() => ageSpots(false)); },
+  enter() { toTop(); if (status) refreshSpots(true).catch(() => ageSpots(false)); },
+  leave() { toTop(); },
   async refresh() {
     renderStatus(await getJSON('status.json'));
     if (tab === 'status') refreshSpots().catch(() => ageSpots(false));
