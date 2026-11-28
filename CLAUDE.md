@@ -618,6 +618,8 @@ src/headless/ the product layer: config (headless.ini, one parser), source
 rp/agent/     skimmer-rp: the agent on the Red Pitaya (C, POSIX, static armhf)
 rp/spike/     rp-spike: measurements on the board (F0), its PC-side scripts
 web/          the web page (HTML, CSS, JS — built in as a GResource)
+logo/         the IonoSpotter logo (SVG); the GResource serves the icon (top
+              left, a card on hover) and -logo-dark (the sign-in) as logo/…
 src/headless_main.c  skimmer-headless: multi-band, no GUI (HPSDR P1 → N pipelines)
 weights/      learned weights built into skimmer-headless (feed-gate.ini)
 tests/golden/ the golden gate: real-air replay, byte for byte

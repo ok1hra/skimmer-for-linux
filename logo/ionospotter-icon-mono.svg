@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>IonoSpotter</title>
+  <defs>
+    <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" rx="14" fill="#fff"/>
+      <g fill="none" stroke="#000">
+        <circle cx="32" cy="104" r="90" stroke-width="5"/>
+        <circle cx="32" cy="104" r="56" stroke-width="2.5"/>
+        <polyline points="11,52.1 32,16.5 53,52.1" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+      </g>
+      <circle cx="53" cy="52.1" r="7.5" fill="#fff"/>
+      <circle cx="53" cy="52.1" r="5.5" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="64" height="64" fill="currentColor" mask="url(#m)"/>
+</svg>

@@ -36,6 +36,17 @@ header { display: flex; align-items: stretch; gap: 22px; padding: 0 18px; min-he
          border-bottom: 1px solid var(--ln); background: var(--deep); position: sticky; top: 0; z-index: 5;
          flex-wrap: wrap; }
 .title { display: flex; align-items: center; gap: 8px; }
+/* the IonoSpotter icon in the top left corner, on every tab; what it is in a
+   card under it on hover (or keyboard focus) */
+.brand { position: relative; display: flex; align-items: center; margin-right: -10px; outline: none; }
+.brand img { display: block; width: 30px; height: 30px; }
+.brand:focus-visible img { outline: 2px solid var(--hot); outline-offset: 2px; border-radius: 7px; }
+.brand-tip { position: absolute; top: 100%; left: 0; z-index: 30; width: max-content;
+  max-width: min(380px, calc(100vw - 36px)); padding: 8px 12px; background: var(--panel); border: 1px solid var(--ln2);
+  box-shadow: 0 6px 18px rgba(0,0,0,.45); color: var(--fg); font-size: 14px; line-height: 1.4; letter-spacing: .02em;
+  opacity: 0; visibility: hidden; transition: opacity .12s, visibility 0s .12s; pointer-events: none; }
+.brand-tip b { color: var(--hot); }
+.brand:hover .brand-tip, .brand:focus-visible .brand-tip { opacity: 1; visibility: visible; transition-delay: .15s, .15s; }
 .unsaved { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 -18px;
            padding: 6px 18px; background: var(--warn); color: #111; font-size: 14px; letter-spacing: .02em; }
 .unsaved[hidden] { display: none; }
@@ -405,6 +416,7 @@ button:disabled { opacity: .45; cursor: default; }
           align-items: center; justify-content: center; padding: 16px; }
 #signin form { background: var(--panel); border: 1px solid var(--ln2); padding: 22px 24px; width: 100%;
                max-width: 420px; }
+#signin .signin-logo { display: block; height: 40px; width: auto; max-width: 100%; margin: 0 auto 16px; }
 #signin h2 { margin: 0 0 6px; font-size: 18px; letter-spacing: .04em; }
 #signin .signin-row { display: flex; gap: 8px; margin: 14px 0 6px; }
 #signin input { flex: 1; min-width: 0; font: inherit; font-size: 20px; letter-spacing: .08em; padding: 6px 10px;
@@ -885,6 +897,15 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 /* basic / advanced settings (Dan, 2026-11-27): the expert ones hidden, their values kept */
 #settings:not(.adv-on) .adv { display: none !important; }
 .adv-tg { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mut); cursor: pointer; }
+/* the bar's two ways in, stressed (Dan, 2026-11-28): the guide a filled button,
+   "advanced settings" a switch in capitals, green while on */
+.wz-start #wz-open { margin: 0; padding: 6px 16px; font-size: 14px; font-weight: 700; letter-spacing: .08em;
+  text-transform: uppercase; background: var(--hot); border-color: var(--hot); color: var(--hot-ink); }
+.wz-start #wz-open:hover { filter: brightness(1.12); box-shadow: 0 0 10px color-mix(in srgb, var(--hot) 45%, transparent); }
+.wz-start .adv-tg { padding: 5px 12px; border: 1px solid var(--ln2); background: var(--deep); color: var(--fg);
+  font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.wz-start .adv-tg:hover { border-color: var(--hot); }
+.wz-start .adv-tg:has(input:checked) { border-color: var(--hot); color: var(--hot); }
 .find-r { margin: 4px 0 2px; }
 .radio-list { display: grid; gap: 4px; margin: 6px 0; }
 .radio-row { text-align: left; background: var(--deep); border: 1px solid var(--ln); color: var(--fg); padding: 6px 10px; cursor: pointer; font: inherit; font-size: 13px; }

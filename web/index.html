@@ -26,6 +26,9 @@
 </head>
 <body>
 <header>
+  <span class="brand" tabindex="0" aria-describedby="brand-tip"><img src="logo/ionospotter-icon.svg" alt="IonoSpotter"
+    width="30" height="30"><span id="brand-tip" class="brand-tip" role="tooltip"><b>IonoSpotter</b> — multi-mode,
+    multi-band phased SDR spotter with neural decoders and a web receiver, for Linux</span></span>
   <div class="title" title="Skimmer for Linux">
     <h1 id="call">SKIMMER</h1><span id="version"></span>
     <a id="feed-address" class="feed-address" hidden title="the spot feed: connect with telnet"></a>
@@ -57,6 +60,7 @@
 </header>
 
 <div id="signin" hidden><form id="signin-form">
+  <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
   <h2>Who is watching?</h2>
   <p class="mut">This skimmer's page is for radio amateurs. Enter your callsign to see it.</p>
   <div class="signin-row"><input name="call" id="signin-call" class="upper" placeholder="YOURCALL" maxlength="15"
