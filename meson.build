@@ -606,6 +606,15 @@ skimmer_governor_test = executable('skimmer-governor-test',
 )
 test('governor', skimmer_governor_test, timeout : 30)
 
+# [cpu]: the CPU's turbo and top frequency on a stand-in sysfs — read, set,
+# clamped, refused without the right, the one-time root command.
+skimmer_cpu_ctl_test = executable('skimmer-cpu-ctl-test',
+  ['src/cpu_ctl_test.c', 'src/headless/cpu_ctl.c'],
+  include_directories : [include_directories('src'), engine_inc],
+  dependencies : engine_deps,
+)
+test('cpu-ctl', skimmer_cpu_ctl_test, timeout : 30)
+
 # The visitors: the callsign check, the signed cookie, visits and what they
 # watched, the refused sign-ins and their cap, the web's sign-in gate.
 skimmer_visitors_test = executable('skimmer-visitors-test',
@@ -687,6 +696,7 @@ headless_sources = files(
   'src/headless/record.c',          # [record]: a band's IQ to disk
   'src/headless/scp_update.c',      # MASTER.SCP updater
   'src/headless/service.c',         # --install-service: the systemd user unit
+  'src/headless/cpu_ctl.c',         # [cpu]: the CPU's turbo and top frequency
   'src/headless/skimsrv.c',         # CW Skimmer Server's bands, from its SkimSrv.ini
   'src/headless/source.c',          # IQ sources: the interface
   'src/headless/source_hpsdr_p1.c', # … a Red Pitaya (HPSDR P1)

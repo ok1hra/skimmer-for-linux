@@ -406,6 +406,12 @@ table.dxc { border-collapse: collapse; width: 100%; background: var(--well); fon
 .fmenu.eyemenu .fm-act button:hover, .fmenu.eyemenu .fm-act button:focus-visible { border-color: var(--fg); }
 
 /* ---- settings ---- */
+/* Settings → System → CPU: what the CPU runs at now, the one-time command */
+.cpu-state { font-size: 13px; color: var(--mut); margin: 4px 0 6px; }
+.cpu-state b { color: var(--fg); font-weight: 400; }
+.cpu-state code { display: block; margin: 4px 0; padding: 6px 8px; background: var(--deep); border: 1px solid var(--ln2);
+  font: 12px var(--mono), monospace; white-space: pre-wrap; word-break: break-all; color: var(--fg); user-select: all; }
+.cpu-state button { font: inherit; font-size: 12px; padding: 1px 8px; border: 1px solid var(--ln2); background: none; color: var(--fg); cursor: pointer; }
 /* Settings → Feed: where each mode goes (a column a destination) */
 .routes-fs { grid-column: 1 / -1; }
 .routes-wrap { overflow-x: auto; }

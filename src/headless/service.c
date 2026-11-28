@@ -1,5 +1,6 @@
 /* service.c — see service.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
 #include "service.h"
+#include "cpu_ctl.h"
 
 #include <errno.h>
 #include <glib/gstdio.h>
@@ -196,6 +197,39 @@ static void rmem_offer(void) {
          now / 1024);
 }
 
+/* The CPU's switches ([cpu]: turbo, top frequency) are root's: offered as
+ * rmem_max is — a tmpfiles rule that lets this user's group write them at
+ * every boot (nothing without a yes). */
+static void cpu_offer(void) {
+  SkimHdCpu c;
+  skim_hd_cpu_read(&c);
+  char *cmd = c.writable ? NULL : skim_hd_cpu_grant_command();
+  if (!cmd) { return; }
+  printf("\nThe CPU's turbo and top frequency ([cpu], Settings → System → CPU) are root's to\n"
+         "set. This lets the skimmer set them (now and at every boot):\n  %s\n", cmd);
+  if (isatty(STDIN_FILENO) && isatty(STDOUT_FILENO)) {
+    printf("Allow it now (sudo asks for your password)? [y/N] ");
+    fflush(stdout);
+    char line[16] = "";
+    if (fgets(line, sizeof(line), stdin) && (line[0] == 'y' || line[0] == 'Y')) {
+      const char *argv[] = { "/bin/sh", "-c", cmd, NULL };
+      gint status = 0;
+      GError *err = NULL;
+      if (!g_spawn_sync(NULL, (char **)argv, NULL, G_SPAWN_CHILD_INHERITS_STDIN, NULL, NULL, NULL, NULL,
+                        &status, &err)) {
+        printf("  could not run it (%s) — run it yourself\n", err->message);
+        g_clear_error(&err);
+      } else {
+        skim_hd_cpu_read(&c);
+        printf("  %s\n", c.writable ? "done: the skimmer may set them" : "not allowed — run it yourself");
+      }
+    } else {
+      printf("  not allowed — Settings → System → CPU shows the command\n");
+    }
+  }
+  g_free(cmd);
+}
+
 gboolean skim_hd_service_install(const char *exe, const char *config, GError **error) {
   char *unit = unit_path(), *env = env_path();
   char *dir = g_path_get_dirname(unit), *edir = g_path_get_dirname(env);
@@ -227,6 +261,7 @@ gboolean skim_hd_service_install(const char *exe, const char *config, GError **e
              "  loginctl enable-linger %s\n", g_get_user_name());
     }
     rmem_offer();
+    cpu_offer();
   }
   g_free(text);
   g_free(dir);

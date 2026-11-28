@@ -307,6 +307,17 @@ skimmer says so in its log at the start, and the Status page shows the
 command to the users of this PC and its LAN (never to visitors from
 outside). Restart the skimmer after setting it.
 
+**The CPU's turbo and top frequency** (optional; Settings → System → CPU,
+`[cpu] turbo=off`, `max_mhz=`): a PC that runs hot decodes as well a
+little slower, and its thermal guard then pauses fewer bands. The skimmer
+sets them at its start and leaves them so. The switches belong to root:
+once, as root, this lets your user write them at every boot (Settings →
+System shows the command for your machine, `--install-service` offers it):
+
+```sh
+printf '%s\n' 'z /sys/devices/system/cpu/intel_pstate/no_turbo 0664 root YOURGROUP -' 'z /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq 0664 root YOURGROUP -' | sudo tee /etc/tmpfiles.d/skimmer-cpu.conf >/dev/null && sudo systemd-tmpfiles --create /etc/tmpfiles.d/skimmer-cpu.conf
+```
+
 Then [First start](#first-start): your call, the clock correction. Without
 FUSE (no `/dev/fuse` or `fusermount`), set `APPIMAGE_EXTRACT_AND_RUN=1`. Run
 `--install-service` again after moving the file.

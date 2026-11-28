@@ -126,6 +126,11 @@ static const char DEFAULT_CONFIG[] =
   "# waterfall) in ~/.local/state/skimmer-for-linux/visitors.tsv, the refused\n"
   "# sign-ins in visitors-failed.tsv. free_from empty = the private networks\n"
   "login=true\nfree_from=\n"
+  "\n[cpu]\n# the CPU's turbo (on / off) and its top frequency (max_mhz; 0 = the CPU's\n"
+  "# own) — set at each start, left so; empty = left as they are. A hot PC\n"
+  "# decodes as well a little slower. The switches are root's: once, as root,\n"
+  "# Settings → System → CPU (or --install-service) gives this user the right\n"
+  "#turbo=off\n#max_mhz=\n"
   "\n[thermal]\n# the thermal guard: while the hottest CPU sensor, averaged over\n"
   "# average_min minutes, is over limit_c now and for 3 of the last 5 minutes\n"
   "# (a dip under it does not start the count again), the band with the\n"
@@ -1182,6 +1187,28 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
   }
 
   {
+    /* [cpu] (cpu_ctl.h): empty = left as it is; the start sets them */
+    h->cpu_turbo = -1;
+    h->cpu_max_mhz = -1;
+    if (given(kf, "cpu", "turbo", NULL)) {
+      char *t = g_key_file_get_string(kf, "cpu", "turbo", NULL);
+      g_strstrip(t);
+      if (!g_ascii_strcasecmp(t, "on") || !g_ascii_strcasecmp(t, "true")) { h->cpu_turbo = 1; }
+      else if (!g_ascii_strcasecmp(t, "off") || !g_ascii_strcasecmp(t, "false")) { h->cpu_turbo = 0; }
+      const gboolean ok_t = h->cpu_turbo >= 0;
+      if (!ok_t) { bad(error, path, "[cpu] turbo \"%s\": on, off, or empty (left as it is)", t); }
+      g_free(t);
+      if (!ok_t) { return FALSE; }
+    }
+    double mhz;
+    if (given(kf, "cpu", "max_mhz", NULL)) {
+      if (!opt_num(kf, "cpu", "max_mhz", 0, 0, 10000, TRUE, &mhz, path, error)) { return FALSE; }
+      if (mhz > 0 && mhz < 200) { return bad(error, path, "[cpu] max_mhz: 0 (the CPU's own top), or 200 to 10000"); }
+      h->cpu_max_mhz = (int)mhz;
+    }
+  }
+
+  {
     /* [idle] (governor.h) */
     double after, every, len;
     if (!opt_bool(kf, "idle", "enabled", FALSE, &h->idle, path, error) ||
@@ -1836,7 +1863,8 @@ const char *const SKIM_HD_EDITABLE[] = {
   "peers.hosts", "hub.name", "hub.port", "station.locator",
   "status.console_s", "status.http_port",
   "record.bands", "record.minutes", "record.dir", "record.start_utc",
-  "archive.dir", "visitors.login", "visitors.free_from", "thermal.enabled", "thermal.limit_c", "thermal.average_min",
+  "archive.dir", "visitors.login", "visitors.free_from", "cpu.turbo", "cpu.max_mhz",
+  "thermal.enabled", "thermal.limit_c", "thermal.average_min",
   "thermal.restore_margin_c", "thermal.probe_every_min", "thermal.probe_min", "thermal.fpga_limit_c",
   "idle.enabled", "idle.after_min", "idle.probe_every_min", "idle.probe_min",
   "filter.call", "filter.regex", "filter.mycall", "filter.mycall_diff", "filter.bad",

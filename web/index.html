@@ -627,6 +627,20 @@
       </div>
       <div class="set-pane" data-pane="system" role="tabpanel" hidden>
         <div class="set-grid">
+          <fieldset>
+            <legend>CPU</legend>
+            <label>Turbo <select name="cpu.turbo"><option value="">left as it is</option><option value="on">on</option>
+              <option value="off">off</option></select>
+              <small>off: a cooler, quieter PC — the thermal guard pauses fewer bands; the decoders run a little slower</small></label>
+            <label>Top frequency <input name="cpu.max_mhz" inputmode="numeric" placeholder="left as it is" size="8">
+              <small id="cpu-range">MHz; 0 = the CPU's own top; empty = left as it is</small></label>
+            <div class="cpu-state" id="cpu-state"></div>
+            <small class="note-s">The skimmer sets them at its start (so: Save) and leaves them so when it stops — they are
+              the machine's settings. The switches are the kernel's (intel_pstate's no_turbo, else cpufreq's boost; each
+              cpufreq policy's scaling_max_freq) and belong to root: once, as root, a systemd-tmpfiles rule lets this
+              user write them at every boot — the command is below when it is still needed (--install-service offers it
+              too).</small>
+          </fieldset>
           <fieldset class="adv">
             <legend>Thermal guard</legend>
             <label class="check"><input type="checkbox" name="thermal.enabled"> pause the quietest band while the CPU runs hot</label>

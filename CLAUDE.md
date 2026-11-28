@@ -495,6 +495,17 @@ here; what was done and why is in git.
   `rtty_adaptive_spots` (100) RTTY spots on all bands keeps them on, else
   off till the next hour. A paused mode gets no IQ (`Dec.paused` in
   `rx_iq_cb`; its engine thread idles) and is NaN in the stats.
+- **The CPU's turbo and top frequency** (2026-11-28 at Dan's request;
+  `[cpu] turbo=on|off`, `max_mhz=` (0 = the CPU's own top), empty = left
+  as it is; `src/headless/cpu_ctl.c`, Settings → System → CPU, gate
+  `cpu-ctl`): set at the start (`skim_hd_cpu_apply`), nothing put back —
+  intel_pstate's no_turbo, else cpufreq/boost; every policy's
+  scaling_max_freq, clamped to cpuinfo after the turbo. Root's files: a
+  one-time `/etc/tmpfiles.d/skimmer-cpu.conf` (`z … 0664 root <group>`,
+  `skim_hd_cpu_grant_command`) lets the user's group write them at every
+  boot; /api/config `cpu` shows the state and the command, the log warns,
+  `--install-service` offers it. `SKIM_CPU_SYSFS` = the gate's stand-in.
+  hra2 (i5-1135G7, intel_pstate) had no_turbo=1 set by hand on 2026-11-28.
 - **The thermal guard** (`[thermal] enabled`, default off; `governor.c`):
   the 5-min mean of the hottest CPU sensor over `limit_c` (empty = the
   sensor's crit − 15 °C, 85 on coretemp; else 80) now and for 3 of the

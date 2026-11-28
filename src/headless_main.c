@@ -75,6 +75,7 @@
 #include "headless/scp_update.h"
 #include "headless/update.h"
 #include "headless/service.h"
+#include "headless/cpu_ctl.h"
 #include "headless/source.h"
 #include "engine/hpsdr_p1.h"
 #include "headless/stats.h"
@@ -2300,6 +2301,9 @@ static char *web_config(GHashTable *q, SkimHdWebWho who, guint *st, const char *
   g_free(dir);
   g_strfreev(baks);
   g_string_append(o, "],");
+  char *cj = skim_hd_cpu_json();                       /* Settings → System → CPU */
+  g_string_append_printf(o, "\"cpu\":%s,", cj);
+  g_free(cj);
   json_kv(o, "ini", text, FALSE);
   g_string_append_printf(o, ",\"started\":%" G_GINT64_FORMAT "}",
                          (g_get_real_time() - (g_get_monotonic_time() - h->t_start)) /
@@ -3720,6 +3724,21 @@ int main(int argc, char **argv) {
     } else {
       g_warning("archive: %s — no spot archive", aerr->message);
       g_clear_error(&aerr);
+    }
+  }
+  if (c->cpu_turbo >= 0 || c->cpu_max_mhz >= 0) {   /* [cpu]: the CPU's turbo and top, now */
+    GError *ce = NULL;
+    if (skim_hd_cpu_apply(c->cpu_turbo, c->cpu_max_mhz, &ce)) {
+      SkimHdCpu cs;
+      skim_hd_cpu_read(&cs);
+      g_message("cpu: turbo %s, top %u MHz (%s)", cs.turbo < 0 ? "(no switch)" : cs.turbo ? "on" : "off",
+                cs.max_khz / 1000, cs.driver[0] ? cs.driver : "no cpufreq");
+    } else {
+      char *cmd = skim_hd_cpu_grant_command();
+      g_warning("cpu: %s — the skimmer may not set the CPU yet; once, as root: %s", ce->message,
+                cmd ? cmd : "(no switch)");
+      g_free(cmd);
+      g_clear_error(&ce);
     }
   }
   if (c->feed_port > 0) {

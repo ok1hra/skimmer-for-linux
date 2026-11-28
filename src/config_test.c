@@ -426,6 +426,15 @@ int main(void) {
       g_free(none);
       skim_hd_config_clear(&c);
     }
+    check("[cpu]: left as it is by default; turbo off/on, max_mhz read; refused: maybe, 100 MHz, 20000 MHz",
+          parse(&c, "[bands]\n20m=14045500\n", NULL) && c.cpu_turbo == -1 && c.cpu_max_mhz == -1 &&
+          parse(&c, "[bands]\n20m=14045500\n[cpu]\nturbo=off\nmax_mhz=1800\n", NULL) && c.cpu_turbo == 0 &&
+          c.cpu_max_mhz == 1800 &&
+          parse(&c, "[bands]\n20m=14045500\n[cpu]\nturbo=On\nmax_mhz=0\n", NULL) && c.cpu_turbo == 1 && c.cpu_max_mhz == 0 &&
+          parse(&c, "[bands]\n20m=14045500\n[cpu]\nturbo=\nmax_mhz=\n", NULL) && c.cpu_turbo == -1 && c.cpu_max_mhz == -1 &&
+          !parse(&c, "[bands]\n20m=14045500\n[cpu]\nturbo=maybe\n", NULL) &&
+          !parse(&c, "[bands]\n20m=14045500\n[cpu]\nmax_mhz=100\n", NULL) &&
+          !parse(&c, "[bands]\n20m=14045500\n[cpu]\nmax_mhz=20000\n", NULL));
     check("[ft8] bands: none = all (NULL); \"40m, 20m\" read; a band not received refused",
           parse(&c, "[bands]\n20m=14045500\n40m=7045500\n", NULL) && !c.ft8_bands &&
           parse(&c, "[bands]\n20m=14045500\n40m=7045500\n[ft8]\nbands=40m, 20m\n", NULL) &&

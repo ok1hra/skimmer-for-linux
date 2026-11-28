@@ -2601,6 +2601,7 @@ function fillSettings(d) {
     if (inp && d.routes && d.routes[t]) inp.value = d.routes[t].modes || 'none';
   }
   drawRoutes();
+  cpuShow(d.cpu);
   applyLock(f, d.may_change);
   f.classList.toggle('locked', !d.may_change);
   $('#set-export').disabled = false;                 // anyone may read the file
@@ -3756,6 +3757,26 @@ on('#routes', 'click', (e) => {                       // a destination's name: i
 // the states under the names follow the fields they read
 on('#settings', 'input', (e) => { if (/^(feed\.(call|port)|station\.locator|archive\.dir)$/.test(e.target.name || '')) drawRoutes(); });
 on('#settings', 'change', (e) => { if (e.target.name === 'rbn.enabled') drawRoutes(); });
+// ---- Settings → System → CPU (Dan, 2026-11-28): what the CPU runs at now,
+// whether the skimmer may set it, and if not the one-time root command ----
+function cpuShow(c) {
+  const el = $('#cpu-state');
+  if (!el) return;
+  cfg.cpu = c || null;
+  if (!c || (!c.driver && c.turbo == null)) { el.innerHTML = 'this machine shows no CPU frequency switches (no cpufreq)'; return; }
+  $('#cpu-range').textContent = `MHz, ${fmt(c.hw_min_mhz)}–${fmt(c.hw_max_mhz)} on this CPU now (with the turbo as it is); 0 = the CPU's own top; empty = left as it is`;
+  el.innerHTML = `now: <b>${esc(c.driver || 'cpufreq')}</b> · turbo <b>${c.turbo == null ? 'no switch' : c.turbo ? 'on' : 'off'}</b>` +
+    ` · top <b>${fmt(c.max_mhz)} MHz</b>${c.policies > 1 ? ` · ${c.policies} policies` : ''}` +
+    (c.writable ? ' · <span class="ok">the skimmer may set them</span>'
+      : `<br><span class="warn">The skimmer may not set them yet.</span> Once, in a terminal on this machine (sudo asks for your password):` +
+        `<code id="cpu-cmd">${esc(c.grant || '')}</code><button type="button" id="cpu-copy">copy</button>`);
+}
+on('#cpu-state', 'click', (e) => {
+  if (!e.target.closest('#cpu-copy')) return;
+  const t = ($('#cpu-cmd') || {}).textContent || '';
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(
+    () => { e.target.textContent = 'copied'; }, () => { e.target.textContent = 'select it and copy'; });
+});
 function warnAt(el, id, text) {
   if (!el) return;
   let w = document.getElementById(id);
@@ -3771,6 +3792,10 @@ function inlineWarn() {
   const need = !call || !loc ? `needs ${[!call ? 'Feed → Call' : '', !loc ? 'Feed → Locator' : ''].filter(Boolean).join(' and ')}` : '';
   const ups = ['pskreporter', 'wsprnet'].filter((t) => routeSet(t).size).map((t) => ROUTE_TO.find((x) => x[0] === t)[1]);
   warnAt($('#routes') && $('#routes').closest('.routes-wrap'), 'w-up', ups.length && need ? `${ups.join(' and ')}: nothing is sent — it ${need}` : '');
+  const cpuSet = val('cpu.turbo') || val('cpu.max_mhz');
+  const ct = $('[name="cpu.turbo"]');
+  warnAt(ct && ct.closest('label'), 'w-cpu', cpuSet && cfg.cpu && !cfg.cpu.writable
+    ? 'the skimmer may not set the CPU yet — the command below, once, as root' : '');
   const rbn = $('[name="rbn.enabled"]');
   warnAt(rbn && rbn.closest('label'), 'w-rbn', chk('rbn.enabled') && !call ? 'the RBN needs Feed → Call (the spots go out under it)' : '');
   // the matrix: a sun window without a locator

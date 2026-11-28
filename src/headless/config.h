@@ -337,6 +337,9 @@ typedef struct {
   /* [visitors] (visitors.h) */
   gboolean         visitors_login;    /* outside free_from: sign in first    */
   char           **visitors_free;     /* NULL-terminated, never empty        */
+  /* [cpu] (cpu_ctl.h): set at the start, nothing put back */
+  int              cpu_turbo;         /* -1 leave as it is, 0 off, 1 on       */
+  int              cpu_max_mhz;       /* -1 leave, 0 the CPU's own top, MHz   */
   /* [thermal] (governor.h) */
   gboolean         thermal;
   double           thermal_limit_c;   /* 0 = the sensor's critical − 15 °C   */
