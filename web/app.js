@@ -3025,6 +3025,17 @@ function cellSvg(c, x, y, w, h) {
     `<rect class="stripe" x="${x}" y="${y}" width="${w}" height="5" rx="2" style="fill:${IN_COL[c.input - 1]}"/>` +
     `<text x="${x + w / 2}" y="${y + h / 2 + 7}" text-anchor="middle">${svgEsc(c.band)}</text></g>`;
 }
+// The inputs of an IP this decoder takes no band from — what another
+// program streaming from it gets (Dan, 2026-11-28: the diagram had IP B on
+// IN2): Split gives IP B IN2; else the board's input select (the agent's
+// sel=, bit r = RX r on IN2); without it Pavel Demin's start.sh, which puts
+// every receiver of both IPs on IN1 (sdr-receiver-hpsdr eth0|mvl0 1 1 1 1 1 1 1 1).
+function otherInputs(k) {
+  if (rpSplit()) return [k === 'b' ? 2 : 1];
+  const sel = ((rp.d && rp.d.board && rp.d.board.sel) || '').split(',');
+  const m = parseInt(sel[k === 'b' ? 1 : 0], 16) & 0xff || 0;
+  return m === 0 ? [1] : m === 0xff ? [2] : [1, 2];
+}
 // who takes an IP: this decoder, another program, nobody
 function ipWho(k, ours) {
   const st = (rp.d && rp.d.ips) || [];
@@ -3095,15 +3106,19 @@ function boardSvg(list) {
       g += `<path class="phi" d="M${xa} ${y1} C ${xa} ${y1 + 16}, ${xb} ${y2 - 16}, ${xb} ${y2}"/>` +
            `<text class="phi" x="${(xa + xb) / 2 + 7}" y="${(y1 + y2) / 2 + 4}">Φ</text>`;
     });
-    for (let i = 0; i < 2; i++) {                     // the antennas, a line to each row they feed
-      const y = ys[i] + ch / 2;
-      g += antIcon(40, y, IN_COL[i], used[i]) + `<text class="ant-n" x="62" y="${y - 4}">IN${i + 1}</text>` +
+    // the antennas, a line to each row they feed: ours solid; an IP this
+    // decoder leaves to another program (or free) dashed, from the input its
+    // receivers take — the same IN1 as IP A on Pavel Demin's start.sh
+    const other = { a: plan.rows.a.length ? [] : otherInputs('a'), b: plan.rows.b.length ? [] : otherInputs('b') };
+    for (let i = 0; i < 2; i++) {
+      const y = ys[i] + ch / 2, feedsOther = other.a.includes(i + 1) || other.b.includes(i + 1);
+      g += antIcon(40, y, IN_COL[i], used[i] || feedsOther) + `<text class="ant-n" x="62" y="${y - 4}">IN${i + 1}</text>` +
            `<text class="mut ant-n" x="62" y="${y + 10}">${svgEsc((antLabel(i) || '').slice(0, 11))}</text>`;
       for (let r = 0; r < 2; r++) {
-        const row = plan.rows[r ? 'b' : 'a'];
-        if (!row.some((c) => c.input === i + 1)) continue;
+        const k = r ? 'b' : 'a', row = plan.rows[k], ours = row.length > 0;
+        if (ours ? !row.some((c) => c.input === i + 1) : !other[k].includes(i + 1)) continue;
         const yr = ys[r] + ch / 2;
-        g += `<path class="bus" style="stroke:${IN_COL[i]}" d="M100 ${y} C 122 ${y}, 122 ${yr}, ${gx - 4} ${yr + (i ? 5 : -5)}"/>`;
+        g += `<path class="bus${ours ? '' : ' other'}" style="stroke:${IN_COL[i]}" d="M100 ${y} C 122 ${y}, 122 ${yr}, ${gx - 4} ${yr + (i ? 5 : -5)}"/>`;
       }
     }
     H = ys[1] + ch + 30;

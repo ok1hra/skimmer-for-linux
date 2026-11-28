@@ -854,6 +854,8 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 .board path.on { stroke: var(--accent); }
 .board path.busy { stroke: var(--warn); }
 .board path.bus { stroke-width: 2.2; opacity: .85; }
+/* an IP left to another program (or free): the input its receivers take, dashed */
+.board path.bus.other { stroke-dasharray: 5 4; opacity: .55; }
 .board path.phi { stroke: var(--fg); stroke-width: 1.2; opacity: .7; }
 .board text.phi { font-size: 12px; font-weight: 700; }
 .board text.who.on { fill: var(--accent); }

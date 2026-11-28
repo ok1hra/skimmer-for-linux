@@ -250,7 +250,10 @@ here; what was done and why is in git.
   app.js, in Red Pitaya and Bands): antennas in their input's colour, a cell
   a receiver/slot in its band's colour with the input's stripe, Φ joining a
   phased band's cells, the IPs and who takes them (another program holding
-  IP B = phasing on IN1 alone, also "⚠ Φ off" in Bands and on Status). The
+  IP B = phasing on IN1 alone, also "⚠ Φ off" in Bands and on Status); an
+  IP this decoder leaves to another program (or free) is fed by a dashed
+  line from the input its receivers take (`otherInputs`: Split → IN2 on B,
+  else the agent's `sel=`, else Pavel's start.sh = IN1 on both IPs). The
   setup guide (`wzOpen`/`wzPlan`/`wzApply`): source, antennas + phasing,
   board shared or not, bands + width, modes + CW engine, call/locator → a
   plan (P1 shared: in=12 on IP A, max 4 phased; P1 alone: ip=ab, max 8;
