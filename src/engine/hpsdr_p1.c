@@ -172,9 +172,22 @@ static int open_socket(GError **error) {
                 "socket: %s", g_strerror(errno));
     return -1;
   }
-  /* ~1500 packets/s at 192 kHz: a deep buffer rides out scheduling hiccups. */
-  int rcvbuf = 4 * 1024 * 1024;
-  setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+  /* ~1500 packets/s at 192 kHz a receiver: a deep buffer rides out
+   * scheduling hiccups — 16 MB (Dan, 2026-11-28; 4 MB before), the kernel
+   * caps it at net.core.rmem_max unless the process may force it */
+  int rcvbuf = 16 * 1024 * 1024;
+  if (setsockopt(fd, SOL_SOCKET, SO_RCVBUFFORCE, &rcvbuf, sizeof(rcvbuf)) != 0) {   /* CAP_NET_ADMIN */
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));                  /* ≤ rmem_max   */
+  }
+  static gsize said = 0;                       /* what the kernel gave, once in the log */
+  if (g_once_init_enter(&said)) {
+    int got = 0;
+    socklen_t gl = sizeof(got);
+    getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &got, &gl);   /* the kernel reports twice the size set */
+    g_message("hpsdr: UDP receive buffer %d kB (asked %d kB; net.core.rmem_max caps it)", got / 2 / 1024,
+              rcvbuf / 1024);
+    g_once_init_leave(&said, 1);
+  }
   /* Kernel arrival times: "is the stream still ours?" must not be fooled
    * by a backlog we are still working through. */
   int one = 1;

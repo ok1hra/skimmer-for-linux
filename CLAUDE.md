@@ -151,7 +151,12 @@ here; what was done and why is in git.
   The RTTY pipeline publishes the pairs it copies (`rtty_pairs.c`); with
   `[decode] suppress_cw_on_rtty` (default off) the band's CW drops decodes
   on them — without it the CW pipeline is byte-for-byte unchanged. The FFTW planner is not thread-safe:
-  plan create/destroy goes through `skim_fftw_lock()`.
+  plan create/destroy goes through `skim_fftw_lock()`. The FT8/FT4,
+  JS8 and WSPR front ends run off the source's thread (2026-11-28, Dan):
+  `rx_iq2_cb` copies a band's block into its queue, its own thread
+  (`skim-digi-<band>`, `digi_thread`) pushes it with its arrival time; more
+  than 2 s behind drops the block, counted (`digi_dropped`). The UDP
+  receive buffer asks 16 MB (SO_RCVBUFFORCE, else ≤ rmem_max), P1 and SKRS.
 - **The managed Red Pitaya** (`docs/REDPITAYA.md`, branch redpitaya
   2026-11-25): the skimmer's agent `rp/agent/skimmer-rp.c` (static armhf,
   `-Drp_agent`, shipped in the AppImage) replaces Pavel Demin's two

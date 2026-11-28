@@ -294,7 +294,7 @@ gboolean skim_rp_stream_start(SkimRpStream *s, const SkimRpStreamSpec *specs, gu
     g_set_error(error, SKIM_RP_STREAM_ERROR, SKIM_RP_STREAM_ERROR_FAILED, "socket: %s", g_strerror(errno));
     return FALSE;
   }
-  int big = 8 << 20;
+  int big = 16 << 20;                         /* Dan, 2026-11-28 (8 MB before) */
   if (setsockopt(s->fd, SOL_SOCKET, SO_RCVBUFFORCE, &big, sizeof(big)) != 0) {  /* CAP_NET_ADMIN */
     setsockopt(s->fd, SOL_SOCKET, SO_RCVBUF, &big, sizeof(big));                  /* ≤ rmem_max  */
   }
