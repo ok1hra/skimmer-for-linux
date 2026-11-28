@@ -358,9 +358,26 @@ const Dxc = (() => {
     save();
     if (el) draw();
   }
+  // the eyes' menu (the ladder's legend, its bands, the heat map's
+  // continents): only this one of its group on, or the whole group on.
+  // ONLY puts off every mode, every continent, and every band the page
+  // knows — the skimmer's, the spots' (a peer's) and any set before.
+  const GROUP = { mode: ['modes', ['mode']], band: ['bands', ['khz', 'band']], cont: ['conts', ['country']] };
+  const groupKeys = (g) => (g === 'modes' ? Object.keys(DEF.modes) : g === 'conts' ? CONTS.map(([c]) => c)
+    : [...new Set([...bandsKnown, ...rows.map((s) => s.band), ...Object.keys(F.bands)].filter(Boolean))]);
+  function setGroup(kind, only) {
+    const [g, cols] = GROUP[kind] || [];
+    if (!g) return;
+    F[g] = only == null ? (g === 'modes' ? { ...DEF.modes } : {})
+      : Object.fromEntries([...new Set([...groupKeys(g), only])].map((k) => [k, k === only]));
+    if (menu && cols.includes(menu.dataset.c)) closeMenu();
+    save();
+    if (el) draw();
+  }
   // the spots other parts of the page count (the band ladder, its heat map)
   // pass the same filters — skip: the ones they show their own way
   const passes = (s, skip) => pass(placed(s), skip);
   return { mount, update, age: () => F.age, modeOn: (m) => F.modes[m] !== false, setMode, setAge,
-           bandOn: (b) => F.bands[b] !== false, setBand, contOn: (c) => F.conts[c] !== false, setCont, passes };
+           bandOn: (b) => F.bands[b] !== false, setBand, contOn: (c) => F.conts[c] !== false, setCont,
+           setOnly: (kind, k) => setGroup(kind, k), setAll: (kind) => setGroup(kind, null), passes };
 })();

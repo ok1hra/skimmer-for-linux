@@ -306,7 +306,9 @@ here; what was done and why is in git.
   heat map), the eyes over the heat map's continents are one more
   (`Dxc.setCont`, in the Country column's menu too; a call of no known
   continent stays), and the counts and the heat map pass the cluster's other
-  filters too (`Dxc.passes`); the DX cluster's columns are wifilt's, in its
+  filters too (`Dxc.passes`); a click on any of these eyes opens a small
+  menu by it (`openEyeMenu`, 2026-11-28, Dan): OFF (ON while it is out),
+  ONLY (the rest of its group out — `Dxc.setOnly`), ALL (`Dxc.setAll`); the DX cluster's columns are wifilt's, in its
   alignment (UTC, kHz, DX, km with the bearing's arrow, From, SNR (was dB), WPM,
   then Band, Mode, Country — Mode after Band since 2026-11-27, Dan; Φ dB after SNR while a phased band's
   spot is listed: G of the spot's station, G_A in its tip — the pipeline

@@ -293,9 +293,8 @@ function renderStatus(d) {
   // colour, in the bars' order, its eye counting it in or out
   const legend = present.map(([m, cls]) => {
     const on = modeOn(m);
-    return `<button type="button" class="lg${on ? '' : ' x'}" data-mode="${m}" aria-pressed="${on}" title="${m} ${on
-      ? 'counted — click: leave it out of the bands, the heat map, the map and the DX cluster'
-      : 'left out — click: count it again'}">${on ? EYE_ON : EYE_OFF}<i class="m-${cls}"></i>${m}</button>`;
+    return `<button type="button" class="lg${on ? '' : ' x'}" data-mode="${m}" aria-pressed="${on}" aria-haspopup="menu" title="${m} ${on
+      ? 'counted' : 'left out'} — click: OFF/ON, ONLY ${m}, or ALL the modes (the bands, the heat map, the map and the DX cluster)">${on ? EYE_ON : EYE_OFF}<i class="m-${cls}"></i>${m}</button>`;
   }).join('');
   const nCols = 2 + 4 + CONT.length + 2 + 1;
   $('#ladder').innerHTML =
@@ -305,9 +304,9 @@ function renderStatus(d) {
     '<th colspan="2" class="l" title="now: CW and RTTY channel decoders reading a signal, FT8/FT4 and JS8 the senders of the last minute, WSPR the stations of its newest cycle">active decoders</th>' +
     '<th class="hm-pad"></th>' + CONT.map((c) => {
       const on = contOn(c);
-      return `<th class="hm${on ? '' : ' x'}"><button type="button" data-cont="${c}" aria-pressed="${on}" title="${CONT_NAME[c]}: ${on
-        ? `the stations heard on the band in the last ${ageMin} min — the modes counted, each call once. Click: leave ${CONT_NAME[c]} out of the bands, the heat map, the map and the DX cluster`
-        : 'left out — click: count it again'}">${on ? EYE_ON : EYE_OFF}<span>${c}</span></button></th>`;
+      return `<th class="hm${on ? '' : ' x'}"><button type="button" data-cont="${c}" aria-pressed="${on}" aria-haspopup="menu" title="${CONT_NAME[c]}: ${on
+        ? `the stations heard on the band in the last ${ageMin} min — the modes counted, each call once` : 'left out'}. ` +
+        `Click: OFF/ON, ONLY ${CONT_NAME[c]}, or ALL the continents (the bands, the heat map, the map and the DX cluster)">${on ? EYE_ON : EYE_OFF}<span>${c}</span></button></th>`;
     }).join('') + '<th class="hm-pad"></th>' +
     '<th class="l" title="what the band does besides decoding: a worker decodes it, the thermal guard tests it, a mode is paused">status</th></tr>' +
     ladderOrder(rows.map((r) => r.b)).map((b) => {
@@ -340,8 +339,8 @@ function renderStatus(d) {
       }
     }
     return `<tr${trCls ? ` class="${trCls}"` : ''}><td class="eye"><button type="button" data-band="${esc(b.band)}" ` +
-      `title="${off ? 'left out — click: show' : 'shown — click: leave out'} ${esc(b.band)} (the map, the DX cluster, the heat map)" ` +
-      `aria-pressed="${off ? 'false' : 'true'}">${off ? EYE_OFF : EYE_ON}</button></td>` +
+      `title="${esc(b.band)} ${off ? 'left out' : 'shown'} — click: OFF/ON, ONLY ${esc(b.band)}, or ALL the bands (the map, the DX cluster, the heat map)" ` +
+      `aria-pressed="${off ? 'false' : 'true'}" aria-haspopup="menu">${off ? EYE_OFF : EYE_ON}</button></td>` +
       `<td class="b" style="color:${col}">${esc(b.band)}</td>` +
       stack(v, 0, maxSpots, `spots in ${ageMin} min`, () => null) +
       stack(v, 1, maxAct, 'active now', pausedOf) +
@@ -739,14 +738,60 @@ function mapDraw() {
   SkMap.update([...last.values()].map((s) => ({ ...s, hi: s.call === mapShown.marked })),
                { locator: spots.locator, call: spots.call, visitor: visitor.call });
 }
+// A click on an eye (a mode in the legend, a band, a continent over the heat
+// map) opens a small menu by it (Dan, 2026-11-28): OFF — this one out (ON
+// while it is out), ONLY — this one alone, the rest of its group out, ALL —
+// the whole group back. The menu lives in <body>: the ladder is redrawn
+// with every status.
+const EYE_KIND = {
+  mode: { is: (k) => Dxc.modeOn(k), set: (k, v) => Dxc.setMode(k, v), name: (k) => k, all: 'every mode' },
+  band: { is: (k) => Dxc.bandOn(k), set: (k, v) => Dxc.setBand(k, v), name: (k) => k, all: 'every band' },
+  cont: { is: (k) => Dxc.contOn(k), set: (k, v) => Dxc.setCont(k, v), name: (k) => CONT_NAME[k] || k, all: 'every continent' },
+};
+let eyeMenu = null;
+function closeEyeMenu() { if (eyeMenu) { eyeMenu.remove(); eyeMenu = null; } }
+function openEyeMenu(btn, kind, key) {
+  closeEyeMenu();
+  const K = EYE_KIND[kind], on = K.is(key), name = K.name(key);
+  // the group as the ladder shows it: is this one alone, is every one on
+  const keys = [...document.querySelectorAll(`#ladder button[data-${kind}]`)].map((b) => b.dataset[kind]);
+  const only = on && keys.every((k) => k === key || !K.is(k)), all = keys.every((k) => K.is(k));
+  const where = 'the bands, the heat map, the map and the DX cluster';
+  eyeMenu = document.createElement('div');
+  eyeMenu.className = 'fmenu eyemenu';
+  eyeMenu.dataset.kind = kind;
+  eyeMenu.dataset.key = key;
+  eyeMenu.innerHTML = `<div class="fm-t">${esc(name)}</div><div class="fm-act">` +
+    `<button type="button" data-eye="toggle" title="${esc(on ? `leave ${name} out of ${where}` : `count ${name} again`)}">${on ? 'OFF' : 'ON'}</button>` +
+    `<button type="button" data-eye="only"${only ? ' class="on"' : ''} title="${esc(`${name} alone: ${K.all} else left out`)}">ONLY</button>` +
+    `<button type="button" data-eye="all"${all ? ' class="on"' : ''} title="${esc(`${K.all} counted`)}">ALL</button></div>`;
+  document.body.appendChild(eyeMenu);
+  const r = btn.getBoundingClientRect();
+  eyeMenu.style.left = `${Math.max(8, Math.min(innerWidth - eyeMenu.offsetWidth - 8, r.left + scrollX))}px`;
+  eyeMenu.style.top = `${r.bottom + scrollY + 4}px`;
+  eyeMenu.querySelector('button').focus({ preventScroll: true });
+}
 on('#ladder', 'click', (e) => {
-  const lg = e.target.closest('button[data-mode]');
-  if (lg && typeof Dxc !== 'undefined') { Dxc.setMode(lg.dataset.mode, !Dxc.modeOn(lg.dataset.mode)); return; }
-  const ct = e.target.closest('button[data-cont]');
-  if (ct && typeof Dxc !== 'undefined') { Dxc.setCont(ct.dataset.cont, !Dxc.contOn(ct.dataset.cont)); return; }
-  const b = e.target.closest('button[data-band]');
-  if (b && typeof Dxc !== 'undefined') Dxc.setBand(b.dataset.band, !Dxc.bandOn(b.dataset.band));   // 'sk-filter' redraws
+  const btn = e.target.closest('button[data-mode], button[data-cont], button[data-band]');
+  if (!btn || typeof Dxc === 'undefined') return;
+  const kind = btn.dataset.mode ? 'mode' : btn.dataset.cont ? 'cont' : 'band', key = btn.dataset[kind];
+  if (eyeMenu && eyeMenu.dataset.kind === kind && eyeMenu.dataset.key === key) closeEyeMenu();   // the same eye again
+  else openEyeMenu(btn, kind, key);
 });
+document.addEventListener('click', (e) => {
+  if (!eyeMenu) return;
+  const t = e.target.closest('button[data-eye]');
+  if (t && eyeMenu.contains(t)) {
+    const { kind, key } = eyeMenu.dataset, K = EYE_KIND[kind];
+    closeEyeMenu();
+    if (t.dataset.eye === 'toggle') K.set(key, !K.is(key));       // 'sk-filter' redraws
+    else if (t.dataset.eye === 'only') Dxc.setOnly(kind, key);
+    else Dxc.setAll(kind);
+    return;
+  }
+  if (!eyeMenu.contains(e.target) && !e.target.closest('#ladder button[data-mode], #ladder button[data-cont], #ladder button[data-band]')) closeEyeMenu();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeEyeMenu(); });
 // the age the map shows: its buttons, the DX cluster's UTC filter — one setting
 function renderAge() {
   const a = typeof Dxc === 'undefined' ? 30 : Dxc.age();

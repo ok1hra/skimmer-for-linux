@@ -356,6 +356,12 @@ table.dxc { border-collapse: collapse; width: 100%; background: var(--well); fon
 .fmenu .fm-act button { font: inherit; font-size: 12px; letter-spacing: .06em; border: 1px solid var(--ln2); background: transparent;
                         color: var(--fg); padding: 2px 9px; cursor: pointer; }
 .fmenu .fm-act button.on { background: var(--hot); color: var(--hot-ink); border-color: var(--hot); }
+/* the eyes' small menu on the status page: OFF/ON · ONLY · ALL */
+.fmenu.eyemenu { min-width: 0; padding: 6px 8px; gap: 5px; }
+.fmenu.eyemenu .fm-t { text-transform: none; }      /* 20m, not 20M */
+.fmenu.eyemenu .fm-act { flex-wrap: nowrap; gap: 4px; }
+.fmenu.eyemenu .fm-act button { padding: 2px 8px; }
+.fmenu.eyemenu .fm-act button:hover, .fmenu.eyemenu .fm-act button:focus-visible { border-color: var(--fg); }
 
 /* ---- settings ---- */
 #tab-settings, #tab-stats, #tab-log, .pad { padding: 14px 18px; }
