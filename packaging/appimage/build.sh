@@ -16,6 +16,13 @@
 # are on this machine ($SKIM_GOLDEN_DIR, default /var/tmp/skimmer-iq/golden):
 # the decoder built on Debian 12 must copy real air byte for byte as the
 # development build does — then the AppImage. smoke.sh checks the result.
+#
+# Optional: SKIM_CONTAINER_ARGS = more options for the container run, word-
+# split — a machine whose resolver adds a wildcard search domain or answers a
+# lookup of a name that does not exist slowly fails the gates that expect
+# .invalid to fail at once: "--dns 8.8.8.8 --dns-search ."; MESON_TESTTHREADS
+# = how many gates run at once (a small or loaded machine: fewer, so the
+# timing gates keep their time).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -60,6 +67,9 @@ echo "appimage: skimmer-headless $VERSION in $IMAGE"
 # the build's suffix goes into the program too: a development build
 # ("-g<commit>") never replaces itself with a release ([update])
 BASE_VERSION=$(sed -n "s/^  version : '\(.*\)',$/\1/p" "$ROOT/meson.build")
-"$CT" run --rm "${vols[@]}" -e VERSION="$VERSION" -e BUILD_SUFFIX="${VERSION#"$BASE_VERSION"}" \
+extra=()
+[[ -n ${SKIM_CONTAINER_ARGS:-} ]] && read -r -a extra <<<"$SKIM_CONTAINER_ARGS"
+[[ -n ${MESON_TESTTHREADS:-} ]] && extra+=(-e MESON_TESTTHREADS="$MESON_TESTTHREADS")
+"$CT" run --rm "${vols[@]}" "${extra[@]}" -e VERSION="$VERSION" -e BUILD_SUFFIX="${VERSION#"$BASE_VERSION"}" \
   "$IMAGE" bash /pkg/inside.sh
 echo "appimage: $OUT/skimmer-headless-$VERSION-x86_64.AppImage"
