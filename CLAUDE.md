@@ -588,6 +588,14 @@ epithet: "Skimmer for Linux 0.7.0", tag message "release: v0.7.0". A new
 pinned download (linuxdeploy, ONNX Runtime) = new URL + sha256 in
 `packaging/appimage/build.sh`.
 
+A version tagged anywhere — a worktree on hra2 included — goes into main
+and to GitHub (main + the tag) the same day, even when it is only built and
+run by hand: v0.9.0 and v0.9.1 were tagged, built and running on hra2
+(branch release-0.9.0, worktree skimmer-rel-wt) while main moved on
+without them and GitHub stayed at 0.8.15 — merged and pushed 2026-11-28.
+Before a release, `git log origin/main..` and `git branch --no-merged main`
+in every clone and worktree (hra2 too) show what is still only local.
+
 ## Layout
 
 ```
