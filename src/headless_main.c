@@ -156,6 +156,12 @@ typedef struct {
   gint          remote_prev[M_N];   /* main loop: at the last minute's end    */
   guint         shed_s;        /* main loop: the minute's s the thermal guard had it off */
   volatile gint ft8_paused;    /* the thermal guard has the band off: no FT8 (nor JS8) either */
+  /* the FT8/FT4, JS8 and WSPR front ends' own thread (digi_*): its queue of
+   * IQ blocks, the frames in it, the frames dropped because it fell behind */
+  GAsyncQueue  *digi_q;
+  GThread      *digi_t;
+  volatile gint digi_queued;
+  volatile gint digi_dropped;  /* frames, since the start (wraps: deltas as guint) */
   volatile gint sched_off;     /* its schedule has it off (or every mode it
                                 * decodes): nothing decodes it               */
   volatile gint mode_off;      /* the modes its schedules have off now
@@ -445,6 +451,83 @@ static const float *phase_band_iq(Band *b, const float *a, const float *bb, guin
   return b->bc_y;
 }
 
+/* ---- the digital modes' front ends, off the source's thread ---------------------- */
+/* FT8/FT4, JS8 and WSPR shift, filter and resample each band's IQ before
+ * their decoders (digi_rx.c, wspr.c) — a few % of a core a band, which on
+ * HPSDR P1 ran in skim-hpsdr itself, between its packets (Dan, 2026-11-28).
+ * Now the source thread copies the block into the band's queue, and the
+ * band's own thread runs them in order with the block's arrival time (each
+ * band's blocks one thread: the front ends keep their order; the bands side
+ * by side, as SKRS's work threads already deliver them). A queue more than
+ * DIGI_BEHIND_S behind drops the block and counts it — the decoders see a
+ * gap there, as for IQ lost on the wire. */
+#define DIGI_BEHIND_S 2.0
+enum { DIGI_WSPR = 1, DIGI_FT8 = 2, DIGI_JS8 = 4 };
+typedef struct {
+  guint   n, what;          /* frames; DIGI_* the band's modes want it       */
+  gint64  t_us;             /* its arrival, real time                        */
+  float   iq[];             /* 2n                                            */
+} DigiBlock;
+static DigiBlock DIGI_STOP;
+typedef struct { Hd *h; guint i; } DigiArg;
+
+static gpointer digi_thread(gpointer data) {
+  DigiArg *a = data;
+  Hd *h = a->h;
+  Band *b = &h->band[a->i];
+  for (;;) {
+    DigiBlock *d = g_async_queue_pop(b->digi_q);
+    if (d == &DIGI_STOP) { break; }
+    if (d->what & DIGI_WSPR) { skim_hd_wspr_push_at(h->wspr, a->i, d->iq, d->n, d->t_us); }
+    if (d->what & DIGI_FT8) { skim_hd_ft8_push_at(h->ft8, a->i, d->iq, d->n, d->t_us); }
+    if (d->what & DIGI_JS8) { skim_hd_js8_push_at(h->js8, a->i, d->iq, d->n, d->t_us); }
+    g_atomic_int_add(&b->digi_queued, -(gint)d->n);
+    g_free(d);
+  }
+  g_free(a);
+  return NULL;
+}
+
+/* Source thread: a block for the band's front ends (what: DIGI_*). */
+static void digi_push(Hd *h, guint i, const float *iq, guint n, double rate, guint what) {
+  Band *b = &h->band[i];
+  if (!b->digi_q) {                            /* the band's first: its thread */
+    DigiArg *a = g_new(DigiArg, 1);
+    a->h = h;
+    a->i = i;
+    b->digi_q = g_async_queue_new();
+    char *name = g_strdup_printf("skim-digi-%s", b->name);
+    b->digi_t = g_thread_new(name, digi_thread, a);
+    g_free(name);
+  }
+  if ((double)g_atomic_int_get(&b->digi_queued) + n > DIGI_BEHIND_S * rate) {
+    g_atomic_int_add(&b->digi_dropped, (gint)n);   /* behind: dropped, counted */
+    return;
+  }
+  DigiBlock *d = g_malloc(sizeof(DigiBlock) + 2 * (gsize)n * sizeof(float));
+  d->n = n;
+  d->what = what;
+  d->t_us = g_get_real_time();
+  memcpy(d->iq, iq, 2 * (gsize)n * sizeof(float));
+  g_atomic_int_add(&b->digi_queued, (gint)n);
+  g_async_queue_push(b->digi_q, d);
+}
+
+/* At the end, the source stopped: each band's thread works its queue empty. */
+static void digi_stop(Hd *h) {
+  for (guint i = 0; i < h->nb; i++) {
+    Band *b = &h->band[i];
+    if (!b->digi_q) { continue; }
+    g_async_queue_push(b->digi_q, &DIGI_STOP);
+    g_thread_join(b->digi_t);
+    DigiBlock *d;
+    while ((d = g_async_queue_try_pop(b->digi_q))) { g_free(d); }
+    g_async_queue_unref(b->digi_q);
+    b->digi_q = NULL;
+    b->digi_t = NULL;
+  }
+}
+
 /* Source thread: one block of band i to its pipeline (and its recording);
  * iq_b: a phased band's antenna B (docs/PHASING.md; NULL = none or missing)
  * — only the pipelines take it, the rest of the band runs on A for now. */
@@ -459,16 +542,13 @@ static void rx_iq2_cb(guint i, const float *iq, const float *iq_b, guint n, doub
   skim_hd_waterfall_push(h->wf, i, band_iq, n, rate, centre);   /* nothing unless watched */
   if (g_atomic_int_get(&b->sched_off)) { return; }   /* outside its schedule: watched only */
   const guint mo = (guint)g_atomic_int_get(&b->mode_off);
-  if (!(mo & (1u << SKIM_HD_M_WSPR))) {
-    skim_hd_wspr_push(h->wspr, i, band_iq, n); /* nothing without a WSPR dial */
-  }
-  if (h->ft8 && !g_atomic_int_get(&b->ft8_paused)) {   /* … an FT8/FT4 dial; off with the */
-    skim_hd_ft8_push(h->ft8, i, band_iq, n);            /* thermal guard's band (and FT8 /
-                                                         * FT4 by their schedules inside) */
-  }
-  if (h->js8 && !g_atomic_int_get(&b->ft8_paused) && !(mo & (1u << SKIM_HD_M_JS8))) {
-    skim_hd_js8_push(h->js8, i, band_iq, n);
-  }
+  const gboolean shed = g_atomic_int_get(&b->ft8_paused);   /* the thermal guard's band */
+  guint what = 0;                              /* the front ends, on their own thread */
+  if (!(mo & (1u << SKIM_HD_M_WSPR)) && skim_hd_wspr_band_used(h->wspr, i)) { what |= DIGI_WSPR; }
+  if (h->ft8 && !shed && skim_hd_ft8_band_used(h->ft8, i)) { what |= DIGI_FT8; }   /* FT8 / FT4
+                                                * by their schedules inside */
+  if (h->js8 && !shed && !(mo & (1u << SKIM_HD_M_JS8)) && skim_hd_js8_band_used(h->js8, i)) { what |= DIGI_JS8; }
+  if (what) { digi_push(h, i, band_iq, n, rate, what); }
   if (b->worker) {                             /* decoded on another PC     */
     if (h->hub) { skim_hd_hub_push(h->hub, i, iq, n, rate, centre); }
     return;
@@ -4191,6 +4271,7 @@ int main(int argc, char **argv) {
   if (h->dcw_thread) { g_thread_join(h->dcw_thread); }
   if (h->v4b_thread) { g_thread_join(h->v4b_thread); }
   g_clear_pointer(&h->src, skim_iq_source_free);
+  digi_stop(h);                                       /* the front ends' last blocks */
   g_clear_pointer(&h->wspr, skim_hd_wspr_free);      /* nothing pushes into it */
   g_clear_pointer(&h->wspr_fold, g_hash_table_unref); /* its thread has ended */
   g_clear_pointer(&h->ft8, skim_hd_ft8_free);        /* … before the feed it spots to */
