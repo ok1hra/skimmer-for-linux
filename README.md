@@ -711,6 +711,10 @@ The AppImage is put together with
   phasing window is the model for the two-antenna phasing's Fixed mode, its
   way of setting it up and the phasing panel (the idea; no code taken —
   `docs/PHASING.md`).
+- **James Ahlstrom, N2ADR** — [Quisk](https://james.ahlstrom.name/quisk/)'s
+  `waterfall_scroll_mode` is the model for the waterfall's fast top: the
+  newest rows drawn taller, slowing to the normal speed further down (the
+  idea; no code taken).
 - **VE3NEA** wrote CW Skimmer Server, the reference used for the
   comparisons.
 
