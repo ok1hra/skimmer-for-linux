@@ -1110,6 +1110,51 @@ def held_frequency():
           "held_n=6: CN3A's 5 and G0K's 3 RBN spots are not enough — only-L / only-R again")
 
 
+def excluded_span():
+    print("=== excluded — a span named in [excluded] is no compared time")
+    root = tempfile.mkdtemp(prefix="compare-excl-")
+    logs = os.path.join(root, "logs")
+    os.makedirs(logs)
+    with open(os.path.join(root, "headless.ini"), "w") as fh:
+        fh.write("[radio]\nrate=96000\n[bands]\n40m=7040000\n")
+    with open(os.path.join(root, "master.scp"), "w") as fh:
+        fh.write("# test\nDL1AAA\nDL2BBB\n")
+    with open(os.path.join(root, "compare.ini"), "w") as fh:
+        fh.write("[paths]\nlogs = logs\nheadless_ini = headless.ini\nscp = master.scp\n"
+                 "[remote]\nwindows = 7000-7091\n[rbn]\nexclude = OK1HRA\n"
+                 "[excluded]\n2026-10-01T10:20 = 2026-10-01T10:40:00 | radio died\n"
+                 "2026-10-01T12:00 = nonsense\n")
+    T = "20261001-100000"
+    loc = [mark("10:00:00", "connected to 127.0.0.1:7373"), L("10:10:00", 7010.0, "DL1AAA")]
+    rem = [mark("10:00:00", "connected to 192.168.1.201:7301"), R("10:11:00", 7010.0, "DL1AAA"),
+           R("10:30:00", 7020.0, "DL2BBB")]
+    rbn = [mark("10:00:00", "connected to telnet.reversebeacon.net:7000")]
+    events = ["%s recording as OK1HRA since %s UTC\n" % (ts("10:00:00"), T),
+              "%s stopped — write check OK\n" % ts("11:00:00")]
+    for kind, lines in (("local", loc), ("remote", rem), ("rbn", rbn), ("events", events)):
+        with open(os.path.join(logs, "%s-%s.log" % (kind, T)), "w") as fh:
+            fh.writelines(lines)
+    with open(os.path.join(logs, "status-%s.jsonl" % T), "w") as fh:
+        for m in range(0, 60, 5):
+            fh.write("%s\t%s\n" % (ts("10:%02d:00" % m),
+                                    json.dumps({"streaming": True, "lost_pct": 0})))
+    cfg = Config(os.path.join(root, "compare.ini"))
+    check(cfg.params["excluded"] == [(epoch("10:20:00"), epoch("10:40:00"), "radio died")],
+          "[excluded] read, the bad line ignored (%s)" % cfg.params["excluded"])
+    store = Store(cfg.logs, lambda: RbnIndex(loose_bands(cfg.local_windows, 2.0), cfg.exclude))
+    store.poll()
+    An = analyze(store, cfg.local_windows, cfg.remote_windows, load_scp(cfg.scp), cfg.params,
+                 epoch("23:00:00"))
+    S = summarize(An, epoch("10:00:00"), epoch("11:00:00"))
+    check(S["time"]["common_s"] == 2400,
+          "compared 40 min, the 20 excluded left out (%d s)" % S["time"]["common_s"])
+    check(S["recall"]["n"] == 1 and S["recall"]["L"]["k"] == 1,
+          "only DL1AAA counts — W's DL2BBB inside the excluded span is no miss of L")
+    X = S["timeline"]["excluded"]
+    check(len(X) == 1 and X[0]["why"] == "radio died" and S["timeline"]["outages"] == [],
+          "the span is listed as excluded, not as an outage (%s)" % X)
+
+
 def stopped_gap():
     print("=== stopped gap — the time a stopped recorder waited for its -C resume is not compared")
     root = tempfile.mkdtemp(prefix="compare-gap-")
@@ -1255,6 +1300,7 @@ if __name__ == "__main__":
     phased_bands()
     held_frequency()
     stopped_gap()
+    excluded_span()
     print("  (files in %s)" % root)
     print("\n%s (%d failure%s)" % ("FAIL" if fails else "PASS", fails, "" if fails == 1 else "s"))
     sys.exit(1 if fails else 0)

@@ -172,6 +172,7 @@ def view(cfg, S, feeds, engine, T_name, live, scp_n, joined=None):
                      for r in T["rows"]],
             "outages": T["outages"], "other": T["other"],
             "dead": [{"side": side[d["side"]], "t0": d["t0"], "t1": d["t1"]} for d in T["dead"]],
+            "excluded": T.get("excluded", []),
             "silences": [{"side": side[s["side"]], "band": s["band"], "t0": s["t0"],
                           "t1": s["t1"], "other": s["other"]} for s in T["silences"]]},
     }

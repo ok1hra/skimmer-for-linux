@@ -475,7 +475,7 @@ function renderTimeline() {
   const y = (p) => m.t + (1 - p) * (H - m.t - m.b);
   const shade = (a, b) => sv('rect', { x: x(Math.max(ta, a)), y: m.t, height: H - m.t - m.b,
     width: Math.max(1, x(Math.min(tb, b)) - x(Math.max(ta, a))), fill: 'var(--out)' });
-  for (const [a, b] of [...T.outages, ...T.other, ...T.dead.map((d) => [d.t0, d.t1])]) svg.append(shade(a, b));
+  for (const [a, b] of [...T.outages, ...T.other, ...T.dead.map((d) => [d.t0, d.t1]), ...(T.excluded || []).map((d) => [d.t0, d.t1])]) svg.append(shade(a, b));
   for (const v of [0, .25, .5, .75, 1]) {
     svg.append(sv('line', { cls: 'grid', x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }));
     svg.append(sv('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, pctShort(v)));
@@ -553,6 +553,7 @@ function renderTimeline() {
     ...T.outages.map(([a, b]) => ['not compared', '', a, b, '']),
     ...T.other.map(([a, b]) => ['another L decoder', '', a, b, '']),
     ...T.dead.map((d) => [`${d.side} spotted nothing`, 'all', d.t0, d.t1, 'while the other side kept spotting']),
+    ...(T.excluded || []).map((d) => ['excluded by hand', 'all', d.t0, d.t1, d.why]),
     ...T.silences.map((s) => [`${s.side} silent`, s.band, s.t0, s.t1, `${num(s.other)} spots by the other side`]),
   ].sort((p, q) => p[2] - q[2]);
   $('#silences').replaceChildren(rows.length

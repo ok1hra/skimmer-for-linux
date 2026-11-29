@@ -330,6 +330,10 @@ def timeline(A, evs, ta, tb, common):
     # not compared because one side's feed was up but spotted nothing
     dead = [(x, y, side) for a, b, side in A.dead for x, y in clip([(a, b)], ta, tb)]
     outages = subtract(outages, normalize([(a, b) for a, b, _ in dead]))
+    # taken out by hand ([excluded] in compare.ini)
+    excl = [(x, y, why) for a, b, why in A.params.get("excluded", ())
+            for x, y in clip([(a, b)], ta, tb)]
+    outages = subtract(outages, normalize([(a, b) for a, b, _ in excl]))
     rbn_down = []
     for a, b in spans:
         cur = a
@@ -341,6 +345,7 @@ def timeline(A, evs, ta, tb, common):
             rbn_down.append((cur, b))
     return {"step": step, "rows": rows, "outages": outages, "other": other,
             "dead": [{"side": s, "t0": a, "t1": b} for a, b, s in dead],
+            "excluded": [{"t0": a, "t1": b, "why": w} for a, b, w in excl],
             "rbn_down": rbn_down,
             "silences": [s for s in A.silences if s["t1"] > ta and s["t0"] < tb]}
 

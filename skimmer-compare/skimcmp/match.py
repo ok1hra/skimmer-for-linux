@@ -181,6 +181,8 @@ def compared_time(store, P, now, default_engine, default_windows=()):
         lup = s.up("local", end)
         c = intersect(lup, s.up("remote", end))
         c = subtract(c, s.unhealthy(P["lost_pct"]))
+        # taken out by hand ([excluded] in compare.ini)
+        c = subtract(c, normalize([(a, b) for a, b, _ in P.get("excluded", ())]))
         for side, mine, theirs in (("L", Lt, Rt), ("R", Rt, Lt)):
             d = dead_feeds(c, s.start, end, mine, theirs, dead_s, dead_n)
             dead += [(a, b, side) for a, b in d]

@@ -39,6 +39,21 @@ def _num(v, like):
     return int(float(v)) if isinstance(like, int) else float(v)
 
 
+def parse_excluded(cp):
+    """[(a, b, why)] epoch from compare.ini [excluded]: "from = to | why"."""
+    out = []
+    if cp.has_section("excluded"):
+        for k, v in cp.items("excluded"):
+            to, _, why = v.partition("|")
+            a, b = parse_since(k), parse_since(to)
+            if a is None or b is None or b <= a:
+                print("compare: [excluded] %s = %s is no UTC span, ignored" % (k, v),
+                      file=sys.stderr)
+                continue
+            out.append((a, b, why.strip()))
+    return sorted(out)
+
+
 def clamp_params(src, base):
     """base values overridden by src (dict of strings) where valid."""
     out = dict(base)
@@ -179,3 +194,8 @@ class Config:
         base = {k: v[0] for k, v in PARAMS.items()}
         self.params = clamp_params(dict(cp.items("match")) if cp.has_section("match") else {},
                                    base)
+        # [excluded] "<UTC from> = <UTC to> | why": time taken out of the
+        # comparison by hand — an outage both sides shared (2026-11-29: the
+        # Red Pitaya died 18:52–19:08Z, L restarting, W without IQ) that the
+        # dead-feed rule did not catch
+        self.params["excluded"] = parse_excluded(cp)
