@@ -194,22 +194,27 @@ streaming from unless told to (`--take-over`).
   decoders off the RTTY stations it copies (an FSK tone reads as junk CW);
   off until measured live.
 - **Which band decodes what, and when:** Settings → Bands → *Modes and
-  schedules* is a band × mode matrix (CW, RTTY, FT8, FT4, JS8, WSPR; a new
-  band has every mode on). In the file each `[bands]` line names its modes
-  (`40m=7045500 cw:v4,rtty,ft8,ft4,js8,wspr`; `none` = received, nothing
+  schedules* is a band × mode matrix (CW, RTTY, FT8, FT4, JS8, WSPR, JTTY; a
+  new band has every mode on). In the file each `[bands]` line names its modes
+  (`40m=7045500 cw:v4,rtty,ft8,ft4,js8,wspr,jtty`; `none` = received, nothing
   decoded), and `[schedule]` gives a band (`40m=`) or one of its modes
   (`40m.rtty=`) windows: UTC (`2000-0600`) or the sun at the station's
   locator (`sunset-60..sunrise+60`, `night`, `day`, `grayline`). A band
   whose modes are all off — ticked off or out of their windows — is not
-  received (on the decoder bitstream its slot is off too). A file whose
+  received (on the decoder bitstream its slot is off too). JTTY follows the
+  band's own window only (no `40m.jtty=` yet). A file whose
   lines name no digital mode is read as before (`[ft8] enabled` / `bands=`,
   `[js8] enabled` / `bands=`, `[wspr] enabled`). FT8, FT4, JS8 and WSPR
   report to PSK Reporter and WSPRnet under `[feed] call` and the first 4
   characters of `[station] locator`.
 - **Where each mode goes:** Settings → Feed → *Where the spots go* is a
-  mode × destination matrix — the telnet feed, the RBN Aggregator's port
-  (CW, RTTY), PSK Reporter (FT8, FT4, JS8), WSPRnet (WSPR) and the spot
-  archive; every mode goes everywhere it can by default. In the file:
+  mode × destination matrix — the telnet feed (every mode), the RBN
+  Aggregator's port (CW, RTTY), PSK Reporter (every mode but JTTY, which has
+  no ADIF mode yet; FT8, FT4 and JS8 by default, CW, RTTY and WSPR when
+  ticked — the CW and RTTY spots of this skimmer and its workers, never a
+  peer's, each call once an hour a band), WSPRnet (WSPR) and the spot
+  archive (every mode); a mode goes everywhere it can by default except
+  CW/RTTY/WSPR to PSK Reporter. In the file:
   `[feed] telnet=`, `rbn=`, `pskreporter=`, `wsprnet=`, `archive=`, mode
   names comma-separated (`none` = nothing); a file without them is read from
   the switches of before (`[feed] rtty`, `[ft8]`/`[js8]` `feed` and `upload`,
@@ -252,6 +257,19 @@ streaming from unless told to (`--take-over`).
   shows what the frames say, put back together into messages (the compressed
   text too) as JS8Call shows them. All four submodes cost about 2.5 % of a
   core a band (the decoder) plus the DSP, measured on recorded 20/40/30 m.
+- **JTTY** beside it (Settings → Bands → Modes): WSJT-X 3.3's asynchronous
+  keyboard mode (4-GFSK, 31.25 Bd, 1.9 s frames, no UTC cycles). Every JTTY
+  dial frequency of WSJT-X's list inside a band ticked for JTTY (1839, 3572,
+  7078, 10140, 14090, 18104, 21090, 24920, 28090, 50160 kHz; dial + 200–2800
+  Hz inside the band) is decoded all the time by WSJT-X's own receiver (built
+  in as `skimmer-jttyd`, one process a dial kept running, fed the dial's
+  audio as it comes); it searches the calling window, 1200–1800 Hz above the
+  dial. A message that names its sender (`… DE CALL`, `CQ … CALL`, `CALL
+  CQ`) is a spot once in 10 min a band (`JTTY -12 dB CQ`, `DE`), on the map,
+  in the DX cluster and on the telnet feed — never on the RBN Aggregator's
+  port nor to PSK Reporter. The waterfall's **JTTY palette** shows the
+  messages growing frame by frame, as WSJT-X does (WIFILT's receive log).
+  About 8 % of a core a dial.
 - **The RBN feed** sends only validated CQ calls that were read twice (or are
   in MASTER.SCP), settled in the station table, and were read lately. A
   **learned feed gate** (a logistic model over what the pipeline knew when it
@@ -272,6 +290,33 @@ streaming from unless told to (`--take-over`).
   — the local feed on 7300 stays without delay. Settings → Reverse Beacon
   Network on the web page.
 - **The Super Check Partial call list keeps itself current** in the background.
+- **It turns modes off by itself when it must** — see
+  [When the skimmer turns a mode off](#when-the-skimmer-turns-a-mode-off).
+
+### When the skimmer turns a mode off
+
+Besides what Settings → Bands ticks off, the skimmer pauses a band or one of
+its modes on its own in the cases below. The Status page's bands table says
+so in the band's status column — `OFF (…)`, the reason in brackets, a tooltip
+with the whole story; Statistics shows the pauses in *Active decoders, by
+band* (red: the thermal guard). Each comes back by itself.
+
+| Status | What goes off | When | Back on | Setting |
+|---|---|---|---|---|
+| `(schedule)` | the band, or one of its modes | outside its window (`[schedule]`) | inside its window | Settings → Bands → *Modes and schedules* (⏱) |
+| `(CPU hot)` | the band — CW, RTTY, FT8/FT4, JS8, JTTY (not WSPR) | the thermal guard: the hottest CPU sensor's 5-minute mean over the limit now and for 3 of the last 5 min; it pauses the band with the fewest spots a minute (over the last 30 min it decoded), 10 min later the next one; one band always stays | once the mean holds under the limit by the drop that pause brought (at least 5 °C) + 3 °C for 20 min, the last paused first; every 30 min a paused band is tried for 5 min in place of the weakest one and stays if it spots more | `[thermal] enabled` (off by default), `limit_c` (empty = the sensor's critical − 15 °C), Settings → System |
+| `(FPGA hot)` | the band, its slots on the board too (not WSPR) | the decoder bitstream (SKRS) only: the Red Pitaya's FPGA over `[thermal] fpga_limit_c` (82 °C); the same steps as the CPU's guard | as the CPU's guard | `[thermal] fpga_limit_c` |
+| `(closed)` | the band (not WSPR), its slots off on SKRS | no CW or RTTY spot for `after_min` (60 min) | on for 5 min every 30 min; it stays on if it spotted | `[idle] enabled` (off by default), Settings → System → *Closed bands* |
+| `(v4 load)` | CW only, on a band that decodes CW with v4.0 DeepCW | over 5 % of a minute's v4 windows late (the worker pool behind) for 3 of the last 5 min: the v4 band with the fewest spots, 10 min later the next; one v4 band always stays | no window late for 20 min, the last paused first | `[decode] v4_guard` (on by default), `v4_workers` (0 = half the CPUs); Statistics → Losses shows the late windows |
+| `(no contest)` | RTTY, on every band | adaptive RTTY: RTTY decodes for 2 min at every full UTC hour (and at the start); with fewer than 100 RTTY spots on all bands it is off till the next hour | the next full hour's test, if it spots enough | `[decode] rtty_adaptive` (off by default), `rtty_adaptive_minutes`, `rtty_adaptive_spots` |
+
+WSPR is paused by its schedule alone: it decodes once every 2 minutes and
+costs next to nothing. Not a pause, but counted in Statistics → *Losses*
+(the last hour and 24 h): an FT8/FT4 cycle or a JS8 period skipped because
+the next one was ready while it still waited for a decoder, IQ the decoders
+could not take in time, CW v4 windows late. `[decode] suppress_cw_on_rtty`
+(off by default) does not turn CW off either — it drops the CW decodes on
+the frequencies where RTTY copies a station.
 - **Learning and measuring:** a decode tap per band (`[feed] learn=true`), raw
   IQ recordings (`[record]`), and `skimmer-compare/`, which scores the feed
   against another skimmer with the Reverse Beacon Network as the referee.
