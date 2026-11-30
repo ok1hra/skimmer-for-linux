@@ -225,7 +225,17 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 .st-top { display: grid; grid-template-columns: minmax(300px, 700px) 1fr; border-bottom: 1px solid var(--ln); }
 .st-map { padding: 14px 18px; border-right: 1px solid var(--ln); min-width: 0; position: relative; }
 .st-split { position: absolute; top: 0; bottom: 0; right: -5px; width: 9px; cursor: col-resize; z-index: 3; touch-action: none; }
-.st-split:hover, .st-split.on { background: linear-gradient(90deg, transparent 3px, var(--hot) 3px, var(--hot) 6px, transparent 6px); opacity: .7; }
+.st-split:hover::before, .st-split.on::before { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px;
+  background: var(--hot); opacity: .7; }
+/* the grip on the line: it can be taken and moved (Dan, 2026-11-30) — in
+ * the middle of the window while the line is in it (the line runs the whole
+ * height of the map and the bands) */
+.st-split .grip { position: sticky; top: calc(50vh - 24px); display: block; margin: 0 auto;
+  width: 11px; height: 48px; border-radius: 6px; border: 1px solid var(--ln2); background-color: var(--deep);
+  background-image: radial-gradient(circle, var(--mut) 1.1px, transparent 1.5px); background-size: 4px 6px;
+  background-position: center; box-shadow: 0 2px 8px rgba(0,0,0,.45); }
+.st-split:hover .grip, .st-split.on .grip { border-color: var(--hot);
+  background-image: radial-gradient(circle, var(--hot) 1.1px, transparent 1.5px); }
 .st-side { padding: 14px 18px; min-width: 0; }
 .map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
 .map-bar .seg { gap: 4px; }
