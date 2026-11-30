@@ -226,7 +226,13 @@ int main(void) {
   n = receive(ls, buf, sizeof buf, &from3);
   check("the fourth: no templates (sent three times, the hour not over)",
         n > 0 && parse(buf, (gsize)n, &e) && !e.tmpl && e.seq == 5 && e.nrec == 1);
+  /* the counters follow the send: the datagram can be here before they move */
   char *st = skim_pskr_status_json(p);
+  for (int i = 0; i < 100 && !strstr(st, "\"datagrams\":4"); i++) {
+    g_usleep(10000);
+    g_free(st);
+    st = skim_pskr_status_json(p);
+  }
   g_print("     %s\n", st);
   check("the status: 6 reports in 4 datagrams, the locator as its square, no error",
         strstr(st, "\"sent\":6,\"datagrams\":4,\"queued\":0") && strstr(st, "\"locator\":\"JO70\"") &&
