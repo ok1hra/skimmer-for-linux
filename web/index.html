@@ -766,12 +766,32 @@
       <label class="wz-opt"><input type="radio" name="wz-share" value="0" checked> <b>No</b> — the board is this skimmer's
         <small>both IPs, 16 receivers; with more bands than that, the skimmer's own bitstream (24, each its own width)</small></label>
     </section>
+    <section class="wz-step" data-step="stream" hidden>
+      <h3>Which receiver on the Red Pitaya?</h3>
+      <label class="wz-opt"><input type="radio" name="wz-stream" value="p1" checked> <b>Pavel Demin's original</b> (HPSDR Protocol 1)
+        <small>nothing to install — the Red Pitaya as it comes; 8 receivers on each of its two IPs (16; at 384 kHz 4 each), one width for
+          every band; another program can take the second IP</small></label>
+      <label class="wz-opt" id="wz-skrs-l"><input type="radio" name="wz-stream" value="skrs"> <b>The decoder's own bitstream</b> (SKRS)
+        <small>24 receivers ("slots"), each band its own width (48–384 kHz) and either antenna; a band the skimmer does not use now
+          costs the board nothing; the ADC's levels and clipping in Statistics. It has to be installed on the board once: after saving,
+          Settings → Red Pitaya → <i>Install the agent</i> (the root password once, never kept); <i>Uninstall</i> puts Pavel Demin's back</small></label>
+      <p class="mut small" id="wz-stream-note"></p>
+    </section>
     <section class="wz-step" data-step="bands" hidden>
       <h3>Which bands?</h3>
       <div class="wz-bands" id="wz-bands"></div>
-      <h3>How wide on each band?</h3>
-      <div class="wz-row"><label class="wz-opt"><input type="radio" name="wz-rate" value="96000" checked> <b>96 kHz</b> <small>the CW and digital part of a band — the usual</small></label>
-        <label class="wz-opt"><input type="radio" name="wz-rate" value="192000"> <b>192 kHz</b> <small>more of the band; twice the CPU</small></label></div>
+      <div id="wz-skw-q" hidden>
+        <h3>The width of each band</h3>
+        <label class="wz-opt"><input type="radio" name="wz-skw" value="fit" checked> <b>Each band as wide as its CW and digital part</b>
+          <small>160, 17 and 12 m 48 kHz · 40 and 30 m 96 kHz · 80, 20 and 15 m 192 kHz · 10 and 6 m 384 kHz — the whole CW and digital
+            segment, no more CPU than it needs</small></label>
+        <label class="wz-opt"><input type="radio" name="wz-skw" value="one"> <b>One width for every band</b> <small>as below</small></label>
+      </div>
+      <div id="wz-rate-q">
+        <h3>How wide on each band?</h3>
+        <div class="wz-row"><label class="wz-opt"><input type="radio" name="wz-rate" value="96000" checked> <b>96 kHz</b> <small>the CW and digital part of a band — the usual</small></label>
+          <label class="wz-opt"><input type="radio" name="wz-rate" value="192000"> <b>192 kHz</b> <small>more of the band; twice the CPU</small></label></div>
+      </div>
       <div class="wz-cap" id="wz-cap"></div>
     </section>
     <section class="wz-step" data-step="modes" hidden>

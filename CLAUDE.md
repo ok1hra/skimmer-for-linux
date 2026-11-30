@@ -278,9 +278,13 @@ here; what was done and why is in git.
   line from the input its receivers take (`otherInputs`: Split → IN2 on B,
   else the agent's `sel=`, else Pavel's start.sh = IN1 on both IPs). The
   setup guide (`wzOpen`/`wzPlan`/`wzApply`): source, antennas + phasing,
-  board shared or not, bands + width, modes + CW engine, call/locator → a
-  plan (P1 shared: in=12 on IP A, max 4 phased; P1 alone: ip=ab, max 8;
-  over 16 receivers: SKRS) → the form, unsaved. The clock against the RBN
+  board shared or not, the receiver (Pavel Demin's P1 or the decoder's
+  bitstream SKRS — asked since 2026-11-30, Dan; SKRS only with the board
+  not shared, and the plan says it has to be installed), bands + width
+  (SKRS: each band as wide as its CW + digital part, `WZ_FIT` from
+  FPGA.md, the centre from the band's low edge — or one width), modes +
+  CW engine, call/locator → a plan (P1 shared: in=12 on IP A, max 4
+  phased; P1 alone: ip=ab, max 8) → the form, unsaved. The clock against the RBN
   (`src/headless/ppm_rbn.c`, /api/ppm, gate `ppm-rbn`): RBN telnet under
   [feed] call, pairs = same call ≤ 2 min and 1 kHz, trimmed mean → ppm to
   use (into host@ppm or clock_ppm); `SKIM_PPM_RBN_HOST=host:port` a

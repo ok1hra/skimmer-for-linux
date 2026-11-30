@@ -3518,7 +3518,10 @@ function renderRp(x, g) {
 // Plain questions → a plan (the stream, each band's receivers and input,
 // the modes) shown in words and in the board's diagram → the settings' form
 // filled in. Nothing is saved until the user saves.
-const WZ_STEPS = ['radio', 'ant', 'share', 'bands', 'modes', 'station', 'plan'];
+const WZ_STEPS = ['radio', 'ant', 'share', 'stream', 'bands', 'modes', 'station', 'plan'];
+// SKRS, each band as wide as its CW and digital part (docs/FPGA.md "Why"): its rate
+const WZ_FIT = { '160m': 48000, '80m': 192000, '40m': 96000, '30m': 96000, '20m': 192000, '17m': 48000, '15m': 192000,
+  '12m': 48000, '10m': 384000, '6m': 384000 };
 const WZ_BANDS = SEG_BANDS.map((b) => b[0]);
 const WZ_CPU = { cw: 0.13, rtty: 0.075, ft8: 0.12, ft4: 0.08, js8: 0.03, wspr: 0.02 };   // cores a band at 96 kHz, rough
 let wzAt = 0, wzAuto = false;
@@ -3529,6 +3532,9 @@ function wzState() {
     phase: wzVal('wz-ph') === '1', share: wzVal('wz-share') === '1',
     bands: [...document.querySelectorAll('#wz-bands input:checked')].map((c) => c.value),
     rate: Number(wzVal('wz-rate')), eng: wzVal('wz-eng'),
+    // the receiver (Dan, 2026-11-30: the guide chose it by itself): SKRS only
+    // with the board this skimmer's alone
+    stream: wzVal('wz-share') === '1' ? 'p1' : wzVal('wz-stream') || 'p1', skw: wzVal('wz-skw') || 'fit',
     modes: Object.fromEntries(MX_MODES.map(([k]) => [k, !!(document.querySelector(`#wz-modes input[value="${k}"]`) || {}).checked])),
     n1: $('#wz-n1').value.trim(), n2: $('#wz-n2').value.trim(),
     call: $('#wz-call').value.trim().toUpperCase(), loc: $('#wz-loc').value.trim().toUpperCase(),
@@ -3537,11 +3543,10 @@ function wzState() {
 function wzPlan(st) {
   const rp = st.src === 'hpsdr-p1', per = rp && st.ant === 2 && st.phase ? 2 : 1, n = st.bands.length;
   const ipCap = st.rate === 384000 ? 4 : 8, p1Cap = (st.share ? 1 : 2) * ipCap, need = n * per;
-  let stream = 'p1', fits = true;
-  if (rp && need > p1Cap) {
-    if (!st.share && need <= SLOTS) stream = 'skrs';
-    else fits = false;
-  }
+  const stream = rp ? st.stream : 'p1';
+  const fits = !rp || need <= (stream === 'skrs' ? SLOTS : p1Cap);
+  // a band's own rate (SKRS fitted) and its centre: the segment from the band's low edge
+  const rateOf = (name) => (rp && stream === 'skrs' && st.skw === 'fit' && WZ_FIT[name]) || st.rate;
   const bands = [];
   let a = 0;
   for (const name of st.bands) {
@@ -3552,11 +3557,12 @@ function wzPlan(st) {
       else ip = 'ab';                                 // one receiver on each IP
     } else if (rp && !st.share && a >= ipCap) ip = 'b';
     if (rp) a += per === 2 && st.share ? 2 : 1;
-    bands.push({ name, ip, input });
+    const r = rateOf(name), seg = SEG_BANDS.find((b) => b[0] === name);
+    bands.push({ name, ip, input, rate: r !== st.rate ? r : 0, hz: seg && r !== st.rate ? Math.round(seg[1] + (r * 91) / 96 / 2) : 0 });
   }
-  const cpu = st.bands.length * Object.entries(WZ_CPU).reduce((t, [k, c]) => t + (st.modes[k]
-    ? c * (k === 'cw' && st.eng === 'v4' ? 3 : 1) * (k === 'cw' || k === 'rtty' ? (st.rate / 96000) * (per === 2 ? 1.3 : 1) : 1) : 0), 0);
-  return { stream, bands, fits, need, cap: stream === 'skrs' ? SLOTS : p1Cap, per, cpu };
+  const cpu = st.bands.reduce((sum, name) => sum + Object.entries(WZ_CPU).reduce((t, [k, c]) => t + (st.modes[k]
+    ? c * (k === 'cw' && st.eng === 'v4' ? 3 : 1) * (k === 'cw' || k === 'rtty' ? (rateOf(name) / 96000) * (per === 2 ? 1.3 : 1) : 1) : 0), 0), 0);
+  return { stream, bands, fits, need, cap: stream === 'skrs' ? SLOTS : p1Cap, per, cpu, p1Cap };
 }
 function wzShow() {
   const st = wzState(), step = WZ_STEPS[wzAt];
@@ -3569,23 +3575,39 @@ function wzShow() {
   $('#wz-n2-l').hidden = st.ant !== 2;
   $('#wz-phase-q').hidden = st.ant !== 2;
   const plan = wzPlan(st);
+  // the receiver: SKRS only with the board this skimmer's alone
+  const skIn = document.querySelector('input[name="wz-stream"][value="skrs"]');
+  skIn.disabled = st.share;
+  $('#wz-skrs-l').classList.toggle('dis', st.share);
+  if (st.share && skIn.checked) document.querySelector('input[name="wz-stream"][value="p1"]').checked = true;
+  if (step === 'stream') {
+    const p1need = st.bands.length * plan.per;
+    $('#wz-stream-note').innerHTML = st.share ? 'The board is shared (the step before): Pavel Demin\'s receiver keeps its second IP for the other program.'
+      : p1need > plan.p1Cap ? `<span class="warn">${p1need} receivers for the bands chosen now — more than Pavel Demin's ${plan.p1Cap}: the decoder's bitstream takes up to ${SLOTS}.</span>` : '';
+  }
+  $('#wz-skw-q').hidden = st.stream !== 'skrs' || st.src !== 'hpsdr-p1';
+  $('#wz-rate-q').hidden = st.stream === 'skrs' && st.src === 'hpsdr-p1' && st.skw === 'fit';
   if (step === 'bands') {
     $('#wz-cap').innerHTML = st.src !== 'hpsdr-p1' ? '' : plan.fits
-      ? `${plan.need} of ${plan.cap} ${plan.stream === 'skrs' ? 'slots of the skimmer\'s own bitstream' : `receivers${st.share ? ' of the first IP' : ''}`}` +
+      ? `${plan.need} of ${plan.cap} ${plan.stream === 'skrs' ? 'slots of the decoder\'s bitstream' : `receivers${st.share ? ' of the first IP' : ''}`}` +
         `${plan.per === 2 ? ' — a phased band takes two' : ''}`
-      : `<span class="bad">${plan.need} receivers needed, ${st.share ? `8 left beside the other program${plan.per === 2 ? ' (4 phased bands)' : ''}` : `${SLOTS} at most`} — take some bands off</span>`;
+      : `<span class="bad">${plan.need} receivers needed, ${st.share ? `8 left beside the other program${plan.per === 2 ? ' (4 phased bands)' : ''}`
+        : plan.stream === 'skrs' ? `${SLOTS} at most` : `Pavel Demin's receiver has ${plan.p1Cap} — take some bands off, or go back and choose the decoder's bitstream (${SLOTS})`}</span>`;
   }
   if (step === 'modes') $('#wz-cpu').textContent = `≈ ${plan.cpu.toFixed(1)} CPU cores for ${st.bands.length} band${st.bands.length === 1 ? '' : 's'} (a rough figure; Statistics shows the real one)`;
   if (step === 'plan') {
     const rp = st.src === 'hpsdr-p1', li = [];
     if (!rp) li.push(st.src === 'hub' ? 'The bands come from the hub — it decides them; this PC decodes.' : 'A test without a radio: a synthetic CW and RTTY signal.');
     if (rp) {
-      li.push(`The Red Pitaya at <b>${esc(st.host)}</b>, with <b>${plan.stream === 'skrs' ? 'the skimmer\'s own bitstream (24 slots)' : 'Pavel Demin\'s original receiver'}</b>` +
-        `${plan.stream === 'skrs' ? ' — after saving, install it: Red Pitaya → Install the agent' : ''}.`);
+      li.push(`The Red Pitaya at <b>${esc(st.host)}</b>, with <b>${plan.stream === 'skrs' ? 'the decoder\'s own bitstream (SKRS, 24 slots)' : 'Pavel Demin\'s original receiver (Protocol 1)'}</b>` +
+        `${plan.stream === 'skrs' ? ' — <b>it has to be installed</b>: after saving, Settings → Red Pitaya → Install the agent (the root password once; Uninstall puts Pavel Demin\'s back)'
+          : ' — nothing to install'}.`);
       li.push(st.ant === 2 ? (st.phase ? `Both antennas on every band, combined (phasing) — ${st.share ? 'both on the board\'s first IP, two of its receivers a band; the second IP stays for the other program' : plan.stream === 'skrs' ? 'two slots a band' : 'one receiver on each IP a band'}.`
         : 'Two antennas, each band on IN1 for now — choose a band\'s antenna in Bands → input.') : 'One antenna, on IN1.');
     }
-    li.push(`${st.bands.length} band${st.bands.length === 1 ? '' : 's'}: <b>${st.bands.map(esc).join(', ') || 'none'}</b>, ${st.rate / 1000} kHz each.`);
+    const own = plan.bands.filter((b) => b.rate);
+    li.push(`${st.bands.length} band${st.bands.length === 1 ? '' : 's'}: <b>${st.bands.map(esc).join(', ') || 'none'}</b>, ` +
+      (own.length ? `each its own width: ${plan.bands.map((b) => `${esc(b.name)} ${(b.rate || st.rate) / 1000} k`).join(', ')}.` : `${st.rate / 1000} kHz each.`));
     li.push(`Decoded: <b>${MX_MODES.filter(([k]) => st.modes[k]).map(([, l]) => l).join(', ') || 'nothing'}</b>${st.modes.cw ? `, CW with ${st.eng === 'v4' ? 'v4.0 DeepCW' : 'v3.1'}` : ''} — about ${plan.cpu.toFixed(1)} CPU cores. Per band and with schedules: Bands → Modes and schedules.`);
     li.push(st.call ? `Spots under <b>${esc(st.call)}</b>${st.loc ? ` from ${esc(st.loc)}` : ''}.` : '<span class="bad">No call yet — the spots need one.</span>');
     if (rp && !plan.fits) li.push('<span class="bad">Too many bands for the receivers — go back and take some off.</span>');
@@ -3619,6 +3641,8 @@ function wzOpen() {
   $('#wz-n2').value = f('rp.in2_name');
   const busyB = rp.d && rp.d.ips && rp.d.ips[1] && rp.d.ips[1].state === 'busy' && !on.some((b) => b.ip === 'b' || b.ip === 'ab');
   for (const r of document.querySelectorAll('input[name="wz-share"]')) r.checked = r.value === (busyB ? '1' : '0');
+  for (const r of document.querySelectorAll('input[name="wz-stream"]')) r.checked = r.value === (f('rp.stream') === 'skrs' ? 'skrs' : 'p1');
+  for (const r of document.querySelectorAll('input[name="wz-skw"]')) r.checked = r.value === (f('rp.stream') !== 'skrs' || on.some((b) => b.rate) ? 'fit' : 'one');
   const names = new Set(on.map((b) => b.name.replace(/-\d+$/, '')));
   $('#wz-bands').innerHTML = WZ_BANDS.map((n) => `<label><input type="checkbox" value="${n}"${names.size ? (names.has(n) ? ' checked' : '') : n !== '6m' ? ' checked' : ''}> ${n}</label>`).join('');
   for (const r of document.querySelectorAll('input[name="wz-rate"]')) r.checked = r.value === String(Number(f('radio.rate')) === 192000 ? 192000 : 96000);
@@ -3654,10 +3678,11 @@ function wzApply() {
   const list = readBands().map((b) => {
     const w = want.get(b.name);
     if (!w) return { ...b, on: false };
-    return { ...b, on: true, ip: w.ip, input: w.input, rate: 0, ...Object.fromEntries(MX_MODES.map(([k]) => [k, st.modes[k]])), engine: '' };
+    return { ...b, on: true, ip: w.ip, input: w.input, rate: w.rate, khz: w.hz ? fmtKhz(w.hz / 1000, null, ' ') : '',
+             ...Object.fromEntries(MX_MODES.map(([k]) => [k, st.modes[k]])), engine: '' };
   });
   for (const [name, w] of want) {                    // a band not in the list yet (another rate's segments)
-    if (!list.some((b) => b.name === name)) list.push({ seg: false, def: 0, name, khz: '', ...defModes(), ...Object.fromEntries(MX_MODES.map(([k]) => [k, st.modes[k]])), on: true, ip: w.ip, input: w.input, worker: '' });
+    if (!list.some((b) => b.name === name)) list.push({ seg: false, def: 0, name, khz: w.hz ? fmtKhz(w.hz / 1000, null, ' ') : '', ...defModes(), ...Object.fromEntries(MX_MODES.map(([k]) => [k, st.modes[k]])), on: true, ip: w.ip, input: w.input, rate: w.rate, worker: '' });
   }
   drawBands(withSegments(list, st.rate));
   setDirty(true);
@@ -3670,13 +3695,14 @@ function wzApply() {
 }
 on('#wz-open', 'click', wzOpen);
 on('#wz-close', 'click', () => $('#wizard').close());
-on('#wz-back', 'click', () => { if (wzAt > 0) { wzAt--; if (WZ_STEPS[wzAt] === 'share' && wzVal('wz-src') !== 'hpsdr-p1') wzAt--; if (WZ_STEPS[wzAt] === 'ant' && wzVal('wz-src') === 'hub') wzAt--; wzShow(); } });
+on('#wz-back', 'click', () => { if (wzAt > 0) { wzAt--; if (WZ_STEPS[wzAt] === 'stream' && wzVal('wz-src') !== 'hpsdr-p1') wzAt--; if (WZ_STEPS[wzAt] === 'share' && wzVal('wz-src') !== 'hpsdr-p1') wzAt--; if (WZ_STEPS[wzAt] === 'ant' && wzVal('wz-src') === 'hub') wzAt--; wzShow(); } });
 on('#wz-next', 'click', () => {
   if (WZ_STEPS[wzAt] === 'plan') { wzApply(); return; }
   wzAt++;
   const src = wzVal('wz-src');                       // a worker has no antennas nor a board of its own
   if (WZ_STEPS[wzAt] === 'ant' && src === 'hub') wzAt++;
   if (WZ_STEPS[wzAt] === 'share' && src !== 'hpsdr-p1') wzAt++;
+  if (WZ_STEPS[wzAt] === 'stream' && src !== 'hpsdr-p1') wzAt++;
   wzShow();
 });
 on('#wizard', 'change', wzShow);
