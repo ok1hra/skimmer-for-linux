@@ -442,17 +442,20 @@ static void decode_job(gpointer data, gpointer user) {
       if (!d->call[0] || d->ap || d->doubt || !f->spot) { continue; }
       char *key = g_strdup_printf("%s|%s|%s", d->call, s->name, skim_ft8_mode_name(s->mode));
       gint64 *last = g_hash_table_lookup(f->fed, key);
-      if (last && d->t_ms - *last < (gint64)SKIM_FT8_FOLD_S * 1000 && d->t_ms >= *last) {
+      /* either way in time: the decoder threads may finish an earlier cycle
+       * after a later one (it spotted the call twice then) */
+      if (last && ABS(d->t_ms - *last) < (gint64)SKIM_FT8_FOLD_S * 1000) {
         g_free(key);
         continue;
       }
       if (!last) {
         last = g_new(gint64, 1);
+        *last = G_MININT64;
         g_hash_table_insert(f->fed, key, last);
       } else {
         g_free(key);
       }
-      *last = d->t_ms;
+      *last = MAX(*last, d->t_ms);
       f->min[s->band].spots++;
       Out o = { .freq_hz = s->dial_hz + d->df, .snr = d->snr, .cq = d->cq, .t = d->t_ms / 1000 };
       g_strlcpy(o.call, d->call, sizeof o.call);
