@@ -25,10 +25,16 @@ const Ft8Pal = (() => {
   let el = null, open = false, dial = null, list = [], since = 0, pollT = 0, busy = false;
   let hl = '', stamped = new Set(), stuck = true, err = '';
 
-  // the dials the skimmer decodes (status.json "ft8", app.js keeps it)
-  function dials() {
+  // the dials the skimmer decodes (status.json "ft8", app.js keeps it), then
+  // the bands' dials it does not decode now (off: the view on the window,
+  // nothing to show — Wf.idleDials)
+  function decoded() {
     const f = typeof status !== 'undefined' && status && status.ft8;
     return f && f.on && f.decoder && Array.isArray(f.dials) ? f.dials : [];
+  }
+  function dials() {
+    const d = decoded(), w = wf();
+    return [...d, ...(w && w.idleDials ? w.idleDials('ft8', d) : [])];
   }
   const period = (d) => (d && d.mode === 'FT4' ? 7500 : 15000);
   const keyOf = (x) => `${x.t}|${x.df}|${x.msg}`;
@@ -113,7 +119,7 @@ const Ft8Pal = (() => {
 
   // ---- the dial -------------------------------------------------------------------
   function dialText(d) {
-    return `${d.band} ${d.mode} ${typeof fmtKhz === 'function' ? fmtKhz(d.dial_hz / 1000, 1) : (d.dial_hz / 1000).toFixed(1)}`;
+    return `${d.band} ${d.mode} ${typeof fmtKhz === 'function' ? fmtKhz(d.dial_hz / 1000, 1) : (d.dial_hz / 1000).toFixed(1)}${d.off ? ' · not decoded' : ''}`;
   }
   function dialsUi() {
     const sel = el.querySelector('.fp-dial'), ds = dials();
@@ -135,7 +141,7 @@ const Ft8Pal = (() => {
 
   // ---- the decodes ----------------------------------------------------------------
   async function poll() {
-    if (!open || !dial || busy) return;
+    if (!open || !dial || dial.off || busy) return;
     busy = true;
     try {
       const r = await fetch(`api/ft8?dial=${dial.dial_hz}&since=${since}`, { cache: 'no-store' });
@@ -177,7 +183,13 @@ const Ft8Pal = (() => {
   function render() {
     if (!el) return;
     const lst = el.querySelector('.fp-list');
-    if (!dial) { lst.innerHTML = '<p class="fp-empty">no FT8/FT4 dial decoded (Settings → FT8 / FT4)</p>'; state(); return; }
+    if (!dial) { lst.innerHTML = '<p class="fp-empty">no FT8/FT4 dial on the bands received</p>'; state(); return; }
+    if (dial.off) {
+      lst.innerHTML = `<p class="fp-empty">${escH(dial.band)} ${dial.mode} is not decoded now — the waterfall shows its window. ` +
+        'Settings → Bands → Modes and schedules ticks it (or its schedule has it off now).</p>';
+      state();
+      return;
+    }
     let html = '', cyc = -1;
     for (const x of list) {
       if (x.t !== cyc) {
@@ -200,7 +212,7 @@ const Ft8Pal = (() => {
     const s = el.querySelector('.fp-state');
     const last = list.length ? list[list.length - 1].t : 0;
     const n = last ? list.filter((x) => x.t === last).length : 0;
-    s.textContent = err ? err : dial ? `${list.length} in 15 min${last ? ` · ${n} at ${utc(last).slice(0, 4)}` : ''}${hl ? ` · ${hl}` : ''}` : '';
+    s.textContent = err ? err : dial && dial.off ? 'not decoded' : dial ? `${list.length} in 15 min${last ? ` · ${n} at ${utc(last).slice(0, 4)}` : ''}${hl ? ` · ${hl}` : ''}` : '';
     s.classList.toggle('bad', !!err);
   }
 
@@ -255,8 +267,9 @@ const Ft8Pal = (() => {
   function setOpen(v, want) {
     if (!!v === open && !want) return;
     const was = open;
-    // one digital palette at a time: the JS8 one closes (its view comes back first)
+    // one digital palette at a time: the JS8 or WSPR one closes (its view comes back first)
     if (v && !was && typeof Js8Pal !== 'undefined' && Js8Pal.isOpen()) Js8Pal.close();
+    if (v && !was && typeof WsprPal !== 'undefined' && WsprPal.isOpen()) WsprPal.close();
     open = !!v;
     if (open && !el) build();
     el.hidden = !open;
@@ -294,7 +307,7 @@ const Ft8Pal = (() => {
 
   return {
     isOpen: () => open,
-    available: () => dials().length > 0,
+    available: () => decoded().length > 0,
     dial: () => dial,
     close: () => setOpen(false),
     openAt, toggleOn, row, stamp, restamp,

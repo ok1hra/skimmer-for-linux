@@ -290,6 +290,14 @@ static void whole(const char *dir) {
   js = skim_hd_wspr_stations_json(w, 24, cycle + 25 * 3600);
   check("… and 25 h later none", strstr(js, "\"spots\":0,\"stations\":[]") != NULL);
   g_free(js);
+  js = skim_hd_wspr_decodes_json(w, 14095600, 0, cycle + 600);
+  g_print("  decodes: %s\n", js);
+  char *js2 = skim_hd_wspr_decodes_json(w, 7038600, 0, cycle + 600);
+  char *js3 = skim_hd_wspr_decodes_json(w, 14095600, cycle * 1000, cycle + 600);
+  check("the palette's decodes: the dial's one (call, grid, dBm, the cycle in ms), none on another dial, none since it",
+        strstr(js, "\"call\":\"OK1HRA\",\"grid\":\"JO70\",\"dbm\":37}") && strstr(js, "\"dial\":14095600,\"band\":\"20m\"") &&
+        strstr(js2, "\"decodes\":[]") && strstr(js3, "\"decodes\":[]"));
+  g_free(js); g_free(js2); g_free(js3);
   skim_hd_wspr_free(w);
 
   /* wspr.tsv keeps them: a new start sees the station again */

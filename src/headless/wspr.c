@@ -896,6 +896,31 @@ char *skim_hd_wspr_stations_json(SkimHdWspr *w, guint hours, gint64 now) {
   return g_string_free(s, FALSE);
 }
 
+char *skim_hd_wspr_decodes_json(SkimHdWspr *w, double dial_hz, gint64 since, gint64 now) {
+  GString *s = g_string_new(NULL);
+  g_string_append_printf(s, "{\"now\":%" G_GINT64_FORMAT "000,\"decodes\":[", now);
+  g_mutex_lock(&w->lock);
+  gboolean first = TRUE;
+  for (guint i = 0; i < w->spots->len; i++) {
+    const SkimWsprSpot *p = &g_array_index(w->spots, SkimWsprSpot, i);
+    if (p->t < now - SKIM_WSPR_DECODES_S || p->t * 1000 <= since) { continue; }
+    if (dial_hz > 0 && fabs(p->dial_hz - dial_hz) > 1) { continue; }
+    g_string_append(s, first ? "{\"t\":" : ",{\"t\":");
+    first = FALSE;
+    g_string_append_printf(s, "%" G_GINT64_FORMAT "000,\"dial\":%.0f,\"band\":", p->t, p->dial_hz);
+    jstr(s, p->band);
+    g_string_append_printf(s, ",\"snr\":%d,\"dt\":%.1f,\"freq\":%.0f,\"drift\":%d,\"call\":",
+                           p->snr, p->dt, p->freq_hz, p->drift);
+    jstr(s, p->call);
+    g_string_append(s, ",\"grid\":");
+    jstr(s, p->grid);
+    g_string_append_printf(s, ",\"dbm\":%d}", p->dbm);
+  }
+  g_mutex_unlock(&w->lock);
+  g_string_append(s, "]}");
+  return g_string_free(s, FALSE);
+}
+
 /* Does receiver b hold one of its dials (its IQ is wanted)? */
 gboolean skim_hd_wspr_band_used(SkimHdWspr *w, guint b) {
   return w && b < G_N_ELEMENTS(w->by_band) && w->by_band[b] && w->by_band[b]->len > 0;

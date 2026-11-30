@@ -21,6 +21,7 @@
 <script src="ft8-palette.js" defer></script>
 <script src="js8/js8-protocol.js" defer></script>
 <script src="js8-palette.js" defer></script>
+<script src="wspr-palette.js" defer></script>
 <script src="waterfall.js" defer></script>
 <script src="tour.js" defer></script>
 </head>
@@ -211,7 +212,8 @@
         <canvas id="wf-smeter" class="wf-smeter" width="232" height="34" aria-label="S-meter"></canvas></span>
       <button type="button" class="wf-auto wf-rtty" id="wf-rtty" title="the RTTY palette: decodes the frequency heard">RTTY</button>
       <button type="button" class="wf-auto wf-ft8" id="wf-ft8" hidden title="the FT8 palette: what the skimmer decodes on this band's FT8/FT4 dial (the view narrows to it)">FT8</button>
-      <button type="button" class="wf-auto wf-js8" id="wf-js8" hidden title="the JS8 palette: what the skimmer decodes on this band's JS8 dial, every submode, the frames put back into messages (the view narrows to it)">JS8</button>
+      <button type="button" class="wf-auto wf-js8" id="wf-js8" hidden title="the JS8 palette: what the skimmer decodes on this band's JS8 dial, every submode, the frames put back into messages (the dial's window in the left half, the palette in the right)">JS8</button>
+      <button type="button" class="wf-auto wf-wsprp" id="wf-wsprp" hidden title="the WSPR palette: what the skimmer decodes on this band's WSPR dial, as WSJT-X lists it (the dial's window in the left half, the palette in the right)">WSPR</button>
       <span class="wf-phase-ctl" id="wf-phase-ctl" hidden><button type="button" class="wf-auto wf-phase" id="wf-phase" title="phasing: this band from both antennas (IN1 + IN2), combined">Φ</button><span class="wf-phase-ant" id="wf-phase-ant"></span><select id="wf-phase-line" title="the line over the spectrum: what phasing gives, channel by channel"><option value="">no line</option><option value="gain">gain</option><option value="drop">interference</option><option value="dmax">coherence</option></select><button type="button" class="wf-auto wf-phase-set" id="wf-phase-set" title="the phasing panel: the mode, a fixed weight, memories, Save">⚙</button></span>
       <span class="wf-net mut" id="wf-net"></span>
     </div>

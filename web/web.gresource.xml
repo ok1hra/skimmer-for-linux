@@ -14,6 +14,7 @@
     <file>rtty-palette.js</file>
     <file>ft8-palette.js</file>
     <file>js8-palette.js</file>
+    <file>wspr-palette.js</file>
     <file>js8/js8-protocol.js</file>
     <file compressed="true">js8/js8-jsc.bin</file>
     <file>rtty/rtty-codec.js</file>

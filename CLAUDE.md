@@ -286,7 +286,12 @@ here; what was done and why is in git.
   use (into host@ppm or clock_ppm); `SKIM_PPM_RBN_HOST=host:port` a
   stand-in. The FPGA thermal guard runs on SKRS only (on Pavel's bitstream
   a pause did not cool the board: 82.6 → 82.8 °C). The waterfall's RTTY,
-  FT8, JS8 buttons show only where the band shown decodes that mode.
+  FT8, JS8 and WSPR buttons are always there (2026-11-30, Dan): a dial the
+  skimmer does not decode opens with the view on its window and "not
+  decoded" (`Wf.idleDials` from app.js's dial lists); JS8 and WSPR put the
+  dial's window in the waterfall's left half and the palette in its right
+  (`ft8Focus(d, true)`, `Wf.rightHalf`); the WSPR palette
+  (`web/wspr-palette.js`) lists `/api/wspr?dial=&since=` (3 h) as WSJT-X.
 - **Settings for a newcomer** (v0.9.1, 2026-11-27, Dan's picks A B C E G H
   I of a novice review): class `adv` marks the expert settings, hidden
   until "advanced settings" (`advApply`, localStorage `skadv`; hidden ones

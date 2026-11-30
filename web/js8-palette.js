@@ -38,9 +38,15 @@ const Js8Pal = (() => {
   let hl = '', stamped = new Set(), stuck = true, err = '', serverNow = 0;
   let dict = null, dictState = '', store = null;
 
-  function dials() {
+  // the dials the skimmer decodes, then the bands' dials it does not decode
+  // now (off: the view on the window, nothing to show — Wf.idleDials)
+  function decoded() {
     const j = typeof status !== 'undefined' && status && status.js8;
     return j && j.on && j.decoder && Array.isArray(j.dials) ? j.dials : [];
+  }
+  function dials() {
+    const d = decoded(), w = wf();
+    return [...d, ...(w && w.idleDials ? w.idleDials('js8', d) : [])];
   }
   const keyOf = (x) => `${x.t}|${x.sub}|${x.df}|${x.raw}`;
   const sub = (n) => SUB[n] || ['?', 15000, 6.25, '?'];
@@ -144,7 +150,7 @@ const Js8Pal = (() => {
 
   // ---- the dial -------------------------------------------------------------------
   function dialText(d) {
-    return `${d.band} JS8 ${typeof fmtKhz === 'function' ? fmtKhz(d.dial_hz / 1000, 1) : (d.dial_hz / 1000).toFixed(1)}`;
+    return `${d.band} JS8 ${typeof fmtKhz === 'function' ? fmtKhz(d.dial_hz / 1000, 1) : (d.dial_hz / 1000).toFixed(1)}${d.off ? ' · not decoded' : ''}`;
   }
   function dialsUi() {
     const sel = el.querySelector('.fp-dial'), ds = dials();
@@ -159,14 +165,24 @@ const Js8Pal = (() => {
     mem.dial = d.dial_hz; save();
     dialsUi();
     render();
+    // the dial's window in the waterfall's left half, the palette in its
+    // right half — on opening and on another dial (Dan, 2026-11-30)
     const w = wf();
-    if (w) w.ft8Focus(d);
+    if (w) w.ft8Focus(d, true);
+    toRight();
     poll();
+  }
+  function toRight() {
+    const w = wf(), r = w && w.rightHalf ? w.rightHalf() : null;
+    if (!r || !el) return;
+    Object.assign(mem, { x: r.x, y: r.y, w: Math.max(MIN_W, r.w), h: Math.max(MIN_H, r.h) });
+    place();
+    save();
   }
 
   // ---- the frames -----------------------------------------------------------------
   async function poll() {
-    if (!open || !dial || busy) return;
+    if (!open || !dial || dial.off || busy) return;
     busy = true;
     try {
       const since = serverNow ? serverNow - AGAIN_MS : 0;
@@ -221,7 +237,13 @@ const Js8Pal = (() => {
   function render() {
     if (!el) return;
     const lst = el.querySelector('.fp-list');
-    if (!dial) { lst.innerHTML = '<p class="fp-empty">no JS8 dial decoded (Settings → JS8)</p>'; state(); return; }
+    if (!dial) { lst.innerHTML = '<p class="fp-empty">no JS8 dial on the bands received</p>'; state(); return; }
+    if (dial.off) {
+      lst.innerHTML = `<p class="fp-empty">${escH(dial.band)} JS8 is not decoded now — the waterfall shows its window. ` +
+        'Settings → Bands → Modes and schedules ticks it (or its schedule has it off now).</p>';
+      state();
+      return;
+    }
     if (!store) { lst.innerHTML = '<p class="fp-empty">the JS8 protocol module is missing</p>'; state(); return; }
     const snap = store.snapshot(), unconf = unconfirmed();
     // the finished messages and those still coming in, oldest first
@@ -252,7 +274,7 @@ const Js8Pal = (() => {
     if (!el) return;
     const s = el.querySelector('.fp-state');
     const calls = new Set(frames.filter((x) => x.call).map((x) => x.call));
-    s.textContent = err ? err : dial ? `${frames.length} frames · ${calls.size} stations in 15 min` +
+    s.textContent = err ? err : dial && dial.off ? 'not decoded' : dial ? `${frames.length} frames · ${calls.size} stations in 15 min` +
       `${dictState && dictState !== 'ok' && dictState !== 'loading' ? ` · ${dictState}` : ''}${hl ? ` · ${hl}` : ''}` : '';
     s.classList.toggle('bad', !!err);
   }
@@ -297,6 +319,7 @@ const Js8Pal = (() => {
     if (!!v === open && !want) return;
     const was = open;
     if (v && !was && typeof Ft8Pal !== 'undefined' && Ft8Pal.isOpen()) Ft8Pal.close();
+    if (v && !was && typeof WsprPal !== 'undefined' && WsprPal.isOpen()) WsprPal.close();
     open = !!v;
     if (open && !el) build();
     el.hidden = !open;
@@ -332,7 +355,7 @@ const Js8Pal = (() => {
 
   return {
     isOpen: () => open,
-    available: () => dials().length > 0,
+    available: () => decoded().length > 0,
     dial: () => dial,
     close: () => setOpen(false),
     openAt, toggleOn, row, stamp, restamp,

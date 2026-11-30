@@ -137,6 +137,13 @@ char *skim_hd_wspr_status_json(SkimHdWspr *w);
  * "drift"}…]} newest first. now: unix s. */
 char *skim_hd_wspr_stations_json(SkimHdWspr *w, guint hours, gint64 now);
 
+/* The decodes of the last SKIM_WSPR_DECODES_S on one dial (0 = every dial),
+ * newer than since (unix ms) — the WSPR palette (any thread):
+ * {"now":<ms>,"decodes":[{"t":<ms, the cycle>,"dial","band","snr","dt",
+ * "freq","drift","call","grid","dbm"}, … oldest first]} */
+#define SKIM_WSPR_DECODES_S (3 * 3600)
+char *skim_hd_wspr_decodes_json(SkimHdWspr *w, double dial_hz, gint64 since, gint64 now);
+
 /* The helper next to this program (or the build tree's), else on PATH
  * (skimmer-wsprd, then WSJT-X's wsprd). NULL = none. */
 char *skim_wspr_find_decoder(void);

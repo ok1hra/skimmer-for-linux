@@ -30,9 +30,11 @@ const Wf = (() => {
   // passband, it gets every packet, and the markers stand on the scale
   const pal = () => typeof RttyPal !== 'undefined' && RttyPal.isOpen();
   const ft8 = () => typeof Ft8Pal !== 'undefined' && Ft8Pal.isOpen();
-  // the digital palette open over the picture (FT8 or JS8, one at a time):
-  // it draws its period lines and stamps the senders
-  const dpal = () => (ft8() ? Ft8Pal : typeof Js8Pal !== 'undefined' && Js8Pal.isOpen() ? Js8Pal : null);
+  // the digital palette open over the picture (FT8, JS8 or WSPR, one at a
+  // time): it draws its period lines and stamps the senders
+  const DPALS = () => [typeof Ft8Pal !== 'undefined' ? Ft8Pal : null, typeof Js8Pal !== 'undefined' ? Js8Pal : null,
+    typeof WsprPal !== 'undefined' ? WsprPal : null].filter(Boolean);
+  const dpal = () => DPALS().find((p) => p.isOpen()) || null;
   const abw = () => (pal() ? RttyPal.bandwidth() : opt.abw);
 
   let ws = null, active = false, retry = 0, hello = null, band = -1, shownBand = '', leaveT = 0, away = false;
@@ -123,8 +125,7 @@ const Wf = (() => {
     if (clear || !view.hi) {
       g.fillStyle = '#00000c'; g.fillRect(0, 0, W, H);
       rowTimes = []; envelope = null;
-      if (typeof Ft8Pal !== 'undefined') Ft8Pal.restamp();
-      if (typeof Js8Pal !== 'undefined') Js8Pal.restamp();
+      for (const p of DPALS()) p.restamp();
     } else if (v.lo !== view.lo || v.hi !== view.hi) {
       const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
       tmp.getContext('2d').drawImage(cv, 0, 0);
@@ -169,9 +170,34 @@ const Wf = (() => {
                  ft8: { fill: 'rgba(90,40,150,.26)', text: '#c59bff', foot: '#6b3fb0' },
                  js8: { fill: 'rgba(160,130,20,.26)', text: '#f2d46b', foot: '#a88a12' } };
   function passes() {
+    const p = dpal(), d = p && p.dial();
+    const idle = d && d.off && d.rx === band
+      ? [{ ...d, kind: d.mode === 'WSPR' ? 'wspr' : d.mode === 'JS8' ? 'js8' : 'ft8', label: `${d.mode} · not decoded` }] : [];
     return [...wsprHere().map((d) => ({ ...d, kind: 'wspr', label: 'WSPR RX' })),
             ...ft8Here().map((d) => ({ ...d, kind: 'ft8', label: `${d.mode} RX` })),
-            ...js8Here().map((d) => ({ ...d, kind: 'js8', label: 'JS8 RX' }))];
+            ...js8Here().map((d) => ({ ...d, kind: 'js8', label: 'JS8 RX' })), ...idle];
+  }
+  // A mode's dials on the bands received that the skimmer does not decode
+  // now (the matrix has the mode off there, or it is off altogether): its
+  // palette opens on them all the same — the view on the dial's window,
+  // "not decoded" said (Dan, 2026-11-30: every palette, decoding on or
+  // off). The dials as Settings knows them (app.js), inside 45 % of the
+  // receiver's rate around its centre, as the decoders take them.
+  function idleDials(kind, decoded) {
+    if (!hello || typeof FT8_DIALS === 'undefined') return [];
+    const list = kind === 'js8' ? JS8_DIALS.map(([, hz]) => ['JS8', hz])
+      : kind === 'wspr' ? WSPR_DIALS.map(([, hz]) => ['WSPR', hz]) : FT8_DIALS.map(([, m, hz]) => [m, hz]);
+    const lo = kind === 'wspr' ? 1350 : 200, hi = kind === 'wspr' ? 1650 : 3500;
+    const out = [];
+    hello.bands.forEach((b, rx) => {
+      const edge = 0.45 * (b.rate || hello.rate);
+      for (const [mode, dial] of list) {
+        if (dial + lo < b.centre_hz - edge || dial + hi > b.centre_hz + edge) continue;
+        if (decoded.some((d) => d.dial_hz === dial && d.mode === mode)) continue;
+        out.push({ rx, band: b.name, mode, dial_hz: dial, lo_hz: dial + lo, hi_hz: dial + hi, off: true });
+      }
+    });
+    return out;
   }
   function placeWspr() {
     const box = $('#wf-wspr');
@@ -221,7 +247,7 @@ const Wf = (() => {
     for (let f = Math.ceil(view.lo / step) * step; f <= view.hi; f += step) {
       const x = (f - view.lo) * px;
       sg.beginPath(); sg.moveTo(x + 0.5, 15); sg.lineTo(x + 0.5, 22); sg.stroke();
-      sg.fillText(fmtKhz(f / 1000, step < 1000 ? 1 : 0), x, 12);
+      sg.fillText(fmtKhz(f / 1000, step < 100 ? 2 : step < 1000 ? 1 : 0), x, 12);   // a narrow view (WSPR): 10 Hz
     }
     for (let f = Math.ceil(view.lo / (step / 5)) * (step / 5); f <= view.hi; f += step / 5) {
       const x = (f - view.lo) * px;
@@ -410,9 +436,13 @@ const Wf = (() => {
   function ft8Opened() {
     ft8Prev = { band: opt.band, span: opt.span, centre: opt.centre };
   }
-  function ft8Focus(d) {
+  // left: the dial's window in the left half of the waterfall, the right half
+  // for the palette (JS8, WSPR — Dan, 2026-11-30); else the window fills it
+  function ft8Focus(d, left) {
     if (!hello || !hello.bands[d.rx]) return;
-    const span = Math.round((d.hi_hz - d.lo_hz) * 1.08), centre = (d.lo_hz + d.hi_hz) / 2;
+    const w = d.hi_hz - d.lo_hz;
+    const span = Math.round(w * (left ? 2.16 : 1.08));
+    const centre = left ? d.lo_hz - w * 0.04 + span / 2 : (d.lo_hz + d.hi_hz) / 2;
     if (d.rx !== band) {
       audioOff(true);
       band = d.rx;
@@ -444,28 +474,20 @@ const Wf = (() => {
       reframe(false);
     }
   }
-  // the buttons follow the band shown (the matrix, Settings → Bands; Dan,
-  // 2026-11-27): RTTY while the band decodes RTTY, FT8 while it holds a dial
-  // the skimmer decodes FT8/FT4 on, JS8 the same; a palette open keeps its
-  // button (to close it), lit
-  function bandDecodes(mode) {
-    const b = bandInfo(), st = typeof status !== 'undefined' && status && status.bands;
-    const x = b && st && st.find((y) => y.band === b.name);
-    if (!x) return true;                             // nothing known yet: as before
-    return mode === 'rtty' ? !!x.rtty : true;
-  }
+  // every palette's button is there whatever the band decodes (Dan,
+  // 2026-11-30 — they followed the matrix before): RTTY decodes the audio in
+  // the browser anyway; FT8, JS8 and WSPR open on a dial the skimmer does not
+  // decode with the view on its window and "not decoded" said. An open
+  // palette's button is lit (a click closes it).
   function ft8Ui() {
-    const b = $('#wf-ft8'), j = $('#wf-js8'), r = $('#wf-rtty');
-    if (b) {
-      b.hidden = typeof Ft8Pal === 'undefined' || (!ft8() && !ft8Here().length);
-      b.classList.toggle('on', ft8());
+    for (const [id, P] of [['#wf-ft8', typeof Ft8Pal !== 'undefined' ? Ft8Pal : null],
+                           ['#wf-js8', typeof Js8Pal !== 'undefined' ? Js8Pal : null],
+                           ['#wf-wsprp', typeof WsprPal !== 'undefined' ? WsprPal : null]]) {
+      const b = $(id);
+      if (!b) continue;
+      b.hidden = !P;
+      b.classList.toggle('on', !!P && P.isOpen());
     }
-    if (j) {
-      const open = typeof Js8Pal !== 'undefined' && Js8Pal.isOpen();
-      j.hidden = typeof Js8Pal === 'undefined' || (!open && !js8Here().length);
-      j.classList.toggle('on', open);
-    }
-    if (r) r.hidden = !pal() && !bandDecodes('rtty');
   }
   function ft8Stamp() { const p = dpal(); if (p && g) { p.stamp(g, rowTimes, xOf, W); show(); } }
   function rttyUi() {
@@ -1002,6 +1024,8 @@ const Wf = (() => {
     if ((p.mode === 'FT8' || p.mode === 'FT4') && typeof Ft8Pal !== 'undefined' && Ft8Pal.openAt(p.hz, p.mode)) return;
     // a JS8 spot: the JS8 palette on its dial (what the frames say)
     if (p.mode === 'JS8' && typeof Js8Pal !== 'undefined' && Js8Pal.openAt(p.hz)) return;
+    // a WSPR spot: the WSPR palette on its dial
+    if (p.mode === 'WSPR' && typeof WsprPal !== 'undefined' && WsprPal.openAt(p.hz)) return;
     if (i !== band) { setBand(i, p.hz); send(false); }   // the band first, then the audio in it
     else follow(p.hz);
     audioTune(p.hz);
@@ -1140,6 +1164,7 @@ const Wf = (() => {
     rttyUi();
     $('#wf-ft8').addEventListener('click', () => { if (typeof Ft8Pal !== 'undefined') Ft8Pal.toggleOn(band); });
     $('#wf-js8').addEventListener('click', () => { if (typeof Js8Pal !== 'undefined') Js8Pal.toggleOn(band); });
+    $('#wf-wsprp').addEventListener('click', () => { if (typeof WsprPal !== 'undefined') WsprPal.toggleOn(band); });
     ft8Ui();
     $('#wf-phase').addEventListener('click', phaseToggle);
     $('#wf-phase-set').addEventListener('click', () => { panelOpen = !panelOpen; panelUi(); phaseFetch(); });
@@ -1300,5 +1325,14 @@ const Wf = (() => {
     }
     leaveT = setTimeout(close, 30000);
   }
-  return { enter, leave, listen, retune, state, paletteChanged, ft8Opened, ft8Focus, ft8Closed, ft8Ui, ft8Stamp };
+  // the palettes' place: the right half of the waterfall (JS8, WSPR)
+  function rightHalf() {
+    const r = $('#wf-box') && $('#wf-box').getBoundingClientRect();
+    if (!r || !r.width) return null;
+    const top = Math.max(r.top, 56) + 8;
+    return { x: Math.round(r.left + r.width / 2 + 4), y: Math.round(top), w: Math.round(r.width / 2 - 12),
+             h: Math.round(Math.min(r.bottom, innerHeight) - top - 8) };
+  }
+  return { enter, leave, listen, retune, state, paletteChanged, ft8Opened, ft8Focus, ft8Closed, ft8Ui, ft8Stamp,
+           idleDials, rightHalf };
 })();

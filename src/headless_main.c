@@ -3132,12 +3132,21 @@ static char *web_spots(GHashTable *q, SkimHdWebWho who, guint *st, const char **
   return g_string_free(o, FALSE);
 }
 
-/* GET /api/wspr: the WSPR stations heard in the last 24 h (wspr.h). */
+/* GET /api/wspr: the WSPR stations heard in the last 24 h (wspr.h); with
+ * ?dial=Hz (&since=<unix ms>) that dial's decodes of the last 3 h instead —
+ * the WSPR palette polls them. */
 static char *web_wspr(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
-  (void)q; (void)who; (void)st; (void)type;
+  (void)who; (void)st; (void)type;
   Hd *h = user;
   if (!h->wspr) { return g_strdup("{\"off\":true}"); }
-  return skim_hd_wspr_stations_json(h->wspr, 24, g_get_real_time() / G_USEC_PER_SEC);
+  const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
+  const char *d = q ? g_hash_table_lookup(q, "dial") : NULL, *s = q ? g_hash_table_lookup(q, "since") : NULL;
+  if (d) {
+    const double dial = g_ascii_strtod(d, NULL);
+    const gint64 since = s ? g_ascii_strtoll(s, NULL, 10) : 0;
+    return skim_hd_wspr_decodes_json(h->wspr, dial > 0 ? dial : 0, since > 0 ? since : 0, now);
+  }
+  return skim_hd_wspr_stations_json(h->wspr, 24, now);
 }
 
 /* GET /api/ft8: the FT8/FT4 decodes of the last 15 min (ft8.h) — ?dial=Hz one
