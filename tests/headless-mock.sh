@@ -24,8 +24,9 @@ cleanup() { [[ -n $PID ]] && kill "$PID" 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT
 
 fails=0
+failed=()
 check() {  # what, condition-exit-code
-  if [[ $2 == 0 ]]; then echo "  ok   $1"; else echo "  FAIL $1"; fails=$((fails + 1)); fi
+  if [[ $2 == 0 ]]; then echo "  ok   $1"; else echo "  FAIL $1"; fails=$((fails + 1)); failed+=("$1"); fi
 }
 
 FEED=$((20000 + RANDOM % 5000))
@@ -550,6 +551,9 @@ unset SKIM_HPSDR_DISCOVER
 if ((fails)); then
   echo "--- log"; cat "$T/log"
   [[ -f $T/v4.log ]] && { echo "--- v4 log"; cat "$T/v4.log"; }
+  # the failed checks once more at the very end: meson --print-errorlogs
+  # (and so CI) shows only the last 100 lines, after the logs above
+  echo "--- failed"; printf '  FAIL %s\n' "${failed[@]}"
   echo "FAIL ($fails)"; exit 1
 fi
 echo "PASS"

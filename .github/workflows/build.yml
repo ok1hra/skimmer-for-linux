@@ -38,6 +38,12 @@ jobs:
           meson compile -C build
       - name: Offline gates
         run: meson test -C build --print-errorlogs
+      - name: Keep the gates' logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: meson-logs
+          path: build/meson-logs/
 
   appimage:
     needs: gates
