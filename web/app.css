@@ -936,6 +936,10 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 .board .cell text { font-size: 12px; font-weight: 600; }
 .board .cell.over rect { stroke: var(--bad) !important; stroke-dasharray: 3 2; }
 .board rect.cell.free { fill: none; stroke: var(--ln2); stroke-dasharray: 3 3; }
+.board rect.cell.other { fill: none; stroke: var(--ln2); stroke-dasharray: 5 4; }
+.board text.cap { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+.board path.bus-v { stroke: var(--ln2); stroke-width: 3; stroke-linecap: round; }
+.board text.free-t { font-size: 10px; fill: var(--faint); }
 .board .box { fill: var(--deep); stroke: var(--ln2); }
 .board .box.on { stroke: var(--accent); }
 .board .box.busy { stroke: var(--warn); }

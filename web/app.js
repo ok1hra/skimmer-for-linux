@@ -3210,10 +3210,19 @@ function boardSvg(list) {
   let g = '', H;
   const cw = 54, ch = 34, gap = 5, gx = 150;
   if (plan.skrs) {
-    const rows = 3, y0 = 22;
+    const rows = 3, y0 = 40;
     for (const c of plan.slots) used[c.input - 1] = true;
     const at = (i) => [gx + (i % 8) * (cw + gap), y0 + Math.floor(i / 8) * (ch + 20)];
-    for (let i = 0; i < SLOTS; i++) { const [x, y] = at(i); g += cellSvg(plan.slots[i], x, y, cw, ch); }
+    g += `<text class="mut cap" x="22" y="14">antennas</text>` +
+         `<text class="mut cap" x="${gx}" y="14">the board's slots — a band each, any input (the stripe)</text>` +
+         `<text class="mut cap" x="${gx + 8 * (cw + gap) + 22}" y="14">network</text><text class="mut cap" x="${gx + 8 * (cw + gap) + 108}" y="14">streams to</text>`;
+    for (let i = 0; i < SLOTS; i++) {
+      const [x, y] = at(i);
+      g += cellSvg(plan.slots[i], x, y, cw, ch);
+      if (!plan.slots[i]) g += `<text class="mut free-t" x="${x + cw / 2}" y="${y + ch / 2 + 4}" text-anchor="middle">free</text>`;
+    }
+    // every slot takes either input: the antennas come to a bus along them
+    g += `<path class="bus-v" d="M${gx - 10} ${y0} L${gx - 10} ${y0 + rows * (ch + 20) - 20}"/>`;
     plan.slots.forEach((c, i) => {                    // a phased band: Φ under its two slots
       if (c.pair && plan.slots[i + 1] && plan.slots[i + 1].band === c.band && c.input === 1 && i % 8 !== 7) {
         const [x, y] = at(i);
@@ -3222,11 +3231,11 @@ function boardSvg(list) {
       }
     });
     const gy = y0 + (rows * (ch + 20)) / 2 - 10, right = gx + 8 * (cw + gap);
-    for (let i = 0; i < 2; i++) {                     // the antennas feed the slots' pool
-      const y = 40 + i * 70;
+    for (let i = 0; i < 2; i++) {                     // the antennas feed the slots' bus
+      const y = y0 + ch / 2 + i * 70;
       g += antIcon(40, y, IN_COL[i], used[i]) + `<text class="ant-n" x="62" y="${y - 4}">IN${i + 1}</text>` +
            `<text class="mut ant-n" x="62" y="${y + 10}">${svgEsc((antLabel(i) || '').slice(0, 11))}</text>` +
-           (used[i] ? `<path class="bus" style="stroke:${IN_COL[i]}" d="M100 ${y} C 125 ${y}, 125 ${gy}, ${gx - 4} ${gy}"/>` : '');
+           (used[i] ? `<path class="bus" style="stroke:${IN_COL[i]}" d="M100 ${y} L${gx - 10} ${y}"/>` : '');
     }
     const n = plan.slots.length, ours = n > 0;
     const [cls, who, sub] = ipWho(0, ours);
@@ -3237,12 +3246,33 @@ function boardSvg(list) {
     H = y0 + rows * (ch + 20) + 22;
     g += `<text class="mut legend" x="${gx}" y="${H - 6}">decoder bitstream · 24 slots, each its own input, frequency and rate · one stream</text>`;
   } else {
-    const ys = [26, 26 + ch + 44];
+    // Read left to right (Dan, 2026-11-30: without the context the dashed
+    // line into an empty row of cells meant nothing): the antennas, the
+    // board's receivers on each IP — a band each, the stripe its input —, the
+    // IP, who streams from it. A row this decoder takes no band from is one
+    // box that says so: its receivers are another program's, on the input
+    // they hear (the dashed line).
+    const ys = [44, 44 + ch + 44];
     for (const k of ['a', 'b']) for (const c of plan.rows[k]) used[c.input - 1] = true;
     const x8 = (i) => gx + i * (cw + gap), right = x8(8);
+    g += `<text class="mut cap" x="22" y="14">antennas</text>` +
+         `<text class="mut cap" x="${gx}" y="14">the board's receivers — a band each, the stripe its input</text>` +
+         `<text class="mut cap" x="${right + 22}" y="14">network</text><text class="mut cap" x="${right + 108}" y="14">streams to</text>`;
+    const inName = (list) => list.map((i) => `IN${i}${antLabel(i - 1) && antLabel(i - 1) !== `IN${i}` ? ` (${antLabel(i - 1)})` : ''}`).join(' and ');
     ['a', 'b'].forEach((k, r) => {
       const row = plan.rows[k], n = Math.max(maxOn(k), row.length);
-      for (let i = 0; i < Math.min(n, 8); i++) g += cellSvg(row[i], x8(i), ys[r], cw, ch);
+      if (!row.length) {                               // not ours: one box, what it is
+        const busy = ipWho(r, false)[0] === 'busy', ins = otherInputs(k);
+        const wBox = x8(8) - gap - gx;
+        g += `<rect class="cell other" x="${gx}" y="${ys[r]}" width="${wBox}" height="${ch}" rx="3"/>` +
+             `<text class="mut" x="${gx + wBox / 2}" y="${ys[r] + 14}" text-anchor="middle">${busy ? 'taken by another program' : 'not used by this decoder'} — ${maxOn(k)} receivers for another program</text>` +
+             `<text class="mut" x="${gx + wBox / 2}" y="${ys[r] + 27}" text-anchor="middle">${svgEsc(`they hear ${inName(ins)}${rpSplit() ? ' (inputs split)' : rp.d && rp.d.board && rp.d.board.sel ? ' (the board\'s input select)' : ' (Pavel Demin\'s start.sh)'}`)}</text>`;
+      } else {
+        for (let i = 0; i < Math.min(n, 8); i++) {
+          g += cellSvg(row[i], x8(i), ys[r], cw, ch);
+          if (!row[i]) g += `<text class="mut free-t" x="${x8(i) + cw / 2}" y="${ys[r] + ch / 2 + 4}" text-anchor="middle">free</text>`;
+        }
+      }
       row.forEach((c, i) => {                          // in=12: Φ under its two receivers
         if (c.pair === '12' && c.input === 1 && row[i + 1] && row[i + 1].band === c.band && i < 7) {
           g += `<path class="phi" d="M${x8(i) + cw / 2} ${ys[r] + ch + 2} L${x8(i) + cw / 2} ${ys[r] + ch + 6} L${x8(i + 1) + cw / 2} ${ys[r] + ch + 6} L${x8(i + 1) + cw / 2} ${ys[r] + ch + 2}"/>` +
@@ -3280,7 +3310,7 @@ function boardSvg(list) {
       }
     }
     H = ys[1] + ch + 30;
-    g += `<text class="mut legend" x="${gx}" y="${H - 6}">Pavel Demin's original · 8 receivers on each IP${rpSplit() ? ` · inputs split: IN1 → IP A, IN2 → IP B` : ''}</text>`;
+    g += `<text class="mut legend" x="${gx}" y="${H - 6}">Pavel Demin's original bitstream · 8 receivers on each IP, each on IN1 or IN2${rpSplit() ? ` · inputs split: IN1 → IP A, IN2 → IP B` : ''}</text>`;
   }
   return `<svg class="rp-diagram board" viewBox="0 0 ${W} ${H}" role="img" aria-label="the board: antennas, receivers, IPs">${g}</svg>`;
 }
