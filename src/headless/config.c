@@ -356,8 +356,12 @@ const char *const SKIM_HD_TO_KEY[SKIM_HD_TO_N] = { "telnet", "rbn", "pskreporter
 /* the telnet feed and the archive take every mode; the RBN's port CW and
  * RTTY (the RBN takes the digital modes its own way); PSK Reporter FT8, FT4
  * and JS8 (as WSJT-X and JS8Call report); WSPRnet WSPR */
+/* PSK Reporter takes any ADIF mode from an automatic receiver (pskdev.html:
+ * "One of the ADIF values for MODE or SUBMODE"; it asks for panoramic RTTY
+ * decoders by name) — CW, RTTY and WSPR too since 2026-11-30 (Dan), its
+ * default stays FT8/FT4/JS8 */
 const guint SKIM_HD_TO_CAN[SKIM_HD_TO_N] = {
-  SKIM_HD_R_ALL, SKIM_HD_R_CW | SKIM_HD_R_RTTY, SKIM_HD_R_FT8 | SKIM_HD_R_FT4 | SKIM_HD_R_JS8,
+  SKIM_HD_R_ALL, SKIM_HD_R_CW | SKIM_HD_R_RTTY, SKIM_HD_R_ALL,
   SKIM_HD_R_WSPR, SKIM_HD_R_ALL,
 };
 const char *const SKIM_HD_R_NAME[6] = { "CW", "RTTY", "FT8", "FT4", "JS8", "WSPR" };
@@ -1760,9 +1764,14 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     h->js8_feed = (r[SKIM_HD_TO_TELNET] & SKIM_HD_R_JS8) != 0;
     h->upload_no_station = nocall && ((h->ft8 && (r[SKIM_HD_TO_PSKR] & (SKIM_HD_R_FT8 | SKIM_HD_R_FT4))) ||
                                       (h->js8 && (r[SKIM_HD_TO_PSKR] & SKIM_HD_R_JS8)) ||
+                                      (r[SKIM_HD_TO_PSKR] & (SKIM_HD_R_CW | SKIM_HD_R_RTTY)) ||
+                                      (h->wspr && (r[SKIM_HD_TO_PSKR] & SKIM_HD_R_WSPR)) ||
                                       (h->wspr && (r[SKIM_HD_TO_WSPRNET] & SKIM_HD_R_WSPR)));
     h->ft8_upload = !nocall && (r[SKIM_HD_TO_PSKR] & (SKIM_HD_R_FT8 | SKIM_HD_R_FT4));
     h->js8_upload = !nocall && (r[SKIM_HD_TO_PSKR] & SKIM_HD_R_JS8);
+    /* CW, RTTY (the spots the feed sends, ours and our workers') and WSPR
+     * to PSK Reporter: the modes, 0 = none */
+    h->pskr_more = nocall ? 0 : r[SKIM_HD_TO_PSKR] & (SKIM_HD_R_CW | SKIM_HD_R_RTTY | SKIM_HD_R_WSPR);
     h->wspr_upload = !nocall && (r[SKIM_HD_TO_WSPRNET] & SKIM_HD_R_WSPR);
   }
   /* a worker learns its bands from its hub: none of its own is fine */

@@ -2968,6 +2968,8 @@ static void on_scp(const SkimScpOutcome *out, gpointer user) {
 /* Who made the spot the feed is sending on this thread now: hub_spot and
  * peer_spot set it around their call, the tap reads it. */
 static _Thread_local const char *spot_origin;
+/* … and whether it is a peer's (another skimmer's spot: never ours to report) */
+static _Thread_local gboolean spot_peer;
 
 /* ---- the hub (headless/hub.h) --------------------------------------------------- */
 
@@ -3204,6 +3206,9 @@ static void wspr_spot(const SkimWsprSpot *s, gpointer user) {
     return;
   }
   g_hash_table_replace(h->wspr_fold, key, GUINT_TO_POINTER(now));
+  if (h->pskr && (h->cfg.pskr_more & SKIM_HD_R_WSPR)) {   /* [feed] pskreporter has WSPR */
+    skim_pskr_add(h->pskr, s->call, s->grid, s->freq_hz, s->snr, "WSPR", s->band, now);
+  }
   if (h->feed) {
     skim_rbn_feed_spot_digital(h->feed, s->call, "WSPR", s->freq_hz, s->snr, FALSE);   /* tap → the log */
   } else {
@@ -3235,6 +3240,19 @@ static void feed_tap(const char *call, const char *mode, double freq_hz, double 
                      double speed, const SkimRbnPhase *phase, gpointer user) {
   Hd *h = user;
   spot_log_add(h, call, mode, freq_hz, snr_db, speed, phase);
+  /* [feed] pskreporter with CW/RTTY: a spot this receiver made (its
+   * pipelines', its workers' — not a peer's), once an hour a band and mode
+   * (pskreporter.h) */
+  const guint mb = skim_hd_mode_bit(mode);
+  if (h->pskr && !spot_peer && (mb & (SKIM_HD_R_CW | SKIM_HD_R_RTTY) & h->cfg.pskr_more)) {
+    for (guint i = 0; i < h->nb; i++) {
+      if (fabs(freq_hz - h->band[i].centre_hz) <= h->cfg.band[i].rate / 2.0) {
+        skim_pskr_add(h->pskr, call, NULL, freq_hz, (int)lround(snr_db), mode, h->band[i].name,
+                      g_get_real_time() / G_USEC_PER_SEC);
+        break;
+      }
+    }
+  }
   if (h->cfg.source != SKIM_HD_SOURCE_HUB || !h->src) { return; }
   char f[G_ASCII_DTOSTR_BUF_SIZE];
   g_ascii_formatd(f, sizeof(f), "%.1f", freq_hz);
@@ -3276,12 +3294,14 @@ static void peer_spot(const char *peer, const char *call, const char *mode, doub
   if (!skim_hd_config_call_pass(&h->cfg, call)) { return; }           /* [filter] */
   if (digi && !h->feed) { return; }                  /* the RBN port takes none */
   spot_origin = peer;
+  spot_peer = TRUE;
   if (digi) {
     skim_rbn_feed_spot_digital(h->feed, call, mode, freq_hz, snr_db, TRUE);
   } else {
     skim_rbn_feed_spot_external(h->feed ? h->feed : h->rbn, call, mode, freq_hz, snr_db, speed);
   }
   spot_origin = NULL;
+  spot_peer = FALSE;
 }
 
 static gboolean on_signal(gpointer user) {
@@ -4101,14 +4121,24 @@ int main(int argc, char **argv) {
   /* PSK Reporter ([ft8] / [js8] upload, one receiver under [ft8] call and
    * locator): before the spots come; a worker's hub reports its IQ */
   const gboolean up8 = c->ft8 && c->ft8_upload, upj = c->js8 && c->js8_upload;
+  const guint upm = c->pskr_more & ~(c->wspr ? 0u : SKIM_HD_R_WSPR);   /* CW, RTTY, WSPR */
   if (c->upload_no_station) {
     g_warning("uploads: PSK Reporter / WSPRnet are ticked in Settings → Feed, but [feed] call and "
               "[station] locator are not both set — nothing is uploaded");
   }
-  if ((up8 || upj) && c->source != SKIM_HD_SOURCE_HUB) {
-    char *sw = g_strdup_printf("skimmer-for-linux %s%s (%s%s%s)", SKIMMER_VERSION, SKIMMER_BUILD,
-                               up8 ? "WSJT-X 3.0.2 FT8/FT4" : "", up8 && upj ? ", " : "",
-                               upj ? "JS8Call-improved JS8" : "");
+  if ((up8 || upj || upm) && c->source != SKIM_HD_SOURCE_HUB) {
+    GPtrArray *what = g_ptr_array_new();
+    if (upm & (SKIM_HD_R_CW | SKIM_HD_R_RTTY)) { g_ptr_array_add(what, (gpointer) "CW/RTTY skimmer"); }
+    if (up8) { g_ptr_array_add(what, (gpointer) "WSJT-X 3.0.2 FT8/FT4"); }
+    if (upj) { g_ptr_array_add(what, (gpointer) "JS8Call-improved JS8"); }
+    if (upm & SKIM_HD_R_WSPR) { g_ptr_array_add(what, (gpointer) "WSJT-X wsprd"); }
+    g_ptr_array_add(what, NULL);
+    char *list = g_strjoinv(", ", (char **)what->pdata);
+    g_ptr_array_free(what, TRUE);
+    char *sw = g_strdup_printf("skimmer-for-linux %s%s (%s)", SKIMMER_VERSION, SKIMMER_BUILD, list);
+    char *modes = skim_hd_route_modes(c->route[SKIM_HD_TO_PSKR] & ((up8 ? SKIM_HD_R_FT8 | SKIM_HD_R_FT4 : 0) |
+                                                                 (upj ? SKIM_HD_R_JS8 : 0) | upm));
+    g_free(list);
     const SkimPskrConfig pc = {
       .call = c->feed_call,
       .locator = loc4,
@@ -4116,11 +4146,12 @@ int main(int argc, char **argv) {
       .interval_s = c->ft8_pskr_host ? 1 : 0,  /* the gate's stand-in: at once */
     };
     h->pskr = skim_pskr_new(&pc);
-    g_message("pskreporter: the %s%s%s stations heard to PSK Reporter (%s:%u) as %s %s, a datagram every %s",
-              up8 ? "FT8/FT4" : "", up8 && upj ? " and " : "", upj ? "JS8" : "",
+    g_message("pskreporter: the %s stations heard to PSK Reporter (%s:%u) as %s %s, a datagram every %s",
+              modes,
               c->ft8_pskr_host ? c->ft8_pskr_host : SKIM_PSKR_HOST,
               c->ft8_pskr_port ? c->ft8_pskr_port : SKIM_PSKR_PORT, pc.call, pc.locator,
               c->ft8_pskr_host ? "1 s (a stand-in)" : "5 min");
+    g_free(modes);
     g_free(sw);
   }
 

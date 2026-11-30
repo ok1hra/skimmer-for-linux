@@ -518,8 +518,9 @@
             <div class="routes-wrap"><table class="routes" id="routes"></table></div>
             <small class="note-s">Each mode to each destination that takes it (— : it cannot go there): the telnet feed above
               (FT8, FT4, JS8 and WSPR as "FT8 -12 dB CQ", DE for a station not calling CQ); the RBN Aggregator's port below — CW and
-              RTTY, the RBN takes the digital modes its own way; PSK Reporter (pskreporter.info) — FT8, FT4 and JS8 (a deep JS8 frame's
-              call once confirmed), each station once an hour a band and mode, with its locator when it sent one, in a datagram every
+              RTTY, the RBN takes the digital modes its own way; PSK Reporter (pskreporter.info) — FT8, FT4 and JS8 by default (a deep JS8 frame's
+              call once confirmed), CW, RTTY and WSPR too when ticked (the CW and RTTY spots this skimmer and its workers
+              send, never a peer's), each station once an hour a band and mode, with its locator when it sent one, in a datagram every
               5 minutes, as WSJT-X reports; WSPRnet (wsprnet.org) — WSPR, each spot; the spot archive below. A click on a
               destination's name ticks or clears its column. The web page — map, DX cluster — shows every spot whatever is ticked here.
               PSK Reporter and WSPRnet get the reports under Call and the first 4 characters of Locator: without both, nothing is

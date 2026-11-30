@@ -413,6 +413,14 @@ int main(void) {
             c.route[SKIM_HD_TO_WSPRNET] == SKIM_HD_R_WSPR && c.route[SKIM_HD_TO_ARCHIVE] == SKIM_HD_R_CW &&
             c.feed_rtty && c.ft8_feed /* FT4 */ && !c.js8_feed && c.js8_upload);
       g_free(t1);
+      check("PSK Reporter takes CW, RTTY and WSPR when asked (pskr_more, with a call and locator), "
+            "its default stays FT8/FT4/JS8",
+            parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[feed]\ncall=OK1ABC\npskreporter=CW,RTTY,WSPR,FT8\n", NULL) &&
+            c.route[SKIM_HD_TO_PSKR] == (SKIM_HD_R_CW | SKIM_HD_R_RTTY | SKIM_HD_R_WSPR | SKIM_HD_R_FT8) &&
+            c.pskr_more == (SKIM_HD_R_CW | SKIM_HD_R_RTTY | SKIM_HD_R_WSPR) &&
+            parse(&c, "[bands]\n20m=14045500\n[feed]\npskreporter=CW\n", NULL) && c.pskr_more == 0 && c.upload_no_station &&
+            parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[feed]\ncall=OK1ABC\n", NULL) &&
+            c.route[SKIM_HD_TO_PSKR] == (SKIM_HD_R_FT8 | SKIM_HD_R_FT4 | SKIM_HD_R_JS8) && c.pskr_more == 0);
       check("the matrix refuses a mode nobody knows and one a destination cannot take",
             !parse(&c, "[bands]\n20m=14045500\n[feed]\ntelnet=CW,PSK31\n", NULL) &&
             !parse(&c, "[bands]\n20m=14045500\n[feed]\nrbn=CW,FT8\n", NULL) &&

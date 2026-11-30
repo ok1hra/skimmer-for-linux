@@ -251,8 +251,10 @@ here; what was done and why is in git.
   Where the spots go, `drawRoutes` in app.js): `[feed] telnet=`, `rbn=`,
   `pskreporter=`, `wsprnet=`, `archive=` — mode names (CW, RTTY, FT8, FT4,
   JS8, WSPR), `none` = nothing, blank = the default; what each can take is
-  `SKIM_HD_TO_CAN` (RBN port CW/RTTY, PSK Reporter FT8/FT4/JS8, WSPRnet
-  WSPR, telnet and archive all). A key left out takes the switches of
+  `SKIM_HD_TO_CAN` (RBN port CW/RTTY, WSPRnet WSPR, telnet, archive and
+  PSK Reporter all — PSK Reporter's default stays FT8/FT4/JS8; its CW/RTTY
+  are the feed tap's spots of our own pipelines and workers, never a peer's
+  (`spot_peer`), WSPR from `wspr_spot`, `cfg.pskr_more`; 2026-11-30, Dan). A key left out takes the switches of
   before (`[feed] rtty`, `[ft8]`/`[js8]` `feed`/`upload`, `[wspr]
   upload`; an upload never asked about = on), the page writes both in step
   and the new keys win; cfg.route[] as wanted, the old booleans derived. The
