@@ -752,7 +752,7 @@ written with the help of Claude Code.
 | The decoder bitstream (`fpga/projects/skimmer_rp_122_88/`, its blocks; `skimmer_rp_122_88.bit` shipped in the AppImage) | our modification of Pavel Demin's receiver: 24 slots, each its own input, frequency and rate, a DMA ring with a hardware index in every word, ADC peaks and clips (`docs/FPGA.md`) | Dan OK1HRA, on Pavel Demin's cores | GPL-3.0-or-later (his cores in it: MIT) |
 | [Natural Earth](https://www.naturalearthdata.com) 1:50m countries and borders (in `web/map/map50.js`) | the map's land and borders | Natural Earth contributors | public domain |
 | [Roboto Condensed](https://fonts.google.com/specimen/Roboto+Condensed) (`web/fonts/`) | the web page's font | Christian Robertson, Google | Apache-2.0 |
-| [ONNX Runtime](https://github.com/microsoft/onnxruntime) C API header (`vendor/onnxruntime/`); the CPU runtime in the AppImage | DeepCW v1 (loaded with `dlopen`) | Microsoft | MIT |
+| [ONNX Runtime](https://onnxruntime.ai) C API header (`vendor/onnxruntime/`); the CPU runtime in the AppImage | DeepCW v1 (loaded with `dlopen`) | Microsoft | MIT |
 | [RNNoise](https://github.com/xiph/rnnoise) header (`vendor/rnnoise/`) | needed to compile WDSP only, not built | Jean-Marc Valin, Xiph.Org | BSD-3-Clause |
 | [libspecbleach](https://github.com/lucianodato/libspecbleach) header (`vendor/libspecbleach/`) | needed to compile WDSP only, not built | Luciano Dato | LGPL-2.1 |
 
