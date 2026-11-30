@@ -963,26 +963,58 @@ function renderStatsSummary(dd) {
     (st && st.rbn ? kv('RBN Aggregator now', fmt(st.rbn.clients)) : '') +
     kv('radio streamed', streamed == null ? '–' : `${fmt(100 * streamed)}<small>% of the time</small>`) +
     '</div>';
-  // what the decoders let go in the range (Dan, 2026-11-28): a decoder that
-  // cannot keep up shows here — 0 everywhere is a machine that keeps up
-  const g = d.global, has = (a) => a && a.some((v) => v != null);
+  renderLossSummary();
+}
+// What the decoders let go (Dan, 2026-11-28) in the last hour and the last
+// 24 h, whatever range the charts show (Dan, 2026-11-30): a decoder that
+// cannot keep up shows here — 0 everywhere is a machine that keeps up. Two
+// small questions of their own (5-minute and hourly buckets; worst minutes
+// and sums read the same in any bucket); from outside the LAN the series
+// come empty, and then nothing more is asked.
+const lossH = { at: 0, h1: null, h24: null, busy: false };
+function fetchLoss(force) {
+  const g = stats.data && stats.data.global;
+  if (!g || g.lost === null || lossH.busy || (!force && Date.now() - lossH.at < 30000)) return;
+  lossH.busy = true;
+  getJSON('stats.json?hours=1&step=5')
+    .then((a) => getJSON('stats.json?hours=24&step=60').then((b) => { lossH.h1 = a.global; lossH.h24 = b.global; lossH.at = Date.now(); }))
+    .catch(() => {})
+    .finally(() => { lossH.busy = false; renderLossSummary(); });
+}
+function renderLossSummary() {
+  const box = $('#stats-losses');
+  if (!box || !stats.data) return;
+  if (stats.data.global.lost === null) {
+    box.innerHTML = '<div class="k">Losses</div><div class="mut small">the machine\'s readings are shown on the LAN only</div>';
+    return;
+  }
+  const has = (a) => a && a.some((v) => v != null);
   const worst = (a) => (has(a) ? Math.max(...a.filter((v) => v != null)) : null);
   const total = (a) => (has(a) ? sum(a.filter((v) => v != null)) : null);
-  const loss = [
-    ['IQ lost on the wire', worst(g.lost), (v) => `${fmt(v, 3)}<small>% worst min</small>`, 'IQ frames lost between the radio and this PC, the worst minute of the range'],
-    ['FT8/JS8/WSPR front ends dropped', worst(g.digi_drop), (v) => `${fmt(v, 2)}<small>% worst min</small>`,
+  const ROWS = [
+    ['IQ lost on the wire', 'lost', worst, (v) => `${fmt(v, 3)}<small>%</small>`, 'IQ frames lost between the radio and this PC — the worst minute'],
+    ['FT8/JS8/WSPR front ends dropped', 'digi_drop', worst, (v) => `${fmt(v, 2)}<small>%</small>`,
       'IQ the FT8, JS8 and WSPR front ends could not take: their queue was more than 2 s behind — the worst minute'],
-    ['CW/RTTY decoders dropped', total(g.pipe_drop), (v) => `${fmt(v)}<small>blocks</small>`, 'IQ blocks the CW and RTTY pipelines dropped because their thread was behind'],
-    ['CW v4 windows late', worst(g.v4_late), (v) => `${fmt(v, 1)}<small>% worst min</small>`, 'CW v4 windows its workers could not run in time and skipped — the worst minute (the v4 guard acts on it)'],
-    ['FT8/FT4 cycles skipped', total(g.ft8_skip), (v) => fmt(v), 'cycles not decoded: the next one was ready while it still waited for a decoder'],
-    ['JS8 periods skipped', total(g.js8_skip), (v) => fmt(v), 'periods not decoded: the next one was ready while it still waited for a decoder'],
-    ['Red Pitaya FIFO overflows', total(g.rp_ovf), (v) => fmt(v), 'the board\'s FIFO ran over: it could not send the IQ in time'],
-  ].filter(([, v]) => v != null);
-  const clean = loss.every(([, v]) => v === 0);
-  $('#stats-losses').innerHTML = `<div class="k">Losses <small>${span}</small></div>` + (loss.length
-    ? `<div class="sum-kv">${loss.map(([k, v, f, tip]) => kv(k, f(v), v === 0 ? 'ok' : 'warn', tip)).join('')}</div>` +
+    ['CW/RTTY decoders dropped', 'pipe_drop', total, (v) => `${fmt(v)}<small>blocks</small>`, 'IQ blocks the CW and RTTY pipelines dropped because their thread was behind'],
+    ['CW v4 windows late', 'v4_late', worst, (v) => `${fmt(v, 1)}<small>%</small>`, 'CW v4 windows its workers could not run in time and skipped — the worst minute (the v4 guard acts on it)'],
+    ['FT8/FT4 cycles skipped', 'ft8_skip', total, (v) => fmt(v), 'cycles not decoded: the next one was ready while it still waited for a decoder'],
+    ['JS8 periods skipped', 'js8_skip', total, (v) => fmt(v), 'periods not decoded: the next one was ready while it still waited for a decoder'],
+    ['Red Pitaya FIFO overflows', 'rp_ovf', total, (v) => fmt(v), 'the board\'s FIFO ran over: it could not send the IQ in time'],
+  ];
+  const a = lossH.h1, b = lossH.h24;
+  if (!a || !b) {
+    box.innerHTML = '<div class="k">Losses <small>the last hour · 24 h</small></div><div class="mut small">…</div>';
+    fetchLoss(true);
+    return;
+  }
+  const rows = ROWS.map(([k, key, f, show, tip]) => [k, f(a[key]), f(b[key]), show, tip]).filter(([, x, y]) => x != null || y != null);
+  const cell = (v, show) => `<b class="${v == null ? '' : v === 0 ? 'ok' : 'warn'}">${v == null ? '–' : show(v)}</b>`;
+  const clean = rows.every(([, x, y]) => !x && !y);
+  box.innerHTML = '<div class="k">Losses</div>' + (rows.length
+    ? '<div class="sum-kv sum-kv3"><i></i><em>1 h</em><em>24 h</em>' +
+      rows.map(([k, x, y, show, tip]) => `<span title="${esc(tip)}">${esc(k)}</span>${cell(x, show)}${cell(y, show)}`).join('') + '</div>' +
       (clean ? '<div class="small ok">nothing let go — the machine keeps up</div>' : '')
-    : '<div class="mut small">the machine\'s readings are shown on the LAN only</div>');
+    : '<div class="mut small">nothing recorded yet</div>');
 }
 // the ladder's rows: the highest band on top, 160 m at the bottom (as a
 // band map stands); a band without a centre keeps its place at the end
@@ -1620,6 +1652,7 @@ tabs.stats = {
     stats.data = await getJSON(`stats.json?hours=${stats.hours}${stats.end ? `&end=${stats.end}` : ''}`);
     stats.at = Date.now();
     renderStats();
+    fetchLoss(force);
     renderStatsVisitors(force);
     renderStatsWspr(force);
     renderPhase(force);

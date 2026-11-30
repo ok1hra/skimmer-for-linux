@@ -126,6 +126,8 @@ h2.sect { margin: 4px 0 8px; }
 .sum-kv b { font-variant-numeric: tabular-nums; text-align: right; }
 .sum-kv b.ok { color: var(--ok); } .sum-kv b.warn { color: var(--warn); } .sum-kv b.bad { color: var(--bad); }
 .sum-kv b small { color: var(--mut); font-weight: 400; margin-left: 3px; }
+.sum-kv3 { grid-template-columns: 1fr auto auto; }
+.sum-kv3 em { font-style: normal; font-size: 11px; color: var(--mut); text-align: right; letter-spacing: .06em; }
 .sum-box > .small { font-size: 12px; margin-top: 6px; }
 .sum-box > .small.ok { color: var(--ok); }
 .tile.hero { grid-column: span 2; background: linear-gradient(90deg, #10251c, var(--panel)); }
