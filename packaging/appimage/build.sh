@@ -37,12 +37,19 @@ LINUXDEPLOY_URL=https://github.com/linuxdeploy/linuxdeploy/releases/download/1-a
 LINUXDEPLOY_SHA=c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
 ORT_URL=https://github.com/microsoft/onnxruntime/releases/download/v1.21.0/onnxruntime-linux-x64-1.21.0.tgz
 ORT_SHA=7485c7e7aac6501b27e353dcbe068e45c61ab51fbaf598d13970dfae669d20bf
+# the same files, byte for byte (the sha256 above), on this project's own
+# release "deps": microsoft/onnxruntime left GitHub (404 since 2026-11-30 at
+# the latest), and CI has no cache — tried when the upstream URL fails
+MIRROR=https://github.com/ok1hra/skimmer-for-linux/releases/download/deps
 
-fetch() {  # url sha256 → $CACHE/<name>, checked
+fetch() {  # url sha256 → $CACHE/<name>, checked; else the mirror's copy
   local f=$CACHE/${1##*/}
   if [[ ! -f $f ]] || ! echo "$2  $f" | sha256sum --quiet -c - 2>/dev/null; then
     echo "appimage: fetching ${1##*/}"
-    curl -sSfL -o "$f.part" "$1"
+    if ! curl -sSfL -o "$f.part" "$1"; then
+      echo "appimage: ${1##*/}: upstream failed, trying the mirror"
+      curl -sSfL -o "$f.part" "$MIRROR/${1##*/}"
+    fi
     echo "$2  $f.part" | sha256sum --quiet -c - || { echo "appimage: ${1##*/}: sha256 mismatch"; exit 1; }
     mv "$f.part" "$f"
   fi
