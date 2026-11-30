@@ -19,10 +19,11 @@ const Wf = (() => {
   const SPANS = [0, 48000, 24000, 12000, 6000, 3000, 1500];   // 0 = the whole band
   const RATES = [1, 2, 5, 10, 20];
   const DEF = { band: '', span: 0, centre: 0, rate: 5, range: 50, floor: 0, spec: true, calls: true, abw: 250,
-                phaseLine: 'drop', fast: true };
+                phaseLine: 'drop', fast: false };
   const BWS = [50, 100, 150, 200, 250, 300, 400, 500];
   const store = (() => { try { return JSON.parse(localStorage.getItem('skwf') || '{}'); } catch (e) { return {}; } })();
-  if (store.v !== 2) { store.spec = true; store.v = 2; }        // v2: the spectrum on by default
+  if (!store.v || store.v < 2) { store.spec = true; store.v = 2; }        // v2: the spectrum on by default
+  if (store.v < 3) { store.fast = false; store.v = 3; }      // v3: the fast top off by default (Dan, 2026-11-30)
   const opt = { ...DEF, ...store };
   const save = () => { try { localStorage.setItem('skwf', JSON.stringify(opt)); } catch (e) { /* private */ } };
   const $ = (s) => document.querySelector(s);
@@ -84,13 +85,24 @@ const Wf = (() => {
   // as deep as the spectrum above it (Dan, 2026-11-28) — K = 14, 104 px.
   // Only the view changes: the picture (cv) stays a row a pixel, so the
   // palettes' lines and stamps, the history and a zoom work on it as before.
-  // On by default; "fast top" in the bar turns it off (per viewer).
+  // Off by default (Dan, 2026-11-30); "fast top" in the bar turns it on (per
+  // viewer). While it is on the skimmer sends M rows for each row of the
+  // picture (M = 20 rows/s over the speed, 4 at most — fineM()): the ramp
+  // draws those (the newest about 3.5 px tall, not 14 — no coarse blocks),
+  // and the picture below takes their mean power, a row as before. Off, the
+  // link carries the speed's rows only.
   const SPEC_H = 110;                                   // the spectrum's height
   const rampOf = (k) => ((k + 2) * (k - 1)) / 2;         // K + … + 2
   const FAST_K = (() => { let k = 2; while (Math.abs(rampOf(k + 1) - SPEC_H) < Math.abs(rampOf(k) - SPEC_H)) k++; return k; })();
   const FAST_T = rampOf(FAST_K);
   // the picture's rows the view leaves out at the bottom (the ramp shows K−1 rows in FAST_T px)
   const rowsLost = () => (opt.fast ? FAST_T - (FAST_K - 1) : 0);
+  const fineM = () => (opt.fast ? Math.max(1, Math.min(4, Math.floor(20 / (opt.rate || 5)))) : 1);
+  const askRate = () => (opt.rate || 5) * fineM();       // rows/s asked of the skimmer
+  // the fine rows (the newest first, a row a pixel) and the M−1 at most
+  // still waiting to become a row of the picture
+  const fine = { cv: null, g: null, n: 0, M: 1, acc: null, k: 0, lo: 0, hi: 0, w: 0, t: 0 };
+  function fineReset() { fine.n = 0; fine.k = 0; fine.acc = null; }
   let composeQ = 0;
   function show() { if (!composeQ && vg) composeQ = requestAnimationFrame(compose); }
   function compose() {
@@ -98,8 +110,22 @@ const Wf = (() => {
     if (!W || !H) return;
     vg.imageSmoothingEnabled = false;
     if (!opt.fast || H <= FAST_T) { vg.drawImage(cv, 0, 0); return; }
+    const M = fine.M, FN = (FAST_K - 1) * M;
     let y = 0, r = 0;
-    for (let k = FAST_K; k > 1; k--, r++) { vg.drawImage(cv, 0, r, W, 1, 0, y, W, k); y += k; }
+    if (M > 1 && fine.n >= FN && fine.cv && fine.cv.width === W) {
+      // fine row j (age j/(M·rate)): the ramp's height for that time — the
+      // same ramp, K px a row at the top down to 1, in M times finer steps
+      let yf = 0;
+      for (let j = 0; j < FN; j++) {
+        const h = (FAST_K - (j + 0.5) / M) / M, y0 = Math.round(yf), y1 = Math.round(yf + h);
+        if (y1 > y0) vg.drawImage(fine.cv, 0, j, W, 1, 0, y0, W, y1 - y0);
+        yf += h;
+      }
+      y = Math.round(yf);
+      r = FAST_K - 1;
+    } else {
+      for (let k = FAST_K; k > 1; k--, r++) { vg.drawImage(cv, 0, r, W, 1, 0, y, W, k); y += k; }
+    }
     vg.drawImage(cv, 0, r, W, H - y, 0, y, W, H - y);
   }
   const hzOf = (x) => view.lo + (x / W) * (view.hi - view.lo);
@@ -114,7 +140,7 @@ const Wf = (() => {
       return;
     }
     const v = wanted();
-    ws.send(`band=${band}&lo=${v.lo.toFixed(1)}&hi=${v.hi.toFixed(1)}&w=${W}&rate=${opt.rate}${hist ? `&hist=${H}` : ''}`);
+    ws.send(`band=${band}&lo=${v.lo.toFixed(1)}&hi=${v.hi.toFixed(1)}&w=${W}&rate=${askRate()}${hist ? `&hist=${H}` : ''}`);
   }
   // A new window: while the wheel or the drag goes on, the picture is moved
   // along (a preview); 200 ms after the last change the skimmer sends the
@@ -764,6 +790,44 @@ const Wf = (() => {
     const px = new Uint8Array(buf, 32, w);
     if (mini()) { miniRow(px, w, lo, hi); bytes += buf.byteLength; return; }
     if (Math.abs((hi - lo) - MINI_SPAN) < 1 && Math.abs((hi - lo) - (view.hi - view.lo)) > 1) return;   // the cut-out's, late
+    bytes += buf.byteLength;
+    const M = fineM();
+    if (M > 1) {
+      // the fast top's fine row: into the ramp's rows, and its power toward
+      // the picture's next row (M of them, a new window starts anew)
+      if (fine.M !== M || fine.lo !== lo || fine.hi !== hi || fine.w !== w) {
+        fine.M = M; fine.lo = lo; fine.hi = hi; fine.w = w;
+        fineReset();
+      }
+      if (!fine.cv) { fine.cv = document.createElement('canvas'); fine.g = fine.cv.getContext('2d'); }
+      const FN = (FAST_K - 1) * M;
+      if (fine.cv.width !== W || fine.cv.height !== FN) { fine.cv.width = W; fine.cv.height = FN; fine.n = 0; }
+      fine.g.imageSmoothingEnabled = false;
+      fine.g.drawImage(fine.cv, 0, 0, W, FN - 1, 0, 1, W, FN - 1);
+      fine.g.fillStyle = '#00000c'; fine.g.fillRect(0, 0, W, 1);
+      rowImage(px, w);
+      fine.g.drawImage(rowCv, 0, 0, w, 1, xOf(lo), 0, xOf(hi) - xOf(lo), 1);
+      fine.n = Math.min(FN, fine.n + 1);
+      if (!fine.acc || fine.acc.length !== w) { fine.acc = new Float64Array(w); fine.k = 0; }
+      for (let i = 0; i < w; i++) fine.acc[i] += px[i] ? POW[px[i]] : 0;
+      fine.t = t;
+      if (++fine.k < M) { show(); return; }
+      const avg = new Uint8Array(w);
+      for (let i = 0; i < w; i++) {
+        const p = fine.acc[i] / M;
+        avg[i] = p > 0 ? Math.max(1, Math.min(255, Math.round((10 * Math.log10(p) + 160) * 2))) : 0;
+      }
+      fine.acc.fill(0); fine.k = 0;
+      coarseRow(avg, w, lo, hi, t);
+      return;
+    }
+    fine.M = 1;
+    coarseRow(px, w, lo, hi, t);
+  }
+  // a byte (0.5 dB from −160 dBFS) as power, for the fast top's mean
+  const POW = Float64Array.from({ length: 256 }, (_, b) => (b ? 10 ** ((b / 2 - 160) / 10) : 0));
+  // a row of the picture: one pixel down, the spectrum, the palettes' lines
+  function coarseRow(px, w, lo, hi, t) {
     noteFloor(px);
     g.drawImage(cv, 0, 0, W, H - 1, 0, 1, W, H - 1);       // everything one row down
     g.fillStyle = '#00000c'; g.fillRect(0, 0, W, 1);
@@ -782,7 +846,6 @@ const Wf = (() => {
     }
     drawTop(dbFloor);
     show();
-    bytes += buf.byteLength;
   }
   // The picture so far, from the skimmer's history at this window: each row
   // of the canvas takes the history row nearest its time (a row a 1/rate s,
@@ -1087,7 +1150,7 @@ const Wf = (() => {
       opt.spec = e.target.checked; envelope = null; save(); bar(); size(); drawTop(); send();
     });
     $('#wf-calls').addEventListener('change', (e) => { opt.calls = e.target.checked; save(); bar(); size(); drawTop(); });
-    $('#wf-fast').addEventListener('change', (e) => { opt.fast = e.target.checked; save(); bar(); show(); drawTop(); });
+    $('#wf-fast').addEventListener('change', (e) => { opt.fast = e.target.checked; save(); fineReset(); send(); bar(); show(); drawTop(); });
     // the wheel zooms around the cursor, a drag pans, a double click centres
     const zoomAt = (x, dir) => {
       const b = bandInfo();
