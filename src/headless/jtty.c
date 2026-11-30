@@ -308,7 +308,7 @@ static gpointer writer_main(gpointer p) {
       /* the helper's clock: a gap in the IQ is silence; one over a minute,
        * or a block from before (a clock step), a new helper */
       const gint64 at = s->origin_ms + s->fed * 1000 / SKIM_DIGI_RATE, gap = c->start_ms - at;
-      if (gap > 60000 || gap < -2000 || g_subprocess_get_if_exited(s->proc)) { helper_stop(s); }
+      if (gap > 60000 || gap < -2000) { helper_stop(s); }   /* a helper that died: its write fails below */
       else {
         for (gint64 left = gap > 200 ? gap * SKIM_DIGI_RATE / 1000 : 0; left > 0 && s->proc;) {
           const guint k = (guint)MIN(left, (gint64)G_N_ELEMENTS(zeros));
@@ -378,7 +378,7 @@ void skim_hd_jtty_free(SkimHdJtty *j) {
     if (s->writer) {
       Chunk *stop = g_malloc0(sizeof(Chunk));
       stop->start_ms = -1;
-      g_async_queue_push_front(s->q, stop);
+      g_async_queue_push(s->q, stop);              /* after what is queued: nothing heard is lost */
       g_thread_join(s->writer);
     }
     Chunk *c;
