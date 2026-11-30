@@ -820,6 +820,22 @@ int main(void) {
     g_free(up);
     g_hash_table_unref(low);
     {
+      GHashTable *bt = g_hash_table_new(g_str_hash, g_str_equal);
+      g_hash_table_insert(bt, "page.banner_text", "OK1HRA's skimmer\r\na loop, JO70\n[bands]\nx=1");
+      char *t = skim_hd_config_apply_form(INI, strlen(INI), bt, &err);
+      SkimHdConfig bc = { 0 };
+      const gboolean bok = t && skim_hd_config_parse(&bc, t, strlen(t), path, NULL);
+      check("[page] banner_text: its lines kept, escaped in the file (no key smuggled in), read back whole",
+            bok && strstr(t, "banner_text=OK1HRA's skimmer\\na loop, JO70\\n[bands]\\nx=1") &&
+            bc.page_banner_text && strcmp(bc.page_banner_text, "OK1HRA's skimmer\na loop, JO70\n[bands]\nx=1") == 0);
+      if (bok) { skim_hd_config_clear(&bc); }
+      g_free(t);
+      g_hash_table_unref(bt);
+      static const char LONGT[] = "[bands]\n40m=7045500\n[page]\nbanner_text=a\\tb\n";
+      check("[page] banner_text: a control character refused",
+            !skim_hd_config_parse(&bc, LONGT, strlen(LONGT), path, NULL));
+    }
+    {
       static const char SMALL[] = "[bands]\n40m=7045500\n[feed]\ncall=ok1rak\n";
       const gboolean sok = skim_hd_config_parse(&c, SMALL, strlen(SMALL), path, &err);
       check("a call written small by hand is used in capitals",

@@ -90,6 +90,69 @@ on('#visitor', 'click', async (e) => {
   showVisitor();
 });
 
+// ---- the page's picture (Dan, 2026-11-30) ---------------------------------------
+// Unfolded over the top of the page (at most 2/3 of the window — plainly
+// something to fold away) and behind the sign-in: the picture a manager
+// uploaded in Settings → Network → The page, else the block diagram; the
+// words over it are [page] banner_text. Folded or not: this browser's choice.
+const banner = { d: null, folded: (() => { try { return localStorage.getItem('skbanner') === 'folded'; } catch (e) { return false; } })() };
+async function bannerLoad() {
+  try {
+    const r = await fetch('api/banner', { cache: 'no-store' });
+    banner.d = r.ok ? await r.json() : null;
+  } catch (e) { banner.d = null; }
+  bannerShow();
+}
+function bannerShow() {
+  const d = banner.d, url = d ? `url("banner.img?v=${Number(d.v) || 0}")` : 'none';
+  for (const el of [$('#banner'), $('#signin'), $('#bn-prev')]) {
+    if (!el) continue;
+    el.style.setProperty('--pic', url);
+    el.classList.toggle('diagram', !!d && !d.own);    // the diagram whole; a photo fills
+  }
+  $('#signin').classList.toggle('pic', !!d);
+  $('#banner-text').textContent = (d && d.text) || '';
+  $('#signin-words').textContent = (d && d.text) || '';
+  $('#signin-words').hidden = !(d && d.text);
+  $('#banner').hidden = !d || banner.folded;
+  $('#banner-open').hidden = !d || !banner.folded;
+  if ($('#bn-del')) $('#bn-del').hidden = !(d && d.own);
+}
+function bannerFold(folded) {
+  banner.folded = folded;
+  try { localStorage.setItem('skbanner', folded ? 'folded' : 'open'); } catch (e) { /* private */ }
+  bannerShow();
+  if (typeof SkMap !== 'undefined' && SkMap.redraw) SkMap.redraw();
+}
+on('#banner-close', 'click', () => bannerFold(true));
+on('#banner-open', 'click', () => { bannerFold(false); window.scrollTo({ top: 0 }); });
+// Settings: upload (it takes effect at once — not part of Save), remove
+async function bannerPost(body, q = '') {
+  const msg = $('#bn-msg');
+  msg.textContent = body ? 'uploading…' : '';
+  try {
+    const r = await fetch(`api/banner${q}`, { method: 'POST', body: body || '' });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    banner.d = j;
+    msg.textContent = q ? 'removed — the block diagram again' : 'uploaded — the page shows it now';
+    msg.classList.remove('bad');
+  } catch (e) {
+    msg.textContent = e.message;
+    msg.classList.add('bad');
+  }
+  bannerShow();
+}
+on('#bn-up', 'click', () => $('#bn-file').click());
+on('#bn-file', 'change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (banner.d && banner.d.max && f.size > banner.d.max) { $('#bn-msg').textContent = 'larger than 4 MB'; $('#bn-msg').classList.add('bad'); return; }
+  bannerPost(f);
+});
+on('#bn-del', 'click', () => bannerPost(null, '?remove=1'));
+
 // ---- tabs ------------------------------------------------------------------------
 const tabs = {};
 let tab = 'status';
@@ -2649,6 +2712,8 @@ function fillSettings(d) {
     if (!inp) continue;
     if (inp.type === 'checkbox') inp.checked = v === '' ? inp.dataset.default === 'true' : v === 'true' || v === '1';
     else if (inp.tagName === 'SELECT') inp.value = v || inp.dataset.default || inp.options[0].value;
+    // a text of several lines (the page's words): the file keeps \n and \\ (config.c)
+    else if (inp.tagName === 'TEXTAREA') inp.value = String(v || '').replace(/\\(n|\\)/g, (m, c) => (c === 'n' ? '\n' : '\\'));
     else inp.value = v;
   }
   for (const inp of upperFields()) inp.value = inp.value.toUpperCase();
@@ -3132,6 +3197,7 @@ async function poll() {
 let saved = 'status';
 try { saved = sessionStorage.getItem('skimmer-tab') || 'status'; localStorage.removeItem('skimmer-tab'); } catch (e) { /* private window */ }
 show(document.getElementById(`tab-${saved}`) ? saved : 'status');
+bannerLoad();
 visitorCheck().then(poll);
 setInterval(poll, 2000);
 

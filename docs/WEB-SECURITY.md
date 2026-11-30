@@ -82,6 +82,8 @@ watched); not signed in, 401.
 | `GET /api/config`, `/api/log`, `/api/skimmers`, `/api/skimsrv` (CW Skimmer's band keys from its SkimSrv.ini on this PC — never its [User]), `/api/update` (the running AppImage's path, the update state), `/api/redpitaya` (the managed board: its addresses, what it runs, the agent's status) | 403 | yes |
 | every `POST` (config, import, restart, rollback, DeepCW fetch, `/api/update`: check, install, back to the kept version; `/api/redpitaya`: connect, install, uninstall, inputs; `/api/phase`: a phased band's combiner mode, live — the waterfall's Φ, for decoding too) | 403 | yes |
 | `POST /api/visitor` (sign in with a call, sign out) | yes (same origin) | yes |
+| `GET /api/banner` (the page's words, `[page] banner_text`, and whether a picture is uploaded), `GET /banner.img` (that picture, else the built-in block diagram) | yes — before signing in too: the sign-in shows them | yes |
+| `POST /api/banner` (upload the page's picture: PNG, JPEG, WebP or GIF by its first bytes, never SVG — it could carry a script on this origin —, 4 MB at most; `?remove=1`) | 403 | yes |
 | `/api/visitors` (the visitors' log) | from outside: the last 24 h's calls, start and length only (signed in); from the LAN (free_from): whole | yes |
 | `status.json` | without addresses, file paths and the `SKIM_*` values; from outside also without the CPU load and lost | whole |
 | `stats.json` | yes (from outside: once signed in, without the CPU load and lost series) | yes |

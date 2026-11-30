@@ -34,6 +34,7 @@
     <h1 id="call">SKIMMER</h1><span id="version"></span>
     <a id="feed-address" class="feed-address" hidden title="the spot feed: connect with telnet"></a>
     <span id="visitor" class="visitor" hidden></span>
+    <button type="button" id="banner-open" class="banner-open" hidden title="unfold the page's top: its picture and its words" aria-label="unfold the picture">▾</button>
   </div>
   <div class="strip">
     <span id="radio" class="radio"><span class="dot"></span><span id="radio-text">…</span></span>
@@ -60,8 +61,15 @@
   </div><!--/admin-->
 </header>
 
+<!-- the page's top, unfolded (Dan, 2026-11-30): the station's picture (Settings → Network → The page; the block
+     diagram while none is uploaded) and its words, at most 2/3 of the window — folded, the page as before -->
+<div id="banner" class="banner" hidden>
+  <div class="banner-text" id="banner-text"></div>
+  <button type="button" id="banner-close" class="banner-close" title="fold the picture away (this browser remembers it)">▴ fold</button>
+</div>
 <div id="signin" hidden><form id="signin-form">
   <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
+  <p class="signin-words" id="signin-words" hidden></p>
   <h2>Who is watching?</h2>
   <p class="mut">This skimmer's page is for radio amateurs. Enter your callsign to see it.</p>
   <div class="signin-row"><input name="call" id="signin-call" class="upper" placeholder="YOURCALL" maxlength="15"
@@ -613,6 +621,18 @@
               <small>seconds, 0 = quiet; always off as a service</small></label>
             <label>Web port <input name="status.http_port" inputmode="numeric" placeholder="8073">
               <small>this page moves with it</small></label>
+          </fieldset>
+          <fieldset>
+            <legend>The page</legend>
+            <div class="bn-set"><div class="bn-prev" id="bn-prev"></div>
+              <div><input type="file" id="bn-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+                <button type="button" class="small" id="bn-up">Upload a picture…</button>
+                <button type="button" class="small" id="bn-del" hidden>Remove it</button>
+                <p class="mut small" id="bn-msg"></p></div></div>
+            <small>over the top of the page (unfolded, the visitor can fold it away) and behind the sign-in: PNG, JPEG, WebP or
+              GIF, 4 MB at most — it takes effect at once; without one, the skimmer's block diagram</small>
+            <label class="wide">Words over it <textarea name="page.banner_text" rows="3" maxlength="600" placeholder="e.g. OK1HRA's skimmer — a 40 m vertical and a loop, JO70"></textarea>
+              <small>for everyone, the sign-in too; 600 characters at most, lines kept</small></label>
           </fieldset>
           <fieldset>
             <legend>Visitors</legend>

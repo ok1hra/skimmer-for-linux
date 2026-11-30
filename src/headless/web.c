@@ -1,8 +1,11 @@
 /* web.c — see web.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
 #include "web.h"
 
+#include <glib/gstdio.h>
 #include <libsoup/soup.h>
 #include <string.h>
+
+#include "json.h"
 
 #define WEB_RES "/skimmer-for-linux/web"
 
@@ -12,6 +15,8 @@ struct _SkimHdWeb {
   SkimHdWebHooks hooks;
   SkimHdVisitors *vis;                 /* sign-in on; NULL = off             */
   GPtrArray     *free_nets;            /* [visitors] free_from               */
+  char          *banner_dir;           /* the page's picture: <dir>/banner.img */
+  char          *banner_text;          /* [page] banner_text                 */
 };
 
 /* An IPv4 client on a dual-stack socket shows as ::ffff:a.b.c.d. */
@@ -344,6 +349,86 @@ static const char *post_refused(SkimHdWeb *w, SoupServerMessage *msg) {
   return origin_refused(msg);
 }
 
+/* ---- the page's picture (Dan, 2026-11-30) -----------------------------------------
+ * Over the page's top when it is unfolded and behind the sign-in: a picture a
+ * manager uploads (PNG, JPEG, WebP or GIF — never SVG, which could carry a
+ * script on this origin — 4 MB at most, its kind read from its first bytes),
+ * else the built-in block diagram (docs/block-diagram.svg). Public: the
+ * sign-in shows it before anyone has signed in, like the page's own files. */
+#define BANNER_MAX (4u << 20)
+static const char *image_kind(const guint8 *d, gsize n) {
+  if (n >= 8 && memcmp(d, "\x89PNG\r\n\x1a\n", 8) == 0) { return "image/png"; }
+  if (n >= 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF) { return "image/jpeg"; }
+  if (n >= 6 && (memcmp(d, "GIF87a", 6) == 0 || memcmp(d, "GIF89a", 6) == 0)) { return "image/gif"; }
+  if (n >= 12 && memcmp(d, "RIFF", 4) == 0 && memcmp(d + 8, "WEBP", 4) == 0) { return "image/webp"; }
+  return NULL;
+}
+static char *banner_path(SkimHdWeb *w) {
+  return w->banner_dir ? g_build_filename(w->banner_dir, "banner.img", NULL) : NULL;
+}
+static void banner_get_json(SkimHdWeb *w, SoupServerMessage *msg) {
+  char *p = banner_path(w);
+  GStatBuf st;
+  const gboolean own = p && g_stat(p, &st) == 0 && st.st_size > 0;
+  char *t = skim_json_str(w->banner_text ? w->banner_text : "");
+  reply(msg, SOUP_STATUS_OK, "application/json",
+        g_strdup_printf("{\"text\":\"%s\",\"own\":%s,\"v\":%" G_GINT64_FORMAT ",\"max\":%u}", t,
+                        own ? "true" : "false", own ? (gint64)st.st_mtime : (gint64)0, BANNER_MAX));
+  g_free(t);
+  g_free(p);
+}
+static void banner_get_image(SkimHdWeb *w, SoupServerMessage *msg) {
+  char *p = banner_path(w), *data = NULL;
+  gsize n = 0;
+  const char *kind = NULL;
+  if (p && g_file_get_contents(p, &data, &n, NULL)) { kind = image_kind((const guint8 *)data, n); }
+  g_free(p);
+  soup_message_headers_replace(soup_server_message_get_response_headers(msg), "Cache-Control",
+                               "max-age=86400");   /* the page asks with ?v=<its time> */
+  soup_server_message_set_status(msg, SOUP_STATUS_OK, NULL);
+  if (kind) {
+    soup_server_message_set_response(msg, kind, SOUP_MEMORY_TAKE, data, n);
+    return;
+  }
+  g_free(data);
+  GBytes *b = g_resources_lookup_data(WEB_RES "/banner-default.svg", G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
+  if (!b) { reply_error(msg, SOUP_STATUS_NOT_FOUND, "no picture"); return; }
+  soup_server_message_set_response(msg, "image/svg+xml", SOUP_MEMORY_COPY, g_bytes_get_data(b, NULL),
+                                    g_bytes_get_size(b));
+  g_bytes_unref(b);
+}
+/* POST /api/banner: the body is the picture (any Content-Type: its first
+ * bytes decide); ?remove=1 takes it away (the block diagram again) */
+static void banner_post(SkimHdWeb *w, SoupServerMessage *msg, GHashTable *query) {
+  char *p = banner_path(w);
+  if (!p) { reply_error(msg, SOUP_STATUS_NOT_FOUND, "no state directory"); return; }
+  if (query && g_hash_table_lookup(query, "remove")) {
+    g_unlink(p);
+    g_message("web: the page's picture removed — the block diagram again");
+    g_free(p);
+    banner_get_json(w, msg);
+    return;
+  }
+  GBytes *b = soup_message_body_flatten(soup_server_message_get_request_body(msg));
+  const gsize n = g_bytes_get_size(b);
+  const guint8 *d = g_bytes_get_data(b, NULL);
+  const char *kind = n ? image_kind(d, n) : NULL;
+  GError *e = NULL;
+  if (n > BANNER_MAX) {
+    reply_error(msg, SOUP_STATUS_REQUEST_ENTITY_TOO_LARGE, "the picture is larger than 4 MB");
+  } else if (!kind) {
+    reply_error(msg, SOUP_STATUS_UNSUPPORTED_MEDIA_TYPE, "not a PNG, JPEG, WebP or GIF picture");
+  } else if (!g_file_set_contents(p, (const char *)d, (gssize)n, &e)) {
+    reply_error(msg, SOUP_STATUS_INTERNAL_SERVER_ERROR, e->message);
+    g_error_free(e);
+  } else {
+    g_message("web: the page's picture: %s, %" G_GSIZE_FORMAT " bytes", kind, n);
+    banner_get_json(w, msg);
+  }
+  g_bytes_unref(b);
+  g_free(p);
+}
+
 static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
                     GHashTable *query, gpointer user) {
   (void)srv;
@@ -375,6 +460,8 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
       visitor_get(w, msg, admin);
       return;
     }
+    if (strcmp(path, "/api/banner") == 0) { banner_get_json(w, msg); return; }
+    if (strcmp(path, "/banner.img") == 0) { banner_get_image(w, msg); return; }
     /* the visitors' log: whole at home (a manager, the LAN — Dan,
      * 2026-11-21); from outside, signed in, the last 24 h's calls and
      * how long they stayed */
@@ -428,6 +515,11 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
       return;
     }
     if (!serve_static(msg, path, admin)) { reply_error(msg, SOUP_STATUS_NOT_FOUND, "not found"); }
+    return;
+  }
+  if (post && strcmp(path, "/api/banner") == 0) {
+    const char *why = post_refused(w, msg);
+    if (why) { reply_error(msg, SOUP_STATUS_FORBIDDEN, why); } else { banner_post(w, msg, query); }
     return;
   }
   if (post && strcmp(path, "/api/visitor") == 0) {
@@ -533,8 +625,17 @@ void skim_hd_web_set_visitors(SkimHdWeb *w, SkimHdVisitors *v, const char *const
   w->free_nets = nets_parse(free_from);
 }
 
+void skim_hd_web_set_banner(SkimHdWeb *w, const char *dir, const char *text) {
+  g_free(w->banner_dir);
+  g_free(w->banner_text);
+  w->banner_dir = g_strdup(dir);
+  w->banner_text = g_strdup(text);
+}
+
 void skim_hd_web_free(SkimHdWeb *w) {
   if (!w) { return; }
+  g_free(w->banner_dir);
+  g_free(w->banner_text);
   if (w->free_nets) { g_ptr_array_unref(w->free_nets); }
   if (w->srv) {
     soup_server_disconnect(w->srv);

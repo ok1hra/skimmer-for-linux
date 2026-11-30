@@ -4291,6 +4291,11 @@ int main(int argc, char **argv) {
       }
       /* free_from also says who is at home (sees CPU, temperature, lost) */
       skim_hd_web_set_visitors(web, h->vis, (const char *const *)c->visitors_free);
+      /* the page's picture (uploaded from Settings) and its text */
+      char *bdir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
+      g_mkdir_with_parents(bdir, 0700);
+      skim_hd_web_set_banner(web, bdir, c->page_banner_text);
+      g_free(bdir);
     }
   }
 

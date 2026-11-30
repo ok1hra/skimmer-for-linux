@@ -238,6 +238,19 @@ check "settings: a bad band is refused (400, the reason, the file untouched)" $?
 rcode=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: evil.example:$HTTP" -H "Origin: http://evil.example:$HTTP" \
         --data-urlencode 'feed.call=EVIL' "$U/api/config")
 [[ $rcode == 403 ]]; check "settings: a page under another name pointed here (DNS rebinding) may not post (403)" $?
+# the page's picture: the block diagram until one is uploaded; PNG/JPEG/
+# WebP/GIF only (never SVG), from a manager only, removed again
+b0=$(curl -s "$U/api/banner")
+bt=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$U/banner.img")
+printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' > "$T/pic.png"; printf '<svg onload="x()"/>' > "$T/pic.svg"
+bup=$(curl -s -H "Origin: $U" --data-binary @"$T/pic.png" "$U/api/banner")
+bt2=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$U/banner.img")
+bsv=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" --data-binary @"$T/pic.svg" "$U/api/banner")
+bev=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: evil.example:$HTTP" --data-binary @"$T/pic.png" "$U/api/banner")
+brm=$(curl -s -H "Origin: $U" -X POST "$U/api/banner?remove=1")
+[[ $b0 == *'"own":false'* && $bt == "200 image/svg+xml" && $bup == *'"own":true'* && $bt2 == "200 image/png" &&
+   $bsv == 415 && $bev == 403 && $brm == *'"own":false'* ]]
+check "the page's picture: the diagram, a PNG uploaded and served, an SVG refused (415), another Host 403, removed" $?
 u0=$(started)
 code=$(curl -s -o "$T/r.json" -w '%{http_code}' -H "Origin: $U" \
        --data-urlencode $'bands=20m=14045500\n40m=7045500 cw:v2,rtty\n17m=18113500' "$U/api/config")

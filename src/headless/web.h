@@ -39,6 +39,11 @@
  *   POST /api/visitor           call=… signs in (a cookie), logout=1 signs out — open
  *                               to all, same origin only (visitors.h)
  *   GET  /api/visitors          the visitors' log (settings_from)
+ *   GET  /api/banner            {"text","own","v","max"}: the page's picture and its text
+ *                               ([page] banner_text) — open to all, the sign-in shows it
+ *   GET  /banner.img            the picture: the one uploaded, else the block diagram
+ *   POST /api/banner            the picture as the body (PNG/JPEG/WebP/GIF, ≤ 4 MB;
+ *                               ?remove=1 takes it away) (settings_from)
  *   WS   /ws/waterfall          a band's spectrum, live (waterfall.h)
  *
  * With visitors on (skim_hd_web_set_visitors), a client that is not free —
@@ -108,6 +113,9 @@ void       skim_hd_web_free(SkimHdWeb *w);
  * (NULL-terminated) — and that see the machine readings (SkimHdWebWho);
  * never set, every client that is not a manager counts as from outside. */
 void       skim_hd_web_set_visitors(SkimHdWeb *w, SkimHdVisitors *v, const char *const *free_from);
+/* The page's picture: kept as <dir>/banner.img (NULL dir: none can be
+ * uploaded), its text ([page] banner_text, NULL = none). */
+void       skim_hd_web_set_banner(SkimHdWeb *w, const char *dir, const char *text);
 
 /* TRUE when addr (a client address) is inside one of nets. */
 gboolean skim_hd_web_addr_allowed(const char *const *nets, GInetAddress *addr);

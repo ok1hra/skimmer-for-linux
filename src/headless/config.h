@@ -297,6 +297,8 @@ typedef struct {
   char            *feed_address;      /* the telnet address the page header
                                        * shows (host:port or a telnet/http(s)
                                        * URL); NULL = none                   */
+  char            *page_banner_text;  /* [page] banner_text: over the page's
+                                       * picture, for everyone; NULL = none   */
   /* where each mode goes ([feed] telnet, rbn, pskreporter, wsprnet,
    * archive — Settings → Feed, the matrix): SKIM_HD_R_* bits a destination,
    * as wanted (an upload without [feed] call and [station] locator stays

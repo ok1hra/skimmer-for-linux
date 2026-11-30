@@ -406,6 +406,15 @@ here; what was done and why is in git.
   the page dimmed and blurred around one part at a time, a card with what
   it is — "Got it" next, Back, "End the tour"/Esc; parts not shown now are
   skipped.
+- **The page's picture** (2026-11-30, Dan): unfolded over the top of the
+  page (`#banner`, at most 2/3 of the window, "fold" — localStorage
+  `skbanner`) and behind the sign-in: the picture a manager uploads in
+  Settings → Network → The page (`POST /api/banner`, PNG/JPEG/WebP/GIF by
+  magic, ≤ 4 MB, `<state>/banner.img`, at once — not part of Save), else
+  the block diagram (`docs/block-diagram.svg` built in as
+  `banner-default.svg` — offline, nothing from GitHub); its words
+  `[page] banner_text` (≤ 600 characters, lines kept as \n). `GET
+  /api/banner`, `/banner.img` are public (web.c; WEB-SECURITY.md).
 - **The waterfall** (`src/headless/waterfall.c`, `web/waterfall.js`, WS
   `/ws/waterfall`): `rx_iq_cb` pushes every band's IQ, which returns at once
   while nobody watches it; a watched band runs FFTs of 8192 (16384 at

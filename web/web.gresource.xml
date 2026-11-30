@@ -29,6 +29,8 @@
     <file compressed="true">fonts/RC-B.ttf</file>
     <!-- the IonoSpotter logo: the files in logo/ (one copy, served as logo/…) -->
     <file alias="logo/ionospotter-icon.svg">../logo/ionospotter-icon.svg</file>
+    <!-- the page's picture while none is uploaded: the block diagram (docs/) -->
+    <file alias="banner-default.svg">../docs/block-diagram.svg</file>
     <file alias="logo/ionospotter-icon-dark.svg">../logo/ionospotter-icon-dark.svg</file>
     <file alias="logo/ionospotter-logo-dark.svg">../logo/ionospotter-logo-dark.svg</file>
   </gresource>
