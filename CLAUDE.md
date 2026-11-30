@@ -642,6 +642,31 @@ here; what was done and why is in git.
   `web/js8/js8-protocol.js` + JSC dictionary (copied unchanged —
   `web/js8/VENDOR.md`). Off on a worker and with the thermal guard's band.
   `skimmer-js8-replay FILE.cf32` is the bench. Needs a live check on air.
+- **JTTY** (2026-11-30 at Dan's request; a band's `jtty` in [bands], the
+  matrix's JTTY column; `src/headless/jtty.c`): WSJT-X 3.3's asynchronous
+  keyboard mode (4-GFSK, 31.25 Bd, 1.888 s frames). Every JTTY dial
+  (WSJT-X's FrequencyList, `SKIM_JTTY_DIALS`) a band holds (dial + 200…2800
+  Hz inside 45 % of the rate) is decoded all the time: digi_rx's stream
+  mode (`skim_digi_rx_set_stream`: 100 ms blocks, a slow AGC) → a queue →
+  a writer thread → `skimmer-jttyd`'s stdin (one process a dial, kept
+  running; an IQ gap becomes silence, over a minute a new helper) → a
+  reader thread. `skimmer-jttyd` = WSJT-X's own receiver
+  (`vendor/wsjtx-jtty`, v3.3.0-beta5 d89fe30ca — WIFILT's port's pin — 25
+  files byte-identical) driven by our `jttyd_main.c` over the receive
+  context's C entry points as WSJT-X's stream session does; it searches
+  1500 ± 300 Hz (the calling window) and the fixed 1350/1650 Hz channels;
+  lines `U id state freq snr start latest text` (growing → complete /
+  expired / ended). A message naming its sender ("… DE CALL", "CQ …
+  CALL", "CALL CQ"; a valid call) is a spot once a call+band in 10 min, at
+  dial + freq + 47 Hz; to the telnet feed as `JTTY -12 dB CQ|DE` (route
+  bit `SKIM_HD_R_JTTY`; never the RBN port nor PSK Reporter — no ADIF
+  mode), the map, the DX cluster, the archive. status.json `jtty`,
+  `/api/jtty?dial=&since=` (messages, 15 min). The JTTY palette
+  (`web/jtty-palette.js`) shows them with WIFILT's receive log
+  (`web/jtty/jtty-rxlog.js`, unchanged — `web/jtty/VENDOR.md`), the window
+  left, the palette right. Per-mode schedules (`20m.jtty=`) and Statistics
+  rings are not there yet. Gate `jtty` (upstream's sjtty → IQ → spot).
+  ~8 % of a core a dial on noise. Needs a live check on air.
 - **Updates** (`[update]`, default `mode=auto`, `hour_utc=3`;
   `src/headless/update.c`, 2026-11-22 at Dan's request): once a day the
   GitHub API's latest release of ok1hra/skimmer-for-linux; a newer one is

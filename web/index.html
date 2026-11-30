@@ -22,6 +22,8 @@
 <script src="js8/js8-protocol.js" defer></script>
 <script src="js8-palette.js" defer></script>
 <script src="wspr-palette.js" defer></script>
+<script src="jtty/jtty-rxlog.js" defer></script>
+<script src="jtty-palette.js" defer></script>
 <script src="waterfall.js" defer></script>
 <script src="tour.js" defer></script>
 </head>
@@ -222,6 +224,7 @@
       <button type="button" class="wf-auto wf-ft8" id="wf-ft8" hidden title="the FT8 palette: what the skimmer decodes on this band's FT8/FT4 dial (the view narrows to it)">FT8</button>
       <button type="button" class="wf-auto wf-js8" id="wf-js8" hidden title="the JS8 palette: what the skimmer decodes on this band's JS8 dial, every submode, the frames put back into messages (the dial's window in the left half, the palette in the right)">JS8</button>
       <button type="button" class="wf-auto wf-wsprp" id="wf-wsprp" hidden title="the WSPR palette: what the skimmer decodes on this band's WSPR dial, as WSJT-X lists it (the dial's window in the left half, the palette in the right)">WSPR</button>
+      <button type="button" class="wf-auto wf-jtty" id="wf-jtty" hidden title="the JTTY palette: what the skimmer decodes on this band's JTTY dial (WSJT-X 3.3's receiver), its messages growing as they arrive (the dial's window in the left half, the palette in the right)">JTTY</button>
       <span class="wf-phase-ctl" id="wf-phase-ctl" hidden><button type="button" class="wf-auto wf-phase" id="wf-phase" title="phasing: this band from both antennas (IN1 + IN2), combined">Φ</button><span class="wf-phase-ant" id="wf-phase-ant"></span><select id="wf-phase-line" title="the line over the spectrum: what phasing gives, channel by channel"><option value="">no line</option><option value="gain">gain</option><option value="drop">interference</option><option value="dmax">coherence</option></select><button type="button" class="wf-auto wf-phase-set" id="wf-phase-set" title="the phasing panel: the mode, a fixed weight, memories, Save">⚙</button></span>
       <span class="wf-net mut" id="wf-net"></span>
     </div>
@@ -845,7 +848,7 @@
     <span class="ab-ver mut" id="about-ver"></span>
     <button type="button" class="ab-close" id="about-close" title="close" aria-label="close">×</button></div>
   <div class="ab-body">
-    <p>A CW, RTTY, FT8/FT4, JS8 and WSPR skimmer for the Red Pitaya, without a GUI: it decodes up to sixteen bands at once, from one antenna or two phased
+    <p>A CW, RTTY, FT8/FT4, JS8, WSPR and JTTY skimmer for the Red Pitaya, without a GUI: it decodes up to sixteen bands at once, from one antenna or two phased
       and sends what it hears to a telnet DX cluster feed, the RBN and this page.</p>
     <p>Based on the original <a href="https://github.com/OK1BR/skimmer-for-linux" target="_blank" rel="noopener">Skimmer
       for Linux</a> by <b>Richard Fakenberg, OK1BR</b>, and running on the decoders of many authors:</p>
@@ -862,6 +865,9 @@
         <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener">WIFILT</a> builds it; the palette's frame reading
         and JSC dictionary from WIFILT by <b>Dan OK1HRA</b></dd>
       <dt>WSPR</dt><dd>wsprd of WSJT-X by <b>Joe Taylor K1JT</b> and <b>Steven Franke K9AN</b>, with Phil Karn KA9Q's Fano decoder (GPL-3.0)</dd>
+      <dt>JTTY</dt><dd>WSJT-X 3.3's JTTY receiver (<a href="https://github.com/WSJTX/wsjtx" target="_blank" rel="noopener">WSJTX/wsjtx</a>,
+        v3.3.0-beta5) by <b>Joe Taylor K1JT</b> and the WSJT-X team (GPL-3.0); the palette's receive log from
+        <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener">WIFILT</a> by <b>Dan OK1HRA</b> (GPL-3.0)</dd>
       <dt>RTTY palette</dt><dd>RTTY-ICOM of <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener">WIFILT</a> by <b>Dan OK1HRA</b> (GPL-3.0)</dd>
       <dt>DSP</dt><dd>WDSP by <b>Warren Pratt NR0V</b> (Linux port John Melton G0ORX/N6LYT), FFTW by Matteo Frigo and Steven G. Johnson</dd>
       <dt>Map · calls</dt><dd>the map and the DXCC prefixes of <a href="https://github.com/ok1hra/IP-rotator" target="_blank" rel="noopener">IP-rotator</a> (OK1HRA),

@@ -15,6 +15,7 @@
  *                               dial; &since=<unix ms>: newer only — ft8.h)
  *   GET  /api/js8               the JS8 frames of the last 15 min (?dial=Hz, &since=
  *                               as /api/ft8 — js8.h)
+ *   GET  /api/jtty              the JTTY messages of the last 15 min (?dial=, &since= — jtty.h)
  *   GET  /api/skimmers          the skimmer instances on the LAN (a 0.8 s search)
  *   GET  /api/update            the updates: running, latest, staged, kept (settings_from)
  *   POST /api/config            a new config (settings_from only)
@@ -90,7 +91,7 @@ typedef char *(*SkimHdWebGet)(GHashTable *query, SkimHdWebWho who, guint *status
 typedef char *(*SkimHdWebPost)(GHashTable *form, guint *status, gpointer user);
 
 typedef struct {
-  SkimHdWebGet  status, stats, log, config, skimmers, spots, skimsrv, wspr, ft8, js8, update,
+  SkimHdWebGet  status, stats, log, config, skimmers, spots, skimsrv, wspr, ft8, js8, jtty, update,
                 redpitaya, phase, phase_hist, ppm, radios;
   SkimHdWebPost config_post, config_import, restart, rollback, deepcw, update_post, v4bench,
                 redpitaya_post, phase_post, ppm_post;

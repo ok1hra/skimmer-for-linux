@@ -208,6 +208,7 @@ typedef struct {
   gboolean     same_ip;
   gint         phase_mode;            /* phase=: a SkimPhaseMode, -1 = [phase] */
   gboolean     ft8, ft4, js8, wspr;   /* the digital modes on its dials      */
+  gboolean     jtty;                  /* JTTY on its dials (WSJT-X 3.3)       */
   gboolean     digi_named;            /* the line names one (or "none")      */
   SkimSchedule sched[SKIM_HD_SCHED_N];/* [schedule] <band>[.<mode>] (utc= is
                                        * the band's): none = always          */
@@ -224,12 +225,13 @@ typedef struct {
 enum {
   SKIM_HD_R_CW = 1 << 0, SKIM_HD_R_RTTY = 1 << 1, SKIM_HD_R_FT8 = 1 << 2,
   SKIM_HD_R_FT4 = 1 << 3, SKIM_HD_R_JS8 = 1 << 4, SKIM_HD_R_WSPR = 1 << 5,
+  SKIM_HD_R_JTTY = 1 << 6,
 };
-#define SKIM_HD_R_ALL 0x3fu
+#define SKIM_HD_R_ALL 0x7fu
 enum { SKIM_HD_TO_TELNET, SKIM_HD_TO_RBN, SKIM_HD_TO_PSKR, SKIM_HD_TO_WSPRNET, SKIM_HD_TO_ARCHIVE, SKIM_HD_TO_N };
 extern const char *const SKIM_HD_TO_KEY[SKIM_HD_TO_N];   /* "telnet" … "archive" */
 extern const guint       SKIM_HD_TO_CAN[SKIM_HD_TO_N];   /* the modes each can take */
-extern const char *const SKIM_HD_R_NAME[6];              /* "CW" … "WSPR", bit order */
+extern const char *const SKIM_HD_R_NAME[7];              /* "CW" … "JTTY", bit order */
 /* A spot's mode → its bit (0: none of the six) */
 guint skim_hd_mode_bit(const char *mode);
 /* The bits as mode names, "CW,RTTY" ("" = none) */
@@ -392,6 +394,7 @@ typedef struct {
   guint            ft8_pskr_port;     /* 0 = 4739                             */
   /* [js8] (js8.h) */
   gboolean         js8;               /* decode JS8 beside                    */
+  gboolean         jtty;              /* decode JTTY beside (a band's jtty)    */
   guint            js8_submodes;      /* SKIM_JS8_M_* bits                    */
   gboolean         js8_feed;          /* the senders to the telnet feed       */
   guint            js8_lo_hz, js8_hi_hz; /* the audio window above the dial   */

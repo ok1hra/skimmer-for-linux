@@ -84,6 +84,7 @@
 #include "headless/wspr.h"
 #include "headless/ft8.h"
 #include "headless/js8.h"
+#include "headless/jtty.h"
 #include "headless/pskreporter.h"
 #include "headless/skimsrv.h"
 #include "headless/rp_manage.h"
@@ -249,6 +250,7 @@ typedef struct {
                                 * (wspr_spot, its decoder thread only)       */
   SkimHdFt8  *ft8;             /* [ft8]: FT8/FT4 decoded beside; NULL = off   */
   SkimHdJs8  *js8;             /* [js8]: JS8 decoded beside; NULL = off       */
+  SkimHdJtty *jtty;            /* JTTY decoded beside (a band's jtty); NULL = off */
   SkimPskr   *pskr;            /* [ft8]/[js8] upload: to PSK Reporter; NULL = off */
   char      *archive_err;      /* the last flush error logged (no repeats)    */
   gint64    minute;            /* the unix minute being collected             */
@@ -466,7 +468,7 @@ static const float *phase_band_iq(Band *b, const float *a, const float *bb, guin
  * DIGI_BEHIND_S behind drops the block and counts it — the decoders see a
  * gap there, as for IQ lost on the wire. */
 #define DIGI_BEHIND_S 2.0
-enum { DIGI_WSPR = 1, DIGI_FT8 = 2, DIGI_JS8 = 4 };
+enum { DIGI_WSPR = 1, DIGI_FT8 = 2, DIGI_JS8 = 4, DIGI_JTTY = 8 };
 typedef struct {
   guint   n, what;          /* frames; DIGI_* the band's modes want it       */
   gint64  t_us;             /* its arrival, real time                        */
@@ -485,6 +487,7 @@ static gpointer digi_thread(gpointer data) {
     if (d->what & DIGI_WSPR) { skim_hd_wspr_push_at(h->wspr, a->i, d->iq, d->n, d->t_us); }
     if (d->what & DIGI_FT8) { skim_hd_ft8_push_at(h->ft8, a->i, d->iq, d->n, d->t_us); }
     if (d->what & DIGI_JS8) { skim_hd_js8_push_at(h->js8, a->i, d->iq, d->n, d->t_us); }
+    if (d->what & DIGI_JTTY) { skim_hd_jtty_push_at(h->jtty, a->i, d->iq, d->n, d->t_us); }
     g_atomic_int_add(&b->digi_queued, -(gint)d->n);
     g_free(d);
   }
@@ -552,6 +555,7 @@ static void rx_iq2_cb(guint i, const float *iq, const float *iq_b, guint n, doub
   if (h->ft8 && !shed && skim_hd_ft8_band_used(h->ft8, i)) { what |= DIGI_FT8; }   /* FT8 / FT4
                                                 * by their schedules inside */
   if (h->js8 && !shed && !(mo & (1u << SKIM_HD_M_JS8)) && skim_hd_js8_band_used(h->js8, i)) { what |= DIGI_JS8; }
+  if (h->jtty && !shed && skim_hd_jtty_band_used(h->jtty, i)) { what |= DIGI_JTTY; }
   if (what) { digi_push(h, i, band_iq, n, rate, what); }
   if (b->worker) {                             /* decoded on another PC     */
     if (h->hub) { skim_hd_hub_push(h->hub, i, iq, n, rate, centre); }
@@ -639,6 +643,7 @@ static guint32 bands_in_use(Hd *h) {
       const guint mo = (guint)g_atomic_int_get(&b->mode_off);
       use = skim_hd_ft8_band_used(h->ft8, i) ||
             (skim_hd_js8_band_used(h->js8, i) && !(mo & (1u << SKIM_HD_M_JS8))) ||
+            skim_hd_jtty_band_used(h->jtty, i) ||
             (skim_hd_wspr_band_used(h->wspr, i) && !(mo & (1u << SKIM_HD_M_WSPR)));
     }
     if (use) { m |= 1u << i; }
@@ -1578,6 +1583,14 @@ static void status_build(Hd *h, gboolean print) {
   } else {
     g_string_append(json, "{\"on\":false}");
   }
+  g_string_append(json, ",\"jtty\":");
+  if (h->jtty) {
+    char *tj = skim_hd_jtty_status_json(h->jtty);
+    g_string_append(json, tj);
+    g_free(tj);
+  } else {
+    g_string_append(json, "{\"on\":false}");
+  }
   g_string_append(json, ",\"pskreporter\":");
   if (h->pskr) {
     char *pj = skim_pskr_status_json(h->pskr);
@@ -2252,9 +2265,9 @@ static char *web_config(GHashTable *q, SkimHdWebWho who, guint *st, const char *
                              b->phased && !b->same_ip ? "ab" : b->ip ? "b" : "a",
                              b->phased && b->same_ip ? 12u : b->input + 1u, b->own_rate,
                              b->phase_mode >= 0 ? skim_phase_mode_name((SkimPhaseMode)b->phase_mode) : "");
-      g_string_append_printf(o, ",\"ft8\":%s,\"ft4\":%s,\"js8\":%s,\"wspr\":%s,\"sched\":{",
+      g_string_append_printf(o, ",\"ft8\":%s,\"ft4\":%s,\"js8\":%s,\"wspr\":%s,\"jtty\":%s,\"sched\":{",
                              b->ft8 ? "true" : "false", b->ft4 ? "true" : "false",
-                             b->js8 ? "true" : "false", b->wspr ? "true" : "false");
+                             b->js8 ? "true" : "false", b->wspr ? "true" : "false", b->jtty ? "true" : "false");
       gboolean sf = TRUE;
       for (guint k = 0; k < SKIM_HD_SCHED_N; k++) {
         if (!b->sched[k].n) { continue; }
@@ -3173,6 +3186,33 @@ static char *web_js8(GHashTable *q, SkimHdWebWho who, guint *st, const char **ty
   return skim_hd_js8_frames_json(h->js8, dial > 0 ? dial : 0, since > 0 ? since : 0);
 }
 
+/* GET /api/jtty: the JTTY messages of the last 15 min (jtty.h) — ?dial=Hz one
+ * dial, &since=<unix ms> the ones updated after it (the palette polls). */
+static char *web_jtty(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
+  (void)who; (void)st; (void)type;
+  Hd *h = user;
+  if (!h->jtty) { return g_strdup("{\"off\":true}"); }
+  const char *d = q ? g_hash_table_lookup(q, "dial") : NULL, *s = q ? g_hash_table_lookup(q, "since") : NULL;
+  const double dial = d ? g_ascii_strtod(d, NULL) : 0;
+  const gint64 since = s ? g_ascii_strtoll(s, NULL, 10) : 0;
+  return skim_hd_jtty_messages_json(h->jtty, dial > 0 ? dial : 0, since > 0 ? since : 0);
+}
+
+/* A JTTY sender (a reader thread of jtty.c, folded there): [filter], then
+ * the telnet feed ([feed] telnet decides: "JTTY -12 dB CQ"; never the RBN's
+ * port, not PSK Reporter — no ADIF mode yet), or the page alone. */
+static void jtty_spot(const char *call, double freq_hz, int snr_db, gboolean cq, const char *band, gint64 t,
+                      gpointer user) {
+  (void)band; (void)t;
+  Hd *h = user;
+  if (!skim_hd_config_call_pass(&h->cfg, call)) { return; }   /* [filter] */
+  if (h->feed) {
+    skim_rbn_feed_spot_digital(h->feed, call, "JTTY", freq_hz, snr_db, cq);   /* tap → the log */
+  } else {
+    spot_log_add(h, call, "JTTY", freq_hz, snr_db, 0, NULL);
+  }
+}
+
 /* A station JS8 heard sending (a decoder thread of js8.c, folded there):
  * [filter], then — confirmed only — PSK Reporter ([js8] upload) and the
  * telnet feed (never the RBN's port); a deep call not confirmed yet, or
@@ -3299,7 +3339,7 @@ static void peer_spot(const char *peer, const char *call, const char *mode, doub
   /* a peer's FT8/FT4/JS8 CQ: a digital line on the telnet feed, never on the
    * RBN Aggregator's port (as our own) — not a "0 BPS CQ" CW-style line */
   const gboolean digi = g_strcmp0(mode, "FT8") == 0 || g_strcmp0(mode, "FT4") == 0 ||
-                        g_strcmp0(mode, "JS8") == 0;
+                        g_strcmp0(mode, "JS8") == 0 || g_strcmp0(mode, "JTTY") == 0;
   if (!skim_hd_config_call_pass(&h->cfg, call)) { return; }           /* [filter] */
   if (digi && !h->feed) { return; }                  /* the RBN port takes none */
   spot_origin = peer;
@@ -4085,11 +4125,12 @@ int main(int argc, char **argv) {
    * znaky) z globálního nastavení"), on the bands the matrix gives them */
   char loc4[5] = "";
   g_strlcpy(loc4, c->locator, sizeof loc4);
-  gboolean wspr_on[SKIM_HD_MAX_BANDS], js8_on[SKIM_HD_MAX_BANDS];
+  gboolean wspr_on[SKIM_HD_MAX_BANDS], js8_on[SKIM_HD_MAX_BANDS], jtty_on[SKIM_HD_MAX_BANDS];
   guint8 ft8_modes[SKIM_HD_MAX_BANDS];
   for (guint i = 0; i < h->nb; i++) {
     wspr_on[i] = c->band[i].wspr;
     js8_on[i] = c->band[i].js8;
+    jtty_on[i] = c->band[i].jtty;
     ft8_modes[i] = (guint8)((c->band[i].ft8 ? 1u : 0) | (c->band[i].ft4 ? 2u : 0));
   }
   if (c->wspr) {                               /* [wspr]: before the web page reads it */
@@ -4236,6 +4277,26 @@ int main(int argc, char **argv) {
     g_free(dials);
   }
 
+  if (c->jtty && c->source == SKIM_HD_SOURCE_HUB) {
+    g_message("jtty: off on a worker — its hub decodes JTTY from the same IQ");
+  } else if (c->jtty) {                        /* a band's jtty: before the web page reads it */
+    double centres[SKIM_HD_MAX_BANDS], rates[SKIM_HD_MAX_BANDS];
+    for (guint i = 0; i < h->nb; i++) {
+      centres[i] = h->band[i].centre_hz;
+      rates[i] = c->band[i].rate;
+    }
+    const SkimHdJttyConfig tc = { .band_on = jtty_on, .spot = jtty_spot, .user = h };
+    h->jtty = skim_hd_jtty_new(&tc, h->nb, names, centres, rates);
+    char *tj = skim_hd_jtty_status_json(h->jtty);
+    guint nd = 0;
+    for (guint i = 0; i < h->nb; i++) { nd += skim_hd_jtty_band_used(h->jtty, i); }
+    g_message("jtty: %s", !nd ? "no JTTY frequency inside the bands received (dial + 200-2800 Hz within 45 % of "
+                                "the rate around a centre) — nothing to decode"
+                     : !strstr(tj, "\"decoder\":true") ? "its frequencies are received, but no decoder (skimmer-jttyd) found"
+                     : "WSJT-X's receiver on each JTTY frequency the bands hold (1200-1800 Hz above the dial)");
+    g_free(tj);
+  }
+
   if (c->source != SKIM_HD_SOURCE_HUB && c->source != SKIM_HD_SOURCE_MOCK) {
     char *sdir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
     h->rp = skim_hd_rp_new(sdir, NULL, rp_default_host(c));
@@ -4252,7 +4313,7 @@ int main(int argc, char **argv) {
     const SkimHdWebHooks hooks = {
       .status = web_status, .stats = web_stats, .log = web_log, .config = web_config,
       .skimmers = web_skimmers, .spots = web_spots, .skimsrv = web_skimsrv, .wspr = web_wspr,
-      .ft8 = web_ft8, .js8 = web_js8,
+      .ft8 = web_ft8, .js8 = web_js8, .jtty = web_jtty,
       .config_post = web_config_post, .config_import = web_config_import,
       .restart = web_restart, .rollback = web_rollback,
       .deepcw = web_deepcw,
@@ -4371,6 +4432,7 @@ int main(int argc, char **argv) {
   g_clear_pointer(&h->wspr_fold, g_hash_table_unref); /* its thread has ended */
   g_clear_pointer(&h->ft8, skim_hd_ft8_free);        /* … before the feed it spots to */
   g_clear_pointer(&h->js8, skim_hd_js8_free);
+  g_clear_pointer(&h->jtty, skim_hd_jtty_free);
   g_clear_pointer(&h->pskr, skim_pskr_free);         /* … and what waits, sent once */
   g_clear_pointer(&h->wf, skim_hd_waterfall_free);   /* nothing pushes into it */
   g_clear_pointer(&h->vis, skim_hd_visitors_free);   /* the open visits logged */

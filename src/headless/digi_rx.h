@@ -22,6 +22,10 @@ G_BEGIN_DECLS
 
 typedef struct _SkimDigiRx SkimDigiRx;
 
+/* A stream instead of (or beside) periods — JTTY, which has no cycles: the
+ * audio as it comes, 100 ms at a time, at a slow AGC's level (RMS ~1500 over
+ * ~5 s); start_ms = the first sample's wall-clock time. The callee copies. */
+typedef void (*SkimDigiStreamCb)(gint64 start_ms, const gint16 *pcm, guint n, gpointer user);
 /* `period` is the index into the constructor's period_ms[]. */
 typedef void (*SkimDigiCycleCb)(guint period, gint64 start_ms, gint16 *pcm, guint n,
                                 gpointer user);
@@ -30,6 +34,8 @@ SkimDigiRx *skim_digi_rx_new(double rate, double centre, double dial_hz, double 
                              double hi_hz, const guint *period_ms, guint nperiods,
                              SkimDigiCycleCb cb, gpointer user);
 void        skim_digi_rx_free(SkimDigiRx *rx);
+/* Hand the audio on as a stream too (nperiods may then be 0). */
+void        skim_digi_rx_set_stream(SkimDigiRx *rx, SkimDigiStreamCb cb, gpointer user);
 /* n IQ frames (interleaved float), the last one arrived at t_end_us (wall
  * clock, µs since the epoch). */
 void        skim_digi_rx_feed(SkimDigiRx *rx, const float *iq, guint n, gint64 t_end_us);

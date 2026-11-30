@@ -34,16 +34,16 @@ static const char DEFAULT_CONFIG[] =
   "\n[bands]\n"
   "# name=centre Hz [modes], in receiver order (RX1 first). At 96 kHz a band\n"
   "# spans its centre +-48 kHz. modes (the band x mode matrix of Settings ->\n"
-  "# Bands): cw, rtty, ft8, ft4, js8, wspr (cw:v2 = the v0.7 decoder, cw:v4 =\n"
+  "# Bands): cw, rtty, ft8, ft4, js8, wspr, jtty (cw:v2 = the v0.7 decoder, cw:v4 =\n"
   "# DeepCW v2 narrow, cw:deepcw = DeepCW v1); none = received, nothing\n"
   "# decoded; off keeps the band here without receiving it. At most 8 on — the\n"
   "# Red Pitaya has 8 receivers: to have 12 m, take off from it and put it on\n"
   "# another band.\n"
-  "160m=1845500 cw,rtty,ft8,ft4,js8,wspr\n80m=3545500 cw,rtty,ft8,ft4,js8,wspr\n"
-  "40m=7045500 cw,rtty,ft8,ft4,js8,wspr\n30m=10125000 cw,rtty,ft8,ft4,js8,wspr\n"
-  "20m=14045500 cw,rtty,ft8,ft4,js8,wspr\n17m=18113500 cw,rtty,ft8,ft4,js8,wspr\n"
-  "15m=21045500 cw,rtty,ft8,ft4,js8,wspr\n10m=28045500 cw,rtty,ft8,ft4,js8,wspr\n"
-  "12m=24915500 cw,rtty,ft8,ft4,js8,wspr,off\n"
+  "160m=1845500 cw,rtty,ft8,ft4,js8,wspr,jtty\n80m=3545500 cw,rtty,ft8,ft4,js8,wspr,jtty\n"
+  "40m=7045500 cw,rtty,ft8,ft4,js8,wspr,jtty\n30m=10125000 cw,rtty,ft8,ft4,js8,wspr,jtty\n"
+  "20m=14045500 cw,rtty,ft8,ft4,js8,wspr,jtty\n17m=18113500 cw,rtty,ft8,ft4,js8,wspr,jtty\n"
+  "15m=21045500 cw,rtty,ft8,ft4,js8,wspr,jtty\n10m=28045500 cw,rtty,ft8,ft4,js8,wspr,jtty\n"
+  "12m=24915500 cw,rtty,ft8,ft4,js8,wspr,jtty,off\n"
   "\n[schedule]\n# when a band (40m=…) or one of its modes (40m.rtty=…) decodes: UTC\n"
   "# windows (2000-0600) and the sun at [station] locator (sunset-60..sunrise+60,\n"
   "# night, day, grayline), \",\" between them; none = always\n"
@@ -94,8 +94,8 @@ static const char DEFAULT_CONFIG[] =
   "# (WSPR), the spot archive ([archive]); mode names comma-separated, none =\n"
   "# nothing. The web page shows every spot. An upload goes under call above\n"
   "# and [station] locator (its first 4 characters) — without both, none\n"
-  "telnet=CW,RTTY,FT8,FT4,JS8,WSPR\nrbn=CW,RTTY\npskreporter=FT8,FT4,JS8\nwsprnet=WSPR\n"
-  "archive=CW,RTTY,FT8,FT4,JS8,WSPR\n"
+  "telnet=CW,RTTY,FT8,FT4,JS8,WSPR,JTTY\nrbn=CW,RTTY\npskreporter=FT8,FT4,JS8\nwsprnet=WSPR\n"
+  "archive=CW,RTTY,FT8,FT4,JS8,WSPR,JTTY\n"
   "# the learned feed gate (skimmer-compare gate/learn.py) is built in; gate=FILE\n"
   "# runs another model (it must name every feature). gate_mode: shadow scores\n"
   "# every spot and only reports, on holds back the ones below its threshold,\n"
@@ -361,11 +361,12 @@ const char *const SKIM_HD_TO_KEY[SKIM_HD_TO_N] = { "telnet", "rbn", "pskreporter
  * "One of the ADIF values for MODE or SUBMODE"; it asks for panoramic RTTY
  * decoders by name) — CW, RTTY and WSPR too since 2026-11-30 (Dan), its
  * default stays FT8/FT4/JS8 */
+/* JTTY is no ADIF mode yet: not to PSK Reporter */
 const guint SKIM_HD_TO_CAN[SKIM_HD_TO_N] = {
-  SKIM_HD_R_ALL, SKIM_HD_R_CW | SKIM_HD_R_RTTY, SKIM_HD_R_ALL,
+  SKIM_HD_R_ALL, SKIM_HD_R_CW | SKIM_HD_R_RTTY, SKIM_HD_R_ALL & ~SKIM_HD_R_JTTY,
   SKIM_HD_R_WSPR, SKIM_HD_R_ALL,
 };
-const char *const SKIM_HD_R_NAME[6] = { "CW", "RTTY", "FT8", "FT4", "JS8", "WSPR" };
+const char *const SKIM_HD_R_NAME[7] = { "CW", "RTTY", "FT8", "FT4", "JS8", "WSPR", "JTTY" };
 
 guint skim_hd_mode_bit(const char *mode) {
   for (guint k = 0; mode && k < G_N_ELEMENTS(SKIM_HD_R_NAME); k++) {
@@ -473,6 +474,7 @@ char *skim_hd_band_modes(const SkimHdBand *b, SkimCwEngine dflt) {
   if (b->ft4) { g_string_append_printf(s, "%sft4", s->len ? "," : ""); }
   if (b->js8) { g_string_append_printf(s, "%sjs8", s->len ? "," : ""); }
   if (b->wspr) { g_string_append_printf(s, "%swspr", s->len ? "," : ""); }
+  if (b->jtty) { g_string_append_printf(s, "%sjtty", s->len ? "," : ""); }
   if (!s->len) { g_string_append(s, "none"); }
   if (b->off) { g_string_append(s, ",off"); }
   if (b->worker[0]) { g_string_append_printf(s, " @%s", b->worker); }
@@ -639,6 +641,8 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
         b->js8 = b->digi_named = TRUE;
       } else if (g_strcmp0(t, "wspr") == 0) {
         b->wspr = b->digi_named = TRUE;
+      } else if (g_strcmp0(t, "jtty") == 0) {
+        b->jtty = b->digi_named = TRUE;
       } else if (g_strcmp0(t, "none") == 0) {
         b->digi_named = TRUE;                   /* nothing decoded: the matrix's empty row */
       } else if (g_strcmp0(t, "off") == 0) {
@@ -694,7 +698,7 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
         }
       } else {
         ok = bad(error, path, "band %s: mode \"%s\" (cw, cw:v3, cw:v4, cw:v2, cw:deepcw, rtty, ft8, "
-                 "ft4, js8, wspr, none, off, "
+                 "ft4, js8, wspr, jtty, none, off, "
                  "@worker, ip=a|b|ab, in=1|2, rate=…, phase=…, utc=…)", name, t);
       }
     }
@@ -1549,7 +1553,7 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     char **tk = g_strsplit_set(v ? v : "", ", \t", -1);
     for (char **t = tk; *t && !h->digi_matrix; t++) {
       h->digi_matrix = !strcmp(*t, "ft8") || !strcmp(*t, "ft4") || !strcmp(*t, "js8") ||
-                       !strcmp(*t, "wspr") || !strcmp(*t, "none");
+                       !strcmp(*t, "wspr") || !strcmp(*t, "jtty") || !strcmp(*t, "none");
     }
     g_strfreev(tk);
     g_free(v);
@@ -1715,7 +1719,9 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
   }
   if (ok) {                                    /* what runs, from the bands received */
     gboolean a8 = FALSE, a4 = FALSE, aj = FALSE, aw = FALSE;
+    h->jtty = FALSE;
     for (guint i = 0; i < h->nb; i++) {
+      h->jtty |= h->band[i].jtty;
       a8 |= h->band[i].ft8;
       a4 |= h->band[i].ft4;
       aj |= h->band[i].js8;
@@ -1741,7 +1747,7 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     const gboolean upw = given(kf, "wspr", "upload", NULL) ? h->wspr_upload : TRUE;
     const guint was[SKIM_HD_TO_N] = {
       SKIM_HD_R_CW | (h->feed_rtty ? SKIM_HD_R_RTTY : 0) | (h->ft8_feed ? SKIM_HD_R_FT8 | SKIM_HD_R_FT4 : 0) |
-          (h->js8_feed ? SKIM_HD_R_JS8 : 0) | SKIM_HD_R_WSPR,
+          (h->js8_feed ? SKIM_HD_R_JS8 : 0) | SKIM_HD_R_WSPR | SKIM_HD_R_JTTY,
       SKIM_HD_R_CW | (h->feed_rtty ? SKIM_HD_R_RTTY : 0),
       (up8 ? SKIM_HD_R_FT8 | SKIM_HD_R_FT4 : 0) | (upj ? SKIM_HD_R_JS8 : 0),
       upw ? SKIM_HD_R_WSPR : 0,
@@ -1757,7 +1763,7 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
         if (!**x || g_ascii_strcasecmp(*x, "none") == 0) { continue; }
         const guint b = skim_hd_mode_bit(*x);
         if (!b) {
-          ok = bad(error, path, "[feed] %s: \"%s\" is no mode (CW, RTTY, FT8, FT4, JS8, WSPR, or none)",
+          ok = bad(error, path, "[feed] %s: \"%s\" is no mode (CW, RTTY, FT8, FT4, JS8, WSPR, JTTY, or none)",
                    SKIM_HD_TO_KEY[t], *x);
         } else if (!(b & SKIM_HD_TO_CAN[t])) {
           char *can = skim_hd_route_modes(SKIM_HD_TO_CAN[t]);

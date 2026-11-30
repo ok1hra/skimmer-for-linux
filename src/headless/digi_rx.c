@@ -44,6 +44,13 @@ struct _SkimDigiRx {
   guint   nper;
   SkimDigiCycleCb cb;
   gpointer user;
+  /* the stream (skim_digi_rx_set_stream): 100 ms blocks, a slow AGC */
+  SkimDigiStreamCb scb;
+  gpointer suser;
+  double   s_ms;                        /* the audio's mean square, ~5 s         */
+  gint16   sbuf[SKIM_DIGI_RATE / 10];
+  guint    sn;
+  double   s_t0_us;                     /* the block's first sample              */
 };
 
 SkimDigiRx *skim_digi_rx_new(double rate, double centre, double dial_hz, double lo_hz,
@@ -85,6 +92,13 @@ SkimDigiRx *skim_digi_rx_new(double rate, double centre, double dial_hz, double 
   return rx;
 }
 
+void skim_digi_rx_set_stream(SkimDigiRx *rx, SkimDigiStreamCb cb, gpointer user) {
+  rx->scb = cb;
+  rx->suser = user;
+  rx->sn = 0;
+  rx->s_ms = 0;
+}
+
 void skim_digi_rx_free(SkimDigiRx *rx) {
   if (!rx) { return; }
   destroy_resample(rx->r1);
@@ -112,6 +126,17 @@ static void emit(SkimDigiRx *rx, guint k) {
 }
 
 static void take(SkimDigiRx *rx, double t_us, double a) {
+  if (rx->scb) {
+    const double alpha = 1.0 / (5.0 * SKIM_DIGI_RATE);
+    rx->s_ms = rx->s_ms > 0 ? rx->s_ms + alpha * (a * a - rx->s_ms) : a * a;
+    const double g = rx->s_ms > 0 ? PCM_RMS / sqrt(rx->s_ms) : 1.0;
+    if (!rx->sn) { rx->s_t0_us = t_us; }
+    rx->sbuf[rx->sn++] = (gint16)CLAMP(lround(a * g), -32767, 32767);
+    if (rx->sn == G_N_ELEMENTS(rx->sbuf)) {
+      rx->scb((gint64)llround(rx->s_t0_us / 1000.0), rx->sbuf, rx->sn, rx->suser);
+      rx->sn = 0;
+    }
+  }
   for (guint k = 0; k < rx->nper; k++) {
     Period *p = &rx->per[k];
     const gint64 cyc = (gint64)floor(t_us / p->period_us);

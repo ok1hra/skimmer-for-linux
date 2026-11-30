@@ -250,6 +250,7 @@ const WsprPal = (() => {
     // one digital palette at a time
     if (v && !was && typeof Ft8Pal !== 'undefined' && Ft8Pal.isOpen()) Ft8Pal.close();
     if (v && !was && typeof Js8Pal !== 'undefined' && Js8Pal.isOpen()) Js8Pal.close();
+    if (v && !was && typeof JttyPal !== 'undefined' && JttyPal.isOpen()) JttyPal.close();
     open = !!v;
     if (open && !el) build();
     el.hidden = !open;

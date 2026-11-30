@@ -41,6 +41,7 @@ subdir('vendor/wdsp')
 subdir('vendor/wsprd')
 # WSJT-X's FT8/FT4 decoders (Fortran, a helper program) — VENDOR.md there.
 subdir('vendor/wsjtx-ft')
+subdir('vendor/wsjtx-jtty')
 # JS8Call-improved's JS8 decoder (C++20, a helper program) — VENDOR.md there.
 subdir('vendor/js8call')
 
@@ -556,6 +557,15 @@ if ft8_enabled
     dependencies : [glib_dep, m_dep])
   test('ft8d', skimmer_ft8d_test,
        args : [skimmer_ft8d, skimmer_ft8code, skimmer_ft4code], timeout : 120)
+  # JTTY: WSJT-X's modulator (sjtty) → a band's IQ → digi_rx's stream →
+  # skimmer-jttyd → the sender spotted; the helper's line, the senders
+  skimmer_jtty_test = executable('skimmer-jtty-test',
+    ['src/jtty_test.c', 'src/headless/jtty.c', 'src/headless/digi_rx.c'],
+    include_directories : [include_directories('src'), engine_inc],
+    dependencies : engine_deps,
+    link_with : engine_lib,
+  )
+  test('jtty', skimmer_jtty_test, args : [skimmer_jttyd, skimmer_sjtty], timeout : 120)
 endif
 
 # JS8: skimmer-js8d (JS8Call-improved's decoder, vendor/js8call) on synthetic
@@ -713,6 +723,7 @@ headless_sources = files(
   'src/headless/ft8.c',             # [ft8]: FT8/FT4 decoded beside, to the feed
   'src/headless/digi_rx.c',         # a dial's 12 kHz USB audio in UTC periods (FT8, JS8)
   'src/headless/js8.c',             # [js8]: JS8 decoded beside, to the feed
+  'src/headless/jtty.c',            # JTTY (a band's `jtty`): WSJT-X's receiver beside, to the feed
   'src/headless/js8_unpack.c',      # what a JS8 frame says (callsigns, grid)
   'src/headless/helper_run.c',      # the decoder helpers run (ft8d, wsprd)
   'src/headless/pskreporter.c',     # [ft8] upload: to PSK Reporter (IPFIX/UDP)

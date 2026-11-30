@@ -67,7 +67,7 @@ int main(void) {
     check("status 10 s / 8073, no recording",
           ok && c.console_s == 10 && c.http_port == 8073 && !c.rec_bands);
     check("RTTY spots go to the feed unless told otherwise", ok && c.feed_rtty);
-    check("the matrix: every mode everywhere it can go (telnet + archive all six, RBN CW/RTTY, "
+    check("the matrix: every mode everywhere it can go (telnet + archive all seven, RBN CW/RTTY, "
           "PSK Reporter FT8/FT4/JS8, WSPRnet WSPR); no call yet: no upload, and that is said",
           ok && c.route[SKIM_HD_TO_TELNET] == SKIM_HD_R_ALL && c.route[SKIM_HD_TO_ARCHIVE] == SKIM_HD_R_ALL &&
           c.route[SKIM_HD_TO_RBN] == (SKIM_HD_R_CW | SKIM_HD_R_RTTY) &&
@@ -400,7 +400,7 @@ int main(void) {
       check("the matrix from the keys of before: RTTY off the telnet feed and the RBN's port, FT8/FT4 "
             "the page only, PSK Reporter FT8/FT4 not JS8, no WSPRnet; WSPR on the telnet feed",
             parse(&c, t1, NULL) &&
-            c.route[SKIM_HD_TO_TELNET] == (SKIM_HD_R_CW | SKIM_HD_R_JS8 | SKIM_HD_R_WSPR) &&
+            c.route[SKIM_HD_TO_TELNET] == (SKIM_HD_R_CW | SKIM_HD_R_JS8 | SKIM_HD_R_WSPR | SKIM_HD_R_JTTY) &&
             c.route[SKIM_HD_TO_RBN] == SKIM_HD_R_CW &&
             c.route[SKIM_HD_TO_PSKR] == (SKIM_HD_R_FT8 | SKIM_HD_R_FT4) && c.route[SKIM_HD_TO_WSPRNET] == 0 &&
             !c.feed_rtty && !c.ft8_feed && c.js8_feed);

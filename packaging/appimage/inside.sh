@@ -31,6 +31,7 @@ mkdir -p $A/usr/bin $A/usr/lib $A/usr/share/doc/skimmer-for-linux $A/usr/share/d
 cp b/skimmer-headless b/vendor/wsprd/skimmer-wsprd $A/usr/bin/   # + WSJT-X's wsprd ([wspr])
 cp b/vendor/wsjtx-ft/skimmer-ft8d $A/usr/bin/   # + WSJT-X's FT8/FT4 ([ft8]; brings libgfortran)
 cp b/vendor/js8call/skimmer-js8d $A/usr/bin/    # + JS8Call-improved's JS8 ([js8]; libstdc++)
+cp b/vendor/wsjtx-jtty/skimmer-jttyd $A/usr/bin/ # + WSJT-X 3.3's JTTY (a band's jtty; libgfortran)
 # + the Red Pitaya agent (static armhf, for the board — rp_manage.c installs
 # it); in share/, where linuxdeploy does not look for x86 libraries
 mkdir -p $A/usr/share/skimmer-for-linux && cp b/skimmer-rp-armhf b/skimmer_rp_122_88.bit $A/usr/share/skimmer-for-linux/
@@ -46,6 +47,7 @@ cp /dl/linuxdeploy-x86_64.AppImage /build/linuxdeploy && chmod +x /build/linuxde
   -e $A/usr/bin/skimmer-wsprd \
   -e $A/usr/bin/skimmer-ft8d \
   -e $A/usr/bin/skimmer-js8d \
+  -e $A/usr/bin/skimmer-jttyd \
   -l $A/usr/lib/libonnxruntime.so.1.21.0 \
   -d /pkg/skimmer-headless.desktop -i /pkg/skimmer-headless.svg
 ln -sf libonnxruntime.so.1.21.0 $A/usr/lib/libonnxruntime.so.1

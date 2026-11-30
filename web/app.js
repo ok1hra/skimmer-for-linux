@@ -230,7 +230,7 @@ function renderFeedAddress(a) {
 // The modes of the band ladder, in its bars' order, each with its colour
 // class (m-cw …); whether one is counted is the page's one mode filter,
 // kept by dxc.js with the DX cluster's Mode column.
-const LADDER_MODES = [['CW', 'cw'], ['RTTY', 'rtty'], ['FT8', 'ft8'], ['FT4', 'ft4'], ['JS8', 'js8'], ['WSPR', 'wspr']];
+const LADDER_MODES = [['CW', 'cw'], ['RTTY', 'rtty'], ['FT8', 'ft8'], ['FT4', 'ft4'], ['JS8', 'js8'], ['WSPR', 'wspr'], ['JTTY', 'jtty']];
 const modeOn = (m) => typeof Dxc === 'undefined' || Dxc.modeOn(m);
 // a continent the eye over the heat map leaves out (the DX cluster keeps it,
 // beside its Country filter): out of the counts, the heat map, the map, the cluster
@@ -309,8 +309,12 @@ function renderStatus(d) {
   // JS8 while its decoder runs a dial (every submode in one count)
   const js8On = !!(d.js8 && d.js8.on && d.js8.decoder && (d.js8.dials || []).length);
   const js8Rx = new Map(js8On ? (d.js8.rx || []).map((r) => [r.band, r]) : []);
+  // JTTY while its decoder runs a dial: active = the senders of 30 min
+  const jtOn = !!(d.jtty && d.jtty.on && d.jtty.decoder && (d.jtty.dials || []).length);
+  const jtBand = (band) => (jtOn ? d.jtty.dials.some((x) => x.band === band) : false);
+  const jtRecent = (band) => (jtOn ? new Set((d.jtty.recent || []).filter((x) => x.band === band).map((x) => x.call)).size : 0);
   const present = LADDER_MODES.filter(([m]) => (m === 'CW' ? decoded.some((b) => b.cw !== false)
-    : m === 'RTTY' ? decoded.some((b) => b.rtty) : m === 'WSPR' ? wsprOn : m === 'JS8' ? js8On : dialModes.has(m)));
+    : m === 'RTTY' ? decoded.some((b) => b.rtty) : m === 'WSPR' ? wsprOn : m === 'JS8' ? js8On : m === 'JTTY' ? jtOn : dialModes.has(m)));
   const wsprSeen = (band) => (wsprOn && wspr.data && wspr.data.stations
     ? wspr.data.stations.filter((x) => x.seen && now - x.seen[band] <= ageS && passes(x, keepW)).length : 0);
   // per band, per mode: [spots, active]; null = the mode does not run there
@@ -324,6 +328,7 @@ function renderStatus(d) {
       FT4: fr || n('FT4') ? [n('FT4'), fr ? fr.active_ft4 || 0 : 0] : null,
       JS8: jr || n('JS8') ? [n('JS8'), jr ? jr.active_js8 || 0 : 0] : null,
       WSPR: wr ? [wsprSeen(b.band), wr.active || 0] : null,
+      JTTY: jtBand(b.band) || n('JTTY') ? [n('JTTY'), jtRecent(b.band)] : null,
     };
     return { b, v };
   });
@@ -2010,13 +2015,13 @@ function setUp(b) {
 // The band × mode matrix (Dan, 2026-11-27): what a band decodes, each mode
 // with an optional schedule (schedule.h), CW with its engine. A new band
 // decodes everything; the row of Bands carries it (tr.dataset.modes).
-const MX_MODES = [['cw', 'CW'], ['rtty', 'RTTY'], ['ft8', 'FT8'], ['ft4', 'FT4'], ['js8', 'JS8'], ['wspr', 'WSPR']];
-const defModes = () => ({ cw: true, engine: '', rtty: true, ft8: true, ft4: true, js8: true, wspr: true, sched: {} });
+const MX_MODES = [['cw', 'CW'], ['rtty', 'RTTY'], ['ft8', 'FT8'], ['ft4', 'FT4'], ['js8', 'JS8'], ['wspr', 'WSPR'], ['jtty', 'JTTY']];
+const defModes = () => ({ cw: true, engine: '', rtty: true, ft8: true, ft4: true, js8: true, wspr: true, jtty: true, sched: {} });
 function modesOf(tr) {
   try { return { ...defModes(), ...JSON.parse(tr.dataset.modes || '{}') }; } catch (e) { return defModes(); }
 }
 const modesPick = (b) => ({ cw: !!b.cw, engine: b.engine || '', rtty: !!b.rtty, ft8: !!b.ft8, ft4: !!b.ft4,
-  js8: !!b.js8, wspr: !!b.wspr, sched: { ...(b.sched || {}) } });
+  js8: !!b.js8, wspr: !!b.wspr, jtty: !!b.jtty, sched: { ...(b.sched || {}) } });
 // the board's two IPs: a Red Pitaya source only; extended = IN1 → A, IN2 → B
 const rpOn = () => $('[name="radio.type"]').value === 'hpsdr-p1';
 const rpSplit = () => !skrsOn() && $('[name="rp.mode"]').value === 'extended';
@@ -2124,6 +2129,9 @@ function wsprShow() {
 
 // JS8 (Settings → JS8): JS8Call's dials that the bands as edited take — the
 // same rule as FT8's (js8.c) — and, from status, how it runs
+// JTTY: WSJT-X 3.3's dials (models/FrequencyList.cpp; src/headless/jtty.c)
+const JTTY_DIALS = [['160m', 1839000], ['80m', 3572000], ['40m', 7078000], ['30m', 10140000], ['20m', 14090000],
+  ['17m', 18104000], ['15m', 21090000], ['12m', 24920000], ['10m', 28090000], ['6m', 50160000]];
 const JS8_DIALS = [['160m', 1842000], ['80m', 3578000], ['40m', 7078000], ['30m', 10130000],
   ['20m', 14078000], ['17m', 18104000], ['15m', 21078000], ['12m', 24922000], ['10m', 28078000],
   ['6m', 50318000]];
@@ -2365,6 +2373,10 @@ function mxDial(k, b) {
     const num = (n, d) => { const v = Number(($(`[name="ft8.${n}"]`) || {}).value); return Number.isFinite(v) && v > 0 ? v : d; };
     return ft8Dials([hz], rate, num('lo_hz', 200), num('hi_hz', 3500), { FT8: k === 'ft8', FT4: k === 'ft4' }).length > 0;
   }
+  if (k === 'jtty') {                              // WSJT-X's dials, dial + 200…2800 Hz
+    const edge = 0.45 * rate;
+    return JTTY_DIALS.some(([, d]) => d + 200 >= hz - edge && d + 2800 <= hz + edge);
+  }
   if (k === 'js8') {
     const num = (n, d) => { const v = Number(($(`[name="js8.${n}"]`) || {}).value); return Number.isFinite(v) && v > 0 ? v : d; };
     const lo = num('lo_hz', 200), hi = num('hi_hz', 3500), edge = 0.45 * rate;
@@ -2390,7 +2402,7 @@ function drawMatrix() {
       const eng = k === 'cw' && b.engine ? ENGINE_SHORT[b.engine] || b.engine : '';
       h += `<td class="mx-c${b[k] ? ' on' : ''}${now ? ' now-off' : ''}${dial ? '' : ' nodial'}"` +
         ` title="${esc(`${b.name} ${l}`)}${dial ? '' : ' — no frequency of this mode inside the band at its rate'}${now ? ' — off now: its schedule' : ''}">` +
-        `<input type="checkbox" data-band="${esc(b.name)}" data-mx="${k}"${b[k] ? ' checked' : ''}${dis}>${clock(b.name, k, w)}` +
+        `<input type="checkbox" data-band="${esc(b.name)}" data-mx="${k}"${b[k] ? ' checked' : ''}${dis}>${k === 'jtty' ? '' : clock(b.name, k, w)}` +   /* JTTY: the band's schedule only, for now */
         `${w || eng ? `<small>${esc([eng, w].filter(Boolean).join(' · '))}</small>` : ''}</td>`;
     }
     h += '</tr>';
@@ -2730,7 +2742,7 @@ function fillSettings(d) {
   const fileEngine = d.values['decode.engine'] || 'v3';
   drawBands(withSegments(d.bands.map((b) => ({ name: b.name, khz: fmtKhz(b.centre_hz / 1000, null, ' '), cw: b.cw,
                                   engine: b.engine === fileEngine ? '' : b.engine, rtty: b.rtty, ft8: !!b.ft8,
-                                  ft4: !!b.ft4, js8: !!b.js8, wspr: !!b.wspr, sched: b.sched || {}, on: b.on !== false,
+                                  ft4: !!b.ft4, js8: !!b.js8, wspr: !!b.wspr, jtty: !!b.jtty, sched: b.sched || {}, on: b.on !== false,
                                   worker: b.worker || '', ip: b.ip || 'a', input: b.input || 1,
                                   rate: b.rate || 0, phase: b.phase || '' })), bandRate()));
   rpLayout();
@@ -2787,7 +2799,7 @@ function formBody() {
     const modes = [];
     if (b.cw) modes.push(b.engine ? `cw:${b.engine}` : 'cw');
     if (b.rtty) modes.push('rtty');
-    for (const k of ['ft8', 'ft4', 'js8', 'wspr']) if (b[k]) modes.push(k);
+    for (const k of ['ft8', 'ft4', 'js8', 'wspr', 'jtty']) if (b[k]) modes.push(k);
     if (!modes.length) modes.push('none');          // received, nothing decoded
     for (const [k, v] of Object.entries(b.sched || {})) {
       if (v) sched.push(`${b.name}${k === 'band' ? '' : `.${k}`}=${v}`);
@@ -3589,7 +3601,7 @@ const WZ_STEPS = ['radio', 'ant', 'share', 'stream', 'bands', 'modes', 'station'
 const WZ_FIT = { '160m': 48000, '80m': 192000, '40m': 96000, '30m': 96000, '20m': 192000, '17m': 48000, '15m': 192000,
   '12m': 48000, '10m': 384000, '6m': 384000 };
 const WZ_BANDS = SEG_BANDS.map((b) => b[0]);
-const WZ_CPU = { cw: 0.13, rtty: 0.075, ft8: 0.12, ft4: 0.08, js8: 0.03, wspr: 0.02 };   // cores a band at 96 kHz, rough
+const WZ_CPU = { cw: 0.13, rtty: 0.075, ft8: 0.12, ft4: 0.08, js8: 0.03, wspr: 0.02, jtty: 0.03 };   // cores a band at 96 kHz, rough
 let wzAt = 0, wzAuto = false;
 const wzVal = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
 function wzState() {
@@ -3713,7 +3725,7 @@ function wzOpen() {
   $('#wz-bands').innerHTML = WZ_BANDS.map((n) => `<label><input type="checkbox" value="${n}"${names.size ? (names.has(n) ? ' checked' : '') : n !== '6m' ? ' checked' : ''}> ${n}</label>`).join('');
   for (const r of document.querySelectorAll('input[name="wz-rate"]')) r.checked = r.value === String(Number(f('radio.rate')) === 192000 ? 192000 : 96000);
   const any = (k) => !on.length || on.some((b) => b[k]);
-  const tips = { cw: 'Morse', rtty: '45.45 Bd', ft8: '15 s cycles', ft4: '7.5 s cycles', js8: 'all 4 speeds', wspr: 'beacons, 2 min' };
+  const tips = { cw: 'Morse', rtty: '45.45 Bd', ft8: '15 s cycles', ft4: '7.5 s cycles', js8: 'all 4 speeds', wspr: 'beacons, 2 min', jtty: 'WSJT-X 3.3 keyboard' };
   $('#wz-modes').innerHTML = MX_MODES.map(([k, l]) => `<label><input type="checkbox" value="${k}"${any(k) ? ' checked' : ''}> ${l}<small>${tips[k]}</small></label>`).join('');
   for (const r of document.querySelectorAll('input[name="wz-eng"]')) r.checked = r.value === (f('decode.engine') === 'v4' ? 'v4' : 'v3');
   $('#wz-call').value = f('feed.call');
@@ -3883,7 +3895,7 @@ on('#radio-list', 'click', (e) => {
 // before taken over) and what each can take; every mode everywhere by default.
 const ROUTE_TO = [['telnet', 'Telnet feed'], ['rbn', 'RBN Aggregator'], ['pskreporter', 'PSK Reporter'],
   ['wsprnet', 'WSPRnet'], ['archive', 'Spot archive']];
-const ROUTE_MODES = [['CW', 'cw'], ['RTTY', 'rtty'], ['FT8', 'ft8'], ['FT4', 'ft4'], ['JS8', 'js8'], ['WSPR', 'wspr']];
+const ROUTE_MODES = [['CW', 'cw'], ['RTTY', 'rtty'], ['FT8', 'ft8'], ['FT4', 'ft4'], ['JS8', 'js8'], ['WSPR', 'wspr'], ['JTTY', 'jtty']];
 const routeSet = (t) => new Set((($(`[name="feed.${t}"]`) || {}).value || '').split(',')
   .map((x) => x.trim().toUpperCase()).filter((x) => x && x !== 'NONE'));
 const routeCan = (t) => new Set(((cfg.data && cfg.data.routes && cfg.data.routes[t] && cfg.data.routes[t].can) || '').split(',').filter(Boolean));

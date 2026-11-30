@@ -62,6 +62,12 @@ miss=$(ldd "$R/usr/bin/skimmer-js8d" 2>&1 | grep "not found")
 [[ -x $R/usr/bin/skimmer-js8d && -z $miss ]]; check "skimmer-js8d's libraries found ${miss:+— $miss}" $?
 out=$("$R/usr/bin/skimmer-js8d" 2>&1); rc=$?
 [[ $rc == 2 && $out == *Usage:\ skimmer-js8d* ]]; check "skimmer-js8d runs" $?
+# WSJT-X's JTTY receiver: its libraries found, and it runs (silence in, nothing out, exit 0; a bad F0: usage, 2)
+miss=$(ldd "$R/usr/bin/skimmer-jttyd" 2>&1 | grep "not found")
+[[ -x $R/usr/bin/skimmer-jttyd && -z $miss ]]; check "skimmer-jttyd's libraries found ${miss:+— $miss}" $?
+out=$("$R/usr/bin/skimmer-jttyd" 99999 1 2>&1); rc=$?
+[[ $rc == 2 && $out == *usage:\ skimmer-jttyd* ]] && head -c 96000 /dev/zero | "$R/usr/bin/skimmer-jttyd" >/dev/null
+check "skimmer-jttyd runs" $?
 
 # the whole skimmer on the mock source: streaming, the web page answers
 HTTP=$((30000 + RANDOM % 5000))

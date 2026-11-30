@@ -17,11 +17,11 @@
   /* the two modes, the same everywhere on Statistics: CW a pastel blue,
      RTTY a pastel peach — apart at a glance; the active-decoders heatmap
      has one calm ramp for both (the strip's place in a band says the mode) */
-  --cw: #8fb9ff; --rtty: #ffb88a; --ft8: #c59bff; --ft4: #ff8fd0; --js8: #f2d46b; --wspr: #e05a5a;
+  --cw: #8fb9ff; --rtty: #ffb88a; --ft8: #c59bff; --ft4: #ff8fd0; --js8: #f2d46b; --wspr: #e05a5a; --jtty: #7fe0d0;
   /* the bands table's stacked bars: six modes side by side in one bar, so
      six hues far apart at one weight — not the pastels above, whose blue,
      violet and pink run together when they touch */
-  --m-cw: #4f9dff; --m-rtty: #ff9838; --m-ft8: #a46bff; --m-ft4: #2fcf9f; --m-js8: #e3c22a; --m-wspr: #f0485e;
+  --m-cw: #4f9dff; --m-rtty: #ff9838; --m-ft8: #a46bff; --m-ft4: #2fcf9f; --m-js8: #e3c22a; --m-wspr: #f0485e; --m-jtty: #3fc9b4;
   --seq-lo: #121b28; --seq-hi: #9fb4d2;
   --grid: #1a283a; --axis: #2f4560; --tick: #6a7d96;
 }
@@ -305,6 +305,7 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 .m-ft8 { background: var(--m-ft8) !important; } .m-ft4 { background: var(--m-ft4) !important; }
 .m-wspr { background: var(--m-wspr) !important; }
 .m-js8 { background: var(--m-js8) !important; }
+.m-jtty { background: var(--m-jtty) !important; }
 /* a mode left out: the number counted, then all of them in dark grey */
 .ladder td.n .all { color: var(--faint); margin-left: 3px; }
 .ladder td.bar.stack i.x { background: var(--faint) !important; opacity: .55; }
@@ -747,6 +748,31 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .wf-bar .wf-wsprp:hover { color: var(--fg); background: rgba(224,90,90,.2); }
 .wf-bar .wf-wsprp.on { color: var(--hot-ink); background: var(--wspr); border-color: var(--wspr); }
 .wf-bar .wf-wsprp[hidden] { display: none; }
+/* JTTY: its button in the JTTY colour; open = filled */
+.wf-bar .wf-jtty { font-size: 12px; font-weight: 700; letter-spacing: .1em; color: var(--jtty);
+                  border: 1px solid var(--jtty); border-radius: 2px; padding: 3px 9px; background: rgba(127,224,208,.08); }
+.wf-bar .wf-jtty:hover { color: var(--fg); background: rgba(127,224,208,.2); }
+.wf-bar .wf-jtty.on { color: var(--hot-ink); background: var(--jtty); border-color: var(--jtty); }
+.wf-bar .wf-jtty[hidden] { display: none; }
+.wf-wspr > div.jtty { background: rgba(20,140,120,.08); border-left-color: rgba(63,201,180,.7); border-right-color: rgba(63,201,180,.7); }
+.wf-tip b.jtty { color: var(--jtty); }
+/* the JTTY palette (jtty-palette.js): the FT8 one's frame, WIFILT's receive
+ * log inside (jtty-rxlog.js: .jtty-line, its columns, growing/expired) */
+.jtty-pal .fp-title { color: var(--jtty); }
+.jtty-pal .jt-cols { grid-template-columns: 4.6em 2.6em 3.4em 1fr; }
+.jtty-pal .fp-cols.jt-cols span:nth-child(-n+3) { text-align: right; }
+.jtty-pal .fp-cols.jt-cols span:nth-child(4) { text-align: left; }
+.jtty-rx .jtty-line { display: grid; grid-template-columns: 4.6em 2.6em 3.4em 1fr; column-gap: 6px; font: 12px/1.45 RC, sans-serif; }
+.jtty-rx .jtty-col { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.jtty-rx .jtty-text { white-space: normal; word-break: break-word; }
+.jtty-rx .jtty-line.jtty-cq { background: rgba(57,217,138,.10); }
+.jtty-rx .jtty-line.jtty-cq .jtty-text { color: #9ff0c4; }
+.jtty-rx .jtty-line.jtty-growing .jtty-text { color: var(--jtty); }
+.jtty-rx .jtty-line.jtty-expired { opacity: .65; }
+.jtty-rx .jtty-tok { cursor: pointer; }
+.jtty-rx .jtty-tok:hover { text-decoration: underline; }
+.jtty-rx .jtty-tok.hl { color: var(--jtty); font-weight: 700; }
+.jtty-rx .jtty-rx-empty { color: var(--muted); font: 12px RC, sans-serif; padding-top: 6px; }
 .wf-bar .wf-phase-ctl { display: inline-flex; gap: 4px; align-items: center; }
 .wf-bar .wf-phase-ctl[hidden] { display: none; }
 .wf-bar .wf-phase-ant { font-size: 12px; color: #ffd24a; text-transform: none; letter-spacing: .02em; white-space: nowrap; max-width: 22em; overflow: hidden; text-overflow: ellipsis; }

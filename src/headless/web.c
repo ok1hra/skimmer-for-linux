@@ -481,7 +481,7 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
     /* the data: for a visitor from outside only once signed in */
     if ((strcmp(path, "/status.json") == 0 || strcmp(path, "/stats.json") == 0 ||
          strcmp(path, "/api/spots") == 0 || strcmp(path, "/api/wspr") == 0 ||
-         strcmp(path, "/api/ft8") == 0 || strcmp(path, "/api/js8") == 0 ||
+         strcmp(path, "/api/ft8") == 0 || strcmp(path, "/api/js8") == 0 || strcmp(path, "/api/jtty") == 0 ||
          strcmp(path, "/api/phase") == 0 || strcmp(path, "/api/phase_hist") == 0) &&
         !may_see(w, msg, admin)) {
       reply_error(msg, SOUP_STATUS_UNAUTHORIZED, "login");
@@ -501,6 +501,7 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
                       : strcmp(path, "/api/wspr") == 0     ? k->wspr
                       : strcmp(path, "/api/ft8") == 0      ? k->ft8
                       : strcmp(path, "/api/js8") == 0      ? k->js8
+                      : strcmp(path, "/api/jtty") == 0     ? k->jtty
                       : strcmp(path, "/api/phase") == 0    ? k->phase
                       : strcmp(path, "/api/phase_hist") == 0 ? k->phase_hist
                                                           : NULL;
