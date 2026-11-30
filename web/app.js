@@ -387,7 +387,7 @@ function renderStatus(d) {
   // a paused mode decodes nothing now: OFF over its live counters (its spots
   // and drops since the start stay — they happened)
   const live = (b, v) => b.paused ? `<td class="${offClass(b.paused)}" title="${esc(pausedText(b.paused))}">OFF</td>` : `<td>${fmt(v)}</td>`;
-  $('#bands').innerHTML = head + modes.map((b) =>
+  $('#bands').innerHTML = head + ladderOrder(modes).map((b) =>
     `<tr><td>${esc(b.band)}</td><td class="l">${b.mode}</td><td>${fmtKhz(b.centre_hz / 1000, 1)}</td>${engineCell(b)}` +
     `${live(b, b.decoders)}${live(b, b.active)}${live(b, b.stations)}` +
     `<td>${fmt(b.spots)}</td><td>${fmt(b.drops)}</td><td>${fmt(b.ksps)}</td></tr>`).join('');
@@ -845,7 +845,7 @@ function renderSpots() {
     mapMounted = true;
     SkMap.update([], { locator: spots.locator, centre: spots.centre, call: spots.call, visitor: visitor.call });   // the centre before the rows
   }
-  const bands = status ? status.bands.map((b) => b.band) : [];
+  const bands = status ? topDown(status.bands.map((b) => b.band)) : [];
   const workers = status && status.hub ? status.hub.workers.map((w) => w.name) : [];
   Dxc.update(spots.list, bands, workers);
 }
@@ -990,6 +990,19 @@ function ladderOrder(bands) {
   return bands.map((b, i) => [b, i])
     .sort(([a, i], [b, j]) => (b.centre_hz || -1) - (a.centre_hz || -1) || i - j).map(([b]) => b);
 }
+// Every list of bands on the page stands as the ladder does: the highest
+// band on top, 160 m at the bottom (Dan, 2026-11-30). A band by its name:
+// its centre from the status, else what the name says (160m → 1.875 MHz,
+// 70cm, 80m-2 just above 80m); a name that says nothing goes to the end.
+function bandFreq(name) {
+  const b = status && (status.bands || []).find((x) => x.band === name);
+  if (b && b.centre_hz) return b.centre_hz;
+  const m = /^(\d+(?:\.\d+)?)\s*(cm|m)(?:-(\d+))?$/i.exec(String(name || '').trim());
+  if (!m) return -1;
+  return 3e8 / (Number(m[1]) / (m[2].toLowerCase() === 'cm' ? 100 : 1)) + (m[3] ? Number(m[3]) : 0);
+}
+const topDown = (list, name = (x) => x) => list.map((v, i) => [v, i, bandFreq(name(v))])
+  .sort((a, b) => b[2] - a[2] || a[1] - b[1]).map(([v]) => v);
 // The heatmap beside the bands: per band, per continent, the calls heard in
 // 30 min — spotted (CW, RTTY: the spots list) or decoded by WSPR (its
 // stations' newest decode on the band); each call once, at its strongest.
@@ -1232,18 +1245,18 @@ function renderStats() {
     return v.some((f) => f > 0) ? v : null;
   };
   const offs = Object.fromEntries(d.bands.map((b) => [b, offOf(b)]));
-  const amax = Charts.heat($('#chart-active'), x, d.bands.map((b) => ({ name: b, off: offs[b], parts: [
-    { label: 'CW', values: decoded(d.cw, b), lo: '--seq-lo', hi: '--seq-hi' },
-    ...(d.rtty ? [{ label: 'RTTY', values: decoded(d.rtty, b), lo: '--seq-lo', hi: '--seq-hi' }] : []),
+  const amax = Charts.heat($('#chart-active'), x, topDown(d.bands).map((b) => ({ name: b, off: offs[b], parts: [
+    { label: 'CW', color: modeColor('cw'), values: decoded(d.cw, b), lo: '--seq-lo', hi: '--seq-hi' },
+    ...(d.rtty ? [{ label: 'RTTY', color: modeColor('rtty'), values: decoded(d.rtty, b), lo: '--seq-lo', hi: '--seq-hi' }] : []),
     // FT8: the stations heard sending a minute (it has no channel decoders)
-    ...(d.ft8 ? [{ label: 'FT8', values: decoded(d.ft8, b), lo: '--seq-lo', hi: '--seq-hi' }] : []),
-    ...(d.js8 ? [{ label: 'JS8', values: decoded(d.js8, b), lo: '--seq-lo', hi: '--seq-hi' }] : []),
+    ...(d.ft8 ? [{ label: 'FT8', color: modeColor('ft8'), values: decoded(d.ft8, b), lo: '--seq-lo', hi: '--seq-hi' }] : []),
+    ...(d.js8 ? [{ label: 'JS8', color: modeColor('js8'), values: decoded(d.js8, b), lo: '--seq-lo', hi: '--seq-hi' }] : []),
   ] })), (v) => fmt(v, 1), 'active decoders · FT8, JS8: stations heard a minute');
   const span = (l) => (amax[l] ? ` <span class="mut">0–${fmt(amax[l], amax[l] < 10 ? 1 : 0)}</span>` : '');
   $('#legend-active').innerHTML = '<span><i class="ramp" style="background:linear-gradient(90deg,var(--seq-lo),var(--seq-hi))"></i>' +
-    `${d.rtty || d.ft8 || d.js8 ? 'first strip ' : ''}CW${span('CW')}${d.rtty ? ` · then RTTY${span('RTTY')}` : ''}` +
-    `${d.ft8 ? ` · ${d.js8 ? 'then' : 'last'} FT8/FT4: the stations heard sending a minute${span('FT8')}` : ''}` +
-    `${d.js8 ? ` · last JS8: the stations heard sending a minute${span('JS8')}` : ''}</span>` +
+    `CW${span('CW')}${d.rtty ? ` · RTTY${span('RTTY')}` : ''}` +
+    `${d.ft8 ? ` · FT8/FT4: the stations heard sending a minute${span('FT8')}` : ''}` +
+    `${d.js8 ? ` · JS8: the stations heard sending a minute${span('JS8')}` : ''}</span>` +
     (Object.values(offs).some((v) => v) ? '<span><i style="background:var(--bad);opacity:.3"></i>off — paused by the thermal guard</span>' : '');
   // CPU: the CW and RTTY pipelines' threads and the rest of the process, stacked
   // under the total (history before the split has the total line only)
@@ -1364,7 +1377,7 @@ function renderStatsTables(d) {
   }).join('');
   $('#stats-table').innerHTML = '<tr><th class="l">band</th><th class="l">mode</th>' +
     `${cols.map(([n, t]) => `<th class="l" title="${esc(t)}">${n}</th>`).join('')}</tr>` +
-    d.bands.map((b) => `<tr><td class="l">${esc(b)}</td>` +
+    topDown(d.bands).map((b) => `<tr><td class="l">${esc(b)}</td>` +
       `<td class="l">${modes.map(([l]) => {
         const p = stats.end ? null : pausedNow(b, l);
         return `<div class="ml ${l.toLowerCase()}">${l}${p ? ` <span class="${offClass(p)}" title="${esc(pausedText(p))}">OFF now</span>` : ''}</div>`;
@@ -1437,7 +1450,7 @@ async function renderPhase(force) {
   if (!list.length) return;
   const sel = $('#phase-band');
   if (!list.some((b) => b.band === phaseH.band)) phaseH.band = list[0].band;
-  sel.innerHTML = list.map((b) => `<option${b.band === phaseH.band ? ' selected' : ''}>${esc(b.band)}</option>`).join('');
+  sel.innerHTML = ladderOrder(list).map((b) => `<option${b.band === phaseH.band ? ' selected' : ''}>${esc(b.band)}</option>`).join('');
   const key = `${phaseH.band}|${stats.hours}|${stats.end || 0}`;
   if (force || key !== phaseH.key || Date.now() - phaseH.at > 60000) {
     try {
@@ -2104,8 +2117,9 @@ on('#settings', 'change', (e) => {
 });
 
 const rowName = (tr) => tr.dataset.seg || tr.querySelector('[data-k=name]').value.trim();
+// the rows stand top-down (the highest band first): read back in frequency order
 function readBands() {
-  return [...document.querySelectorAll('#band-rows tr')].map((tr) => ({
+  return [...document.querySelectorAll('#band-rows tr')].reverse().map((tr) => ({
     seg: !!tr.dataset.seg,
     def: Number(tr.dataset.def) || 0,
     name: rowName(tr),
@@ -2123,7 +2137,7 @@ function drawBandsSkrs(list, note) {
   const may = cfg.data && cfg.data.may_change;
   let slot = 0, mbps = 0;
   document.body.classList.add('skrs');
-  $('#band-rows').replaceChildren(...list.map((b) => {
+  $('#band-rows').replaceChildren(...list.map((b) => {     /* in frequency order (the slots), shown top-down */
     const two = b.ip === 'ab' || b.input === 12;
     const row = bandRow(b, may, b.on ? slot + 1 : 0, bandOwnRate(b));
     if (b.on) {
@@ -2131,7 +2145,7 @@ function drawBandsSkrs(list, note) {
       mbps += wireMbps(two ? 2 : 1, bandOwnRate(b));
     }
     return row;
-  }));
+  }).reverse());
   $('#band-count').textContent = `${slot} of ${SLOTS} slots (SKRS) · ≈ ${Math.round(mbps)} Mb/s of a 1 Gb/s link` +
     `${note ? ` · ${note}` : ''}`;
   $('#band-count').classList.toggle('bad', slot > SLOTS || !!note);
@@ -2146,7 +2160,7 @@ function drawBands(list, note) {
   const may = cfg.data && cfg.data.may_change, rate = bandRate();
   const n = { a: 0, b: 0 };
   if (!rpOn()) for (const b of list) b.ip = 'a';
-  $('#band-rows').replaceChildren(...list.map((b) => {
+  $('#band-rows').replaceChildren(...list.map((b) => {     /* in frequency order (the receivers), shown top-down */
     if (b.ip === 'ab') {                       /* phased: a receiver on each IP */
       if (b.on) b.rxB = ++n.b;
       return bandRow(b, may, b.on ? ++n.a : 0, ipRate('a'));
@@ -2155,7 +2169,7 @@ function drawBands(list, note) {
     const row = bandRow(b, may, b.on ? ++n[ip] : 0, ipRate(ip));
     if (b.on && b.input === 12 && !rpSplit()) n[ip]++;   /* in=12: its IN2 receiver too */
     return row;
-  }));
+  }).reverse());
   const rx = n.a + n.b;
   // the workers this hub knows: named in a band, connected, or found on the LAN
   const names = new Set(list.map((b) => b.worker).filter(Boolean));
@@ -2266,7 +2280,7 @@ function drawMatrix() {
   const clock = (band, mode, w) => `<button type="button" class="mx-t${w ? ' set' : ''}" data-band="${esc(band)}" data-mode="${mode}"` +
     ` title="${w ? `schedule: ${esc(w)}` : 'a schedule (always now)'}${mode === 'cw' ? ' · the CW engine' : ''}"${dis}>⏱</button>`;
   let h = `<thead><tr><th>band</th>${MX_MODES.map(([k, l]) => `<th><button type="button" class="mx-col" data-col="${k}" title="all bands on, or all off"${dis}>${l}</button></th>`).join('')}</tr></thead><tbody>`;
-  for (const b of list) {
+  for (const b of [...list].reverse()) {                 /* top-down, as the bands above */
     const off = offNow[b.name] || [], sb = (b.sched || {}).band || '';
     h += `<tr><th class="mx-b${off.includes('band') ? ' now-off' : ''}"${off.includes('band') ? ' title="off now: its schedule"' : ''}>` +
       `${esc(b.name)} ${clock(b.name, 'band', sb)}${sb ? `<small>${esc(sb)}</small>` : ''}</th>`;
@@ -2437,7 +2451,8 @@ on('#band-rows', 'input', (e) => {
 on('#band-rows', 'click', (e) => {
   if (!(e.target.dataset && e.target.dataset.a === 'del')) return;
   const list = readBands();
-  list.splice([...$('#band-rows').children].indexOf(e.target.closest('tr')), 1);
+  const rows = [...$('#band-rows').children];
+  list.splice(rows.length - 1 - rows.indexOf(e.target.closest('tr')), 1);
   drawBands(list);
   setDirty(true);
 });
@@ -2447,6 +2462,9 @@ on('#band-add', 'click', () => {
   list.push({ seg: false, def: 0, name: '', khz: '', ...defModes(), on, ip: 'a', input: 1 });
   drawBands(list);
   setDirty(true);
+  // no centre yet: it stands on top (the list is top-down) — there to be named
+  const nm = $('#band-rows tr:first-child [data-k=name]');
+  if (nm) nm.focus();
 });
 // From CW Skimmer: the rate and the segments CW Skimmer Server has on (its
 // SkimSrv.ini, [Skimmer]: Rate=0/1/2 = 48/96/192 kHz, CenterFreqs48/96/192 the

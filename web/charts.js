@@ -304,11 +304,14 @@ const Charts = (() => {
   // between bands. Each part label has its own ramp and its own maximum. off: per
   // bucket the share (0–1) the band was paused (the thermal guard) — a faint red
   // over the whole block (0.1–0.3), the deeper the longer.
+  // A band: its name over its block with a rule across (the bands never run
+  // together), then a strip a mode, the mode named left of it (Dan,
+  // 2026-11-30: which strip is which was not to be seen)
   function heat(box, x, rows, fmtV, what) {
-    const partH = 13, bandGap = 5;
+    const partH = 13, bandGap = 4, headH = 15;
     const np = Math.max(1, ...rows.map((r) => r.parts.length));
-    const blockH = partH * np;
-    const { svg, W, H } = frame(box, rows.length * (blockH + bandGap) + 26);
+    const blockH = partH * np, rowH = headH + blockH + bandGap;
+    const { svg, W, H } = frame(box, rows.length * rowH + 26);
     const m = { l: ML, r: MR, t: 2 };
     const n = x.t.length, pw = W - m.l - m.r, cw = pw / n;
     const max = {};
@@ -319,12 +322,16 @@ const Charts = (() => {
     const gap = cw > 4 ? 1 : 0;
     const tt = tip(box);
     rows.forEach((r, j) => {
-      const yy = m.t + j * (blockH + bandGap);
-      const t = el('text', { x: m.l - 6, y: yy + blockH / 2 + 4, 'text-anchor': 'end', 'font-size': 12,
-                             fill: css('--mut') }, svg);
+      const yy = m.t + j * rowH + headH;
+      const t = el('text', { x: m.l, y: yy - 4, 'font-size': 12, 'font-weight': 700, fill: css('--fg') }, svg);
       t.textContent = r.name;
+      el('line', { x1: m.l + 8 + 7.5 * r.name.length, x2: m.l + pw - gap, y1: yy - 8.5, y2: yy - 8.5,
+                   stroke: css('--grid'), 'stroke-width': 1 }, svg);
       r.parts.forEach((p, k) => {
         const py = yy + k * partH;
+        const lb = el('text', { x: m.l - 6, y: py + partH / 2 + 3.5, 'text-anchor': 'end', 'font-size': 10,
+                                fill: p.color || css('--mut') }, svg);
+        lb.textContent = p.label;
         if (!p.values) {                                         // the band does not decode it
           el('rect', { x: m.l, y: py, width: pw - gap, height: partH, fill: css('--grid'), opacity: 0.5 }, svg);
           return;
@@ -349,12 +356,12 @@ const Charts = (() => {
       t.textContent = timeLabel(x.t[i], x.spanH);
     }
     // the shared crosshair: the bucket under the cursor anywhere in the rows
-    const plotB = m.t + rows.length * (blockH + bandGap) - bandGap;
+    const plotB = m.t + rows.length * rowH - bandGap;
     night(svg, m.l, m.t, pw, plotB - m.t, x, 0.6);   // over the cells (they fill the plot), lighter
     // the pauses over the night: they must read in any light
     rows.forEach((r, j) => {
       if (!r.off) return;
-      const yy = m.t + j * (blockH + bandGap);
+      const yy = m.t + j * rowH + headH;
       r.off.forEach((f, i) => {
         if (!(f > 0)) return;
         const c = el('rect', { x: m.l + i * cw, y: yy, width: Math.max(0.5, cw - gap), height: blockH,

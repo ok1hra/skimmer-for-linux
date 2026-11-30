@@ -915,7 +915,9 @@ const Wf = (() => {
       hello = m;
       retry = 0;
       const sel = $('#wf-band');
-      sel.innerHTML = m.bands.map((b, i) => `<option value="${i}">${b.name} · ${fmtKhz(b.centre_hz / 1000, 0)}</option>`).join('');
+      // the highest band on top, 160 m at the bottom, as every band list here
+      sel.innerHTML = m.bands.map((b, i) => [b, i]).sort(([a], [b]) => b.centre_hz - a.centre_hz)
+        .map(([b, i]) => `<option value="${i}">${b.name} · ${fmtKhz(b.centre_hz / 1000, 0)}</option>`).join('');
       const pi = pending ? m.bands.findIndex((b) => b.name === pending.name) : -1;
       if (pi >= 0) { opt.band = pending.name; if (opt.span) opt.centre = pending.hz; }
       const i = m.bands.findIndex((b) => b.name === opt.band);
