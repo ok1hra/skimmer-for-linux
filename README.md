@@ -766,7 +766,9 @@ written with the help of Claude Code.
 `skimmer-ft8d` and libstdc++ for `skimmer-js8d` (GPL-3.0-or-later with the
 GCC runtime library exception); Boost's headers at build time (BSL-1.0).
 The AppImage is put together with
-[linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) (MIT).
+[linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) (MIT). The decoder
+bitstream is built with AMD Vivado (`fpga/build.sh`; a build tool, nothing of
+it is shipped but the `.bit` it makes).
 
 ### Data and services
 
@@ -775,8 +777,17 @@ The AppImage is put together with
   kept up to date at run time.
 - **Pavel Demin** wrote [red-pitaya-notes](https://github.com/pavel-demin/red-pitaya-notes)
   (MIT) and its `sdr_receiver_hpsdr`, the receiver this skimmer talks to.
+- **The [Reverse Beacon Network](https://www.reversebeacon.net)** takes the
+  CW and RTTY spots through its RBN Aggregator (the `[rbn]` port), and its
+  telnet feed (`telnet.reversebeacon.net`, under `[feed] call`) is what
+  Settings → Red Pitaya → *Clock against the RBN* measures the clock's ppm by.
 - **Philip Gladstone, N1DQ** runs [PSK Reporter](https://pskreporter.info);
-  [WSPRnet](https://www.wsprnet.org) takes the WSPR spots.
+  [WSPRnet](https://www.wsprnet.org) takes the WSPR spots;
+  [wspr.aprsinfo.com](https://wspr.aprsinfo.com) is linked from the Status
+  page for WSPR on a map.
+- **NOAA**'s general solar position equations (the fractional-year series for
+  the declination and the equation of time) give the sunrise and sunset of
+  the schedules (`src/headless/schedule.c`; the formulae, no code taken).
 - **Leif Åsbrink, SM5BSZ** — [Linrad](https://www.sm5bsz.com/linuxdsp/linrad.htm)'s
   phasing window is the model for the two-antenna phasing's Fixed mode, its
   way of setting it up and the phasing panel (the idea; no code taken —
