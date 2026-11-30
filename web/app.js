@@ -300,7 +300,11 @@ function renderStatus(d) {
   }).join('');
   const nCols = 2 + 4 + CONT.length + 2 + 1;
   $('#ladder').innerHTML =
-    `<tr class="head-row legend-row"><th colspan="2"></th><th colspan="${nCols - 2}" class="l">${legend}</th></tr>` +
+    `<tr class="head-row legend-row"><th colspan="2"></th><th colspan="${nCols - 2}" class="l">${legend}` +
+    // every filter of the page off at once (Dan, 2026-11-30): the modes, the
+    // bands, the continents, the age, the DX cluster's columns
+    `<button type="button" class="small lad-clear"${typeof Dxc !== 'undefined' && Dxc.filtered() ? '' : ' disabled'}` +
+    ` title="every filter off: the modes, the bands, the continents, the age (back to 30 min) and the DX cluster's columns — the map, the bands and the cluster show everything again">clear filters</button></th></tr>` +
     '<tr class="head-row"><th title="on the map"></th><th class="l">band</th>' +
     `<th colspan="2" class="l" title="the spots of the last ${ageMin} min, mode by mode (WSPR: its stations decoded) — the age is the map's">spots ${ageMin} min</th>` +
     '<th colspan="2" class="l" title="now: CW and RTTY channel decoders reading a signal, FT8/FT4 and JS8 the senders of the last minute, WSPR the stations of its newest cycle">active decoders</th>' +
@@ -801,6 +805,7 @@ function openEyeMenu(btn, kind, key) {
   eyeMenu.querySelector('button').focus({ preventScroll: true });
 }
 on('#ladder', 'click', (e) => {
+  if (e.target.closest('.lad-clear') && typeof Dxc !== 'undefined') { closeEyeMenu(); Dxc.clear(); return; }
   const btn = e.target.closest('button[data-mode], button[data-cont], button[data-band]');
   if (!btn || typeof Dxc === 'undefined') return;
   const kind = btn.dataset.mode ? 'mode' : btn.dataset.cont ? 'cont' : 'band', key = btn.dataset[kind];

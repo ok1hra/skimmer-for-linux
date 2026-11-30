@@ -294,11 +294,7 @@ const Dxc = (() => {
       marked = marked === tr.dataset.call ? '' : tr.dataset.call;
       draw();
     });
-    el.querySelector('.dxc-clear').addEventListener('click', () => {
-      const hidden = F.hidden;
-      Object.assign(F, JSON.parse(JSON.stringify(DEF)), { hidden });
-      save(); closeMenu(); draw();
-    });
+    el.querySelector('.dxc-clear').addEventListener('click', clear);
     el.querySelector('.dxc-cols').addEventListener('change', (e) => {
       const c = e.target.dataset.col;
       if (!c) return;
@@ -333,6 +329,14 @@ const Dxc = (() => {
   }
 
   // the page's other inputs for the same filters
+  // every filter back to its default (the columns shown stay): the DX
+  // cluster's button, and the one beside the ladder's modes
+  function clear() {
+    const hidden = F.hidden;
+    Object.assign(F, JSON.parse(JSON.stringify(DEF)), { hidden });
+    save(); closeMenu();
+    if (el) draw();
+  }
   function setMode(m, on) {
     F.modes[m] = !!on;
     if (menu && menu.dataset.c === 'mode') closeMenu();
@@ -379,5 +383,6 @@ const Dxc = (() => {
   const passes = (s, skip) => pass(placed(s), skip);
   return { mount, update, age: () => F.age, modeOn: (m) => F.modes[m] !== false, setMode, setAge,
            bandOn: (b) => F.bands[b] !== false, setBand, contOn: (c) => F.conts[c] !== false, setCont,
-           setOnly: (kind, k) => setGroup(kind, k), setAll: (kind) => setGroup(kind, null), passes };
+           setOnly: (kind, k) => setGroup(kind, k), setAll: (kind) => setGroup(kind, null), passes,
+           clear, filtered: () => Object.values(active).some((f) => f()) };
 })();
