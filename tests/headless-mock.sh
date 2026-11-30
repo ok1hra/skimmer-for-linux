@@ -29,6 +29,12 @@ check() {  # what, condition-exit-code
   if [[ $2 == 0 ]]; then echo "  ok   $1"; else echo "  FAIL $1"; fails=$((fails + 1)); failed+=("$1"); fi
 }
 
+# the gate checks the start without a supervisor: a shell started by systemd
+# (GitHub's runner is a service, so is a desktop's terminal under systemd
+# --user) hands down INVOCATION_ID and JOURNAL_STREAM, and the skimmer would
+# take itself for a systemd service ("supervisor": "systemd", no exec restart)
+unset INVOCATION_ID JOURNAL_STREAM SKIM_SUPERVISED
+
 FEED=$((20000 + RANDOM % 5000))
 HTTP=$((25000 + RANDOM % 5000))
 cat > "$T/headless.ini" <<EOF
