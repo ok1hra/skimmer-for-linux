@@ -142,19 +142,20 @@ const Charts = (() => {
   // 3σ; a bucket without data (null: a restart, a paused mode) counts as no
   // spots — so a lone spot in a paused stretch stays a small hump, not a
   // plateau — and only where the whole window is without data is it null
+  // a bucket not recorded (null: the skimmer was not running) stays a gap and
+  // weighs nothing in its neighbours' means — it is no zero
   function gauss(v, sg) {
     const r = Math.ceil(3 * sg), w = [];
     for (let j = -r; j <= r; j++) w.push(Math.exp(-(j * j) / (2 * sg * sg)));
-    return v.map((_, i) => {
-      let s = 0, ws = 0, any = false;
+    return v.map((c, i) => {
+      if (c == null) return null;
+      let s = 0, ws = 0;
       for (let j = -r; j <= r; j++) {
-        if (i + j < 0 || i + j >= v.length) continue;
         const x = v[i + j];
-        ws += w[j + r];
-        if (x == null) continue;
-        s += w[j + r] * x; any = true;
+        if (x == null) continue;                 // outside, or not recorded
+        s += w[j + r] * x; ws += w[j + r];
       }
-      return any ? s / ws : null;
+      return s / ws;
     });
   }
   // the points joined by a Catmull-Rom spline (as cubic Béziers), from the first
@@ -174,13 +175,15 @@ const Charts = (() => {
   // log: the column's height is log10(1 + total) — the quiet hours readable
   // beside a contest peak; its bands share the column in proportion as before,
   // the grid at the powers of ten.
-  // smooth: each band's values averaged with their neighbours (a Gaussian, σ =
-  // 1/100 of the range — 15 min of a day, 1.7 h of a week) and drawn as
-  // stacked areas with round edges instead of columns; the tooltip gives the
-  // averaged values.
+  // smooth: each band's values averaged with their nearest neighbours (a
+  // Gaussian, σ = 1 bucket: 2 min of a day, 14 min of a week) and drawn
+  // as stacked areas with round edges instead of columns; the tooltip gives
+  // the averaged values. It rounds the columns off, it does not redraw the
+  // chart: σ = 1/100 of the range (15 min of a day) flattened the peaks and
+  // turned a quiet hour into a slope (Dan, 2026-11-30).
   function mirror(box, x, halves, fmtV, halfH = 160, log = false, smooth = false) {
     if (smooth) {
-      const sg = Math.max(1, x.t.length / 100);
+      const sg = 1;
       halves = halves.map((h) => ({ ...h, series: h.series.map((s) => ({ ...s, values: gauss(s.values, sg) })) }));
     }
     const m = { l: ML, r: MR, t: 8, b: 22 };
