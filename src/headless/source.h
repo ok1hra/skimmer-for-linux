@@ -9,9 +9,10 @@
  * Threading: the iq callback fires on the source's own thread(s); tick(),
  * status() and free() are called from the owner's main loop only.
  *
- * A source never stops the owner. When it gives up for good (no radio free,
- * the search timed out) it says so in status() (gave_up) and the owner
- * decides — skimmer-headless exits with code 3 and its supervisor retries.
+ * A source never stops the owner. A radio it cannot have (busy, silent) it
+ * tries again (the Red Pitaya's: every minute) and says why in status()
+ * (why), so the owner keeps serving its page meanwhile. gave_up — no radio
+ * ever — makes skimmer-headless exit with code 3; no source sets it now.
  *
  * Part of skimmer-for-linux. GPL-3.0-or-later.
  */
@@ -39,6 +40,11 @@ typedef void (*SkimIqSourceIq2Cb)(guint band, const float *a, const float *b, gu
 typedef struct {
   gboolean streaming;
   gboolean gave_up;              /* no radio: the owner should stop          */
+  const char *why;               /* not streaming: "busy" (another client has
+                                  * the radio), "silent" (no radio answers),
+                                  * "lost" (the stream went, searching again),
+                                  * "search" (starting), "hub" (a worker: the
+                                  * hub's IQ is not coming); NULL = streaming */
   char     state[320];           /* one line for the console and the web    */
   char     host[64];             /* the radio streaming now (or the first)  */
   double   ppm;                  /* … its clock correction                  */

@@ -359,6 +359,7 @@ static void hub_status(SkimIqSource *s, SkimIqSourceStatus *o) {
   o->streaming = h->link && h->nb &&
                  g_get_monotonic_time() - h->last_frame_us < 2 * G_USEC_PER_SEC;
   o->restart = h->restart;
+  o->why = o->streaming ? NULL : "hub";        /* the hub's IQ is not coming */
   g_strlcpy(o->state, h->state, sizeof(o->state));
   g_strlcpy(o->host, h->link ? h->link->desc : h->desc, sizeof(o->host));
   o->packets = h->packets;

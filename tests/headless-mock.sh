@@ -381,13 +381,20 @@ export SKIM_HPSDR_DISCOVER=127.0.0.1:$(cat "$T/fakerp.port")
 out=$("$HL" --find-radios 2>&1)
 [[ $out == *"127.0.0.1"*"R_PITAYA, 8 RX, busy"*"host=auto"* ]]; check "--find-radios: the radio, its address, busy" $?
 # a first start with no config: the default written (the radio noted in it), host=auto
-# finds the radio busy → exit 3
+# finds the radio busy → it keeps running, tries again every minute, and its
+# page says the receiver is offline because the radio is busy (no exit 3)
 mkdir -p "$T/fresh"
-rc=0; XDG_CONFIG_HOME=$T/fresh timeout 20 "$HL" --http-port 0 --status-every 0 > "$T/fresh.log" 2>&1 || rc=$?
+HF=$((25000 + RANDOM % 5000))
+XDG_CONFIG_HOME=$T/fresh timeout -s TERM 25 "$HL" --http-port $HF --status-every 0 > "$T/fresh.log" 2>&1 &
+FPID=$!
+for _ in $(seq 150); do grep -q "no free radio" "$T/fresh.log" && break; kill -0 $FPID 2>/dev/null || break; sleep 0.1; done
+off=$(curl -s "http://127.0.0.1:$HF/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); o=d['offline']; print(d['streaming'], o['why'], o['since'] > 0)" 2>/dev/null)
+alive=0; kill -0 $FPID 2>/dev/null && alive=1
+kill -TERM $FPID 2>/dev/null; wait $FPID 2>/dev/null
 F=$T/fresh/skimmer-for-linux/headless.ini
-[[ $rc == 3 && -f $F ]] && grep -q "^#   127.0.0.1 .*R_PITAYA, 8 RX, busy" "$F" && grep -qx "host=auto" "$F" &&
-  grep -q "no free radio (127.0.0.1 busy)" "$T/fresh.log"
-check "first start: default ini (radio noted, host=auto), the busy radio found → exit 3" $?
+[[ $alive == 1 && -f $F ]] && grep -q ": stopped$" "$T/fresh.log" && grep -q "^#   127.0.0.1 .*R_PITAYA, 8 RX, busy" "$F" && grep -qx "host=auto" "$F" &&
+  grep -qE "no free radio \(127\.0\.0\.1 busy\) .{1,3} trying again every minute" "$T/fresh.log" && [[ $off == "False busy True" ]]
+check "first start: default ini (radio noted, host=auto), the busy radio found → keeps running, offline: busy ($off)" $?
 kill $FAKE 2>/dev/null; wait $FAKE 2>/dev/null
 unset SKIM_HPSDR_DISCOVER
 
@@ -506,10 +513,14 @@ check "a clean stop: the stop sent, the note gone" $?
 python3 -c "import socket,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('127.0.0.1',0)); s.sendto(bytes([0xEF,0xFE,4,1])+bytes(60),('127.0.0.1',$RPP)); print(s.getsockname()[1])" > "$T/orphan/other"
 OTHER=$(cat "$T/orphan/other")
 echo "127.0.0.1 $(( OTHER == 65535 ? 65534 : OTHER + 1 ))" > "$T/state/skimmer-for-linux/hpsdr-streams"
-rc=0; XDG_CONFIG_HOME=$T/orph timeout 20 "$HL" --http-port 0 --status-every 0 > "$T/orph2.log" 2>&1 || rc=$?
-[[ $rc == 3 ]] && grep -q "busy, not our orphan: no stream" "$T/orph2.log" &&
+XDG_CONFIG_HOME=$T/orph timeout -s TERM 25 "$HL" --http-port 0 --status-every 0 > "$T/orph2.log" 2>&1 &
+O2PID=$!
+for _ in $(seq 150); do grep -q "no free radio" "$T/orph2.log" && break; kill -0 $O2PID 2>/dev/null || break; sleep 0.1; done
+alive=0; kill -0 $O2PID 2>/dev/null && alive=1
+kill -TERM $O2PID 2>/dev/null; wait $O2PID 2>/dev/null
+[[ $alive == 1 ]] && grep -q ": stopped$" "$T/orph2.log" && grep -q "busy, not our orphan: no stream" "$T/orph2.log" &&
   ! grep -q "stop from $OTHER" "$T/orphan/events" && [[ ! -e $T/state/skimmer-for-linux/hpsdr-streams ]]
-check "someone else's stream (a noted port it does not come to): left alone, exit 3, the note gone" $?
+check "someone else's stream (a noted port it does not come to): left alone, the skimmer keeps running, the note gone" $?
 kill $FAKE 2>/dev/null; wait $FAKE 2>/dev/null
 
 # ---- a stream lost while we run, still ours: this process stalled ---------------

@@ -8,9 +8,13 @@
  * host, at start and again whenever the stream is lost. "auto" in the list
  * stands for every radio a broadcast discovery finds (in address order) that
  * the list does not name; they run at clock_ppm. When every radio
- * answers busy, or none is free within RADIO_SEARCH_S, it gives up — waiting
- * on a busy radio once left the skimmer silent for 15 h unnoticed
- * (2026-10-07: CW Skimmer Server took .21 when its own radio dropped out).
+ * answers busy, or none is free within RADIO_SEARCH_S, the search rests a
+ * minute (RADIO_RETRY_S) and goes again, and the state says why — the page
+ * shows it to every visitor (Dan, 2026-12-01: the skimmer used to exit with
+ * code 3 here and its supervisor started it again a minute later, but
+ * meanwhile no page was served at all). Waiting quietly on a busy radio once
+ * left the skimmer silent for 15 h unnoticed (2026-10-07: CW Skimmer Server
+ * took .21 when its own radio dropped out) — the state and the page say it.
  *
  * One busy radio is ours to free: our own orphan. The server has no
  * watchdog, so a skimmer that dies without its stop (a crash) leaves the
@@ -66,6 +70,7 @@
  * up yet after a boot, a radio rebooting) before the search gives up. A busy
  * reply is final at once. */
 #define RADIO_SEARCH_S 30
+#define RADIO_RETRY_S  60                /* none free: the next search        */
 
 G_STATIC_ASSERT(SKIM_HD_IP_RX <= SKIM_HPSDR_MAX_RX);
 G_STATIC_ASSERT(SKIM_HD_MAX_BANDS <= 2 * SKIM_HD_IP_RX);
@@ -124,6 +129,9 @@ typedef struct {
   guint            nphased;
   gboolean         streaming, gave_up;
   gint64           search_since_us;    /* 0 = not searching                  */
+  gint64           retry_at_us;        /* none free: search again then (0)   */
+  const char      *why;                /* not streaming: busy / silent / lost /
+                                        * search (SkimIqSourceStatus.why)     */
   volatile gint    closed;             /* set by the client's thread         */
   guint            ticks;
   char             host[64];           /* the radio streaming now (or first) */
@@ -689,13 +697,20 @@ static void try_start(P1 *p) {
     return;
   }
   if (r.all_answered || now - p->search_since_us >= RADIO_SEARCH_S * G_USEC_PER_SEC) {
-    p1_state(p, "no free radio (%s) — stopping", r.why->str);
-    g_printerr("skimmer-headless: no free radio (%s)%s\n", r.why->str,
-               r.first_busy[0] ? " — another client streams from it; "
-                                 "--take-over grabs the first busy one" : "");
-    p->gave_up = TRUE;
+    char was[sizeof p->state];
+    g_strlcpy(was, p->state, sizeof was);
+    p1_state(p, "no free radio (%s) — trying again every minute", r.why->str);
+    if (strcmp(was, p->state) != 0) {         /* once a reason, not every minute */
+      g_printerr("skimmer-headless: no free radio (%s)%s\n", r.why->str,
+                 r.first_busy[0] ? " — another client streams from it; "
+                                   "--take-over grabs the first busy one" : "");
+    }
+    p->why = r.first_busy[0] ? "busy" : "silent";
+    p->retry_at_us = now + RADIO_RETRY_S * G_USEC_PER_SEC;
+    p->search_since_us = 0;
   } else {
     p1_state(p, "searching for a free radio… (%s)", r.why->str);
+    if (!p->why || strcmp(p->why, "lost") != 0) { p->why = "search"; }
   }
   g_string_free(r.why, TRUE);
 }
@@ -713,6 +728,7 @@ static void drop(P1 *p) {
   g_clear_pointer(&p->skrs, skim_rp_stream_free);     /* SKRS: its keep-alive ends */
   if (port) { streams_set(p->host, port); }
   p->streaming = FALSE;
+  p->why = "lost";
   p1_state(p, "stream lost from %s (another client took the radio, or it left "
               "the network) — searching %s", p->host, p->base.cfg->hosts_text);
 }
@@ -728,7 +744,11 @@ static void p1_tick(SkimIqSource *s) {
   P1 *p = (P1 *)s;
   if (p->gave_up) { return; }
   if (p->streaming && g_atomic_int_get(&p->closed)) { drop(p); }
-  if (!p->streaming && p->ticks % 3 == 0) { try_start(p); }
+  if (!p->streaming && p->ticks % 3 == 0 &&
+      (!p->retry_at_us || g_get_monotonic_time() >= p->retry_at_us)) {
+    p->retry_at_us = 0;
+    try_start(p);
+  }
   if (p->b.streaming && g_atomic_int_get(&p->b.closed)) { b_drop(p); }
   if (!p->b.streaming && p->ticks % 3 == 0) { b_try(p); }
   p->ticks++;
@@ -739,6 +759,7 @@ static void p1_status(SkimIqSource *s, SkimIqSourceStatus *o) {
   memset(o, 0, sizeof(*o));
   o->streaming = p->streaming;
   o->gave_up = p->gave_up;
+  o->why = p->streaming ? NULL : p->why ? p->why : "search";
   if (p->nrx_ip[1] && p->b.state[0]) {
     g_snprintf(o->state, sizeof(o->state), "%s; IP B %s", p->state, p->b.state);
   } else {

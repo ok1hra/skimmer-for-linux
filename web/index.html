@@ -81,6 +81,15 @@
   <p class="mut small">The skimmer keeps a log of its visitors: the callsign, the address, the time and the
     frequencies watched on the waterfall. The browser remembers the callsign for 30 days.</p>
 </form></div>
+<div id="offline" hidden role="alertdialog" aria-labelledby="offline-head"><div class="offline-card">
+  <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
+  <h2 id="offline-head">The receiver is offline</h2>
+  <p id="offline-why"></p>
+  <p>We are sorry — the skimmer cannot hear the bands right now, so there are no new spots. It keeps trying by
+    itself, and this page comes back as soon as the receiver does.</p>
+  <p class="mut small" id="offline-since"></p>
+  <button type="button" id="offline-dismiss">show the page anyway</button>
+</div></div>
 <div id="overlay" hidden><div><b id="overlay-text">Restarting…</b><p class="mut" id="overlay-sub"></p></div></div>
 <main>
   <section id="tab-status">

@@ -105,12 +105,13 @@ async function bannerLoad() {
 }
 function bannerShow() {
   const d = banner.d, url = d ? `url("banner.img?v=${Number(d.v) || 0}")` : 'none';
-  for (const el of [$('#banner'), $('#signin'), $('#bn-prev')]) {
+  for (const el of [$('#banner'), $('#signin'), $('#offline'), $('#bn-prev')]) {
     if (!el) continue;
     el.style.setProperty('--pic', url);
     el.classList.toggle('diagram', !!d && !d.own);    // the diagram whole; a photo fills
   }
   $('#signin').classList.toggle('pic', !!d);
+  $('#offline').classList.toggle('pic', !!d);
   $('#banner-text').textContent = (d && d.text) || '';
   $('#signin-words').textContent = (d && d.text) || '';
   $('#signin-words').hidden = !(d && d.text);
@@ -3195,14 +3196,54 @@ async function poll() {
   if (visitor.need) return;                     // nothing until the visitor signs in
   try {
     await tabs.status.refresh();
+    offline.fails = 0;
+    offlineShow(status.offline || null);
     checkRollback(status);
     if (tab !== 'status' && tabs[tab] && tabs[tab].refresh) await tabs[tab].refresh();
   } catch (e) {
     if (visitor.need) return;
     $('#radio .dot').className = 'dot bad';
     $('#radio-text').textContent = `no answer from the skimmer (${e.message})`;
+    // three polls (6 s) without an answer, and no restart the page asked for
+    if (++offline.fails >= 3 && $('#overlay').hidden) {
+      offlineShow({ why: 'down', since: offline.lastSeen || Date.now() / 1000 });
+    }
   }
 }
+
+// ---- the receiver offline (Dan, 2026-12-01) --------------------------------------
+// The radio does not stream (status.json "offline": why and since when — the
+// skimmer keeps trying every minute), or the skimmer itself does not answer:
+// over the page's picture a card with the logo says so, why, and sorry. A
+// start's first search (a few seconds) shows nothing; "show the page anyway"
+// hides it until the receiver is back.
+const offline = { fails: 0, dismissed: false, lastSeen: 0 };
+const OFFLINE_WHY = {
+  busy: 'Its receiver, a Red Pitaya, is in use by another program at the moment, and the skimmer never takes it away from it.',
+  silent: 'Its receiver, a Red Pitaya, does not answer on the network — it may be switched off, restarting or disconnected.',
+  lost: 'The stream from its receiver, a Red Pitaya, was interrupted — the receiver left the network or another program took it.',
+  search: 'The skimmer is looking for its receiver, a Red Pitaya, on the network.',
+  hub: 'The computer that has the receiver does not send this skimmer its signal at the moment.',
+  down: 'The skimmer itself does not answer — the computer it runs on may be restarting, switched off or offline.',
+};
+function offlineShow(o) {
+  const now = Date.now() / 1000;
+  if (!o) {
+    offline.lastSeen = now;
+    offline.dismissed = false;
+    $('#offline').hidden = true;
+    return;
+  }
+  // a start's first search: a few seconds, nothing to apologise for yet
+  if (o.why === 'search' && o.since && now - o.since < 20) { $('#offline').hidden = true; return; }
+  $('#offline-why').textContent = OFFLINE_WHY[o.why] || OFFLINE_WHY.search;
+  const t = o.since ? new Date(o.since * 1000) : null;
+  $('#offline-since').textContent = t ? `Offline since ${t.toISOString().slice(11, 16)} UTC` +
+    (t.toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10) ? ` on ${t.toISOString().slice(0, 10)}` : '') +
+    (o.why === 'down' ? '' : ' · the skimmer tries again every minute') : '';
+  $('#offline').hidden = offline.dismissed;
+}
+on('#offline-dismiss', 'click', () => { offline.dismissed = true; $('#offline').hidden = true; });
 
 // a page opened anew starts on Status; a reload (a restart after Save) stays
 // on its tab — kept for this browser tab only

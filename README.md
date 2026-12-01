@@ -82,8 +82,9 @@ grown far from it:*
   48, 96 (default) or 192 kHz.
 - **One client at a time.** The skimmer takes only an idle Red Pitaya and
   takes a busy one only with `--take-over`. If another program (Quisk, CW
-  Skimmer Server) takes the radio over, the stream is lost and the skimmer
-  exits with code 3; the service restarts it after a minute.
+  Skimmer Server) takes the radio over, the stream is lost; the skimmer
+  keeps running and tries the radio again every minute, and its page shows
+  every visitor that the receiver is offline and why.
 - **The antenna input** (IN1/IN2) of each receiver is chosen on the Red
   Pitaya, on the `sdr_receiver_hpsdr` command line. The skimmer cannot set it.
 - **The clock is off by a few ppm** and must be corrected in the config.
@@ -482,8 +483,10 @@ Point a logger or a cluster client at `telnet <host> 7300`. Ctrl+C stops the
 skimmer cleanly and frees the radio.
 
 When every listed radio is busy, or none answers within 30 s, the skimmer
-says which and exits with code 3 — also when the stream is lost later; the
-service (`--install-service`) starts it again a minute later. Eight
+says which and tries again every minute — also when the stream is lost later.
+Meanwhile its web page stays up: over the page's picture a window with the
+logo says that the receiver is offline, why, and that the page comes back by
+itself. Eight
 receivers at 96 kHz are about 40 Mb/s of UDP, so **use a wired link**. Over
 Wi-Fi, 192 kHz lost about 30 % of the packets. `[radio] type=mock` replaces
 the radio with synthetic CW on every band (the headless gate uses it).
@@ -540,7 +543,7 @@ The exit codes drive the service:
 | --- | --- | --- |
 | 0 | stopped (SIGTERM, Ctrl+C) | stays stopped |
 | 2 | the config is wrong | stays stopped — fix it, then `systemctl --user restart skimmer-headless` |
-| 3 | no free radio, or the stream was lost | starts again after a minute |
+| 3 | no radio at all (no state causes it now: a busy, silent or lost radio is retried in the process) | starts again after a minute |
 | 75 | restart, for a supervisor that sets `SKIM_SUPERVISED=1` | starts again |
 
 A crash also starts it again after a minute. A restart the web page asks

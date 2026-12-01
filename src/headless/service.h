@@ -10,7 +10,8 @@
  * The unit's restart policy follows the exit codes (headless_main.c):
  *   0  stopped (SIGTERM)          — stays stopped
  *   2  the config is wrong        — stays stopped (RestartPreventExitStatus)
- *   3  no free radio / stream lost — again after 60 s (Restart=on-failure)
+ *   3  no radio ever (no source gives up now: a busy or silent radio is
+ *      retried in the process, its page up) — again after 60 s
  *   75 a supervisor restart        — again (RestartForceExitStatus); only
  *                                    with SKIM_SUPERVISED=1, which the unit
  *                                    does NOT set: a restart from the web page

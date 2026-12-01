@@ -502,6 +502,22 @@ button:disabled { opacity: .45; cursor: default; }
 #signin.pic { background: linear-gradient(rgba(5,9,14,.55), rgba(5,9,14,.75)), var(--pic) center / cover no-repeat, #05090e; }
 #signin.pic.diagram { background: linear-gradient(rgba(5,9,14,.35), rgba(5,9,14,.55)), var(--pic) center / contain no-repeat, #0b1420; }
 #signin .signin-words { white-space: pre-line; margin: 0 0 12px; color: var(--fg); }
+/* the receiver offline (status.json "offline", or no answer): the page's
+   picture behind a card with the logo, the reason and an apology */
+#offline { position: fixed; inset: 0; z-index: 19; background: rgba(5,9,14,.92); display: flex;
+           align-items: center; justify-content: center; padding: 16px; }
+#offline[hidden] { display: none; }
+#offline.pic { background: linear-gradient(rgba(5,9,14,.55), rgba(5,9,14,.75)), var(--pic) center / cover no-repeat, #05090e; }
+#offline.pic.diagram { background: linear-gradient(rgba(5,9,14,.35), rgba(5,9,14,.55)), var(--pic) center / contain no-repeat, #0b1420; }
+#offline .offline-card { background: var(--panel); border: 1px solid var(--ln2); padding: 22px 24px; width: 100%;
+                         max-width: 460px; }
+#offline .signin-logo { display: block; height: 40px; width: auto; max-width: 100%; margin: 0 auto 16px; }
+#offline h2 { margin: 0 0 10px; font-size: 18px; letter-spacing: .04em; color: var(--bad); }
+#offline p { margin: 0 0 10px; line-height: 1.4; }
+#offline .small { font-size: 12px; margin: 12px 0 0; }
+#offline button { font: inherit; font-size: 12px; letter-spacing: .06em; margin-top: 14px; padding: 4px 12px;
+                  color: var(--mut); background: none; border: 1px solid var(--ln2); cursor: pointer; }
+#offline button:hover { color: var(--hot); border-color: var(--hot); }
 /* the page's top, unfolded: the picture, its words, at most 2/3 of the window */
 .banner { position: relative; height: min(66vh, 58vw); border-bottom: 1px solid var(--ln);
   background: var(--pic) center / cover no-repeat, #05090e; }

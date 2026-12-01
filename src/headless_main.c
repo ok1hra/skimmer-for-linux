@@ -34,12 +34,15 @@
  * and in /status.json, so a measurement can tell its periods apart.
  *
  * The radio is never taken from another client unless --take-over is given
- * (headless/source_hpsdr_p1.c). When the source gives up — every radio busy,
- * or none free within its search time, also after a lost stream — the
- * skimmer exits with code 3 and its supervisor retries.
+ * (headless/source_hpsdr_p1.c). Every radio busy, or none free within its
+ * search time, also after a lost stream: the source searches again every
+ * minute and the skimmer keeps running — its page tells every visitor why
+ * the receiver is offline (status.json "offline"; Dan, 2026-12-01: it used
+ * to exit with code 3 and no page was served until the restart).
  *
  * Exit codes: 0 stopped (SIGTERM / Ctrl+C), 2 the config is wrong, 3 no
- * free radio / the stream was lost, 75 a restart for a supervisor
+ * radio ever (a source's gave_up — none sets it now), 75 a restart for a
+ * supervisor
  * (SKIM_SUPERVISED=1). --install-service writes a systemd user unit built
  * on them (headless/service.h): 3 and crashes start again after a minute,
  * 2 stays down. A restart the web page asks for re-executes the program in
@@ -200,6 +203,7 @@ typedef struct {
   char    *switches_json;      /* the SKIM_* switches set at start            */
   char   **argv;               /* as started, for a restart without a supervisor */
   gint64   started_us;         /* real time of this start: tells starts apart */
+  gint64   offline_since;      /* unix s the radio stopped streaming (0 = it streams) */
   char    *cfg_text;           /* the config this start runs (what a worker's
                                 * fragment is cut from)                      */
 
@@ -1427,6 +1431,16 @@ static void status_build(Hd *h, gboolean print) {
                         skim_rbn_feed_clients(h->rbn), skim_rbn_feed_lines(h->rbn),
                         skim_rbn_feed_waiting(h->rbn))
       : g_strdup("null");
+  /* the radio not streaming: why, and since when — the page's offline
+   * window (app.js offlineShow) */
+  if (src->streaming) {
+    h->offline_since = 0;
+  } else if (!h->offline_since) {
+    h->offline_since = g_get_real_time() / G_USEC_PER_SEC;
+  }
+  char *joffline = src->streaming ? g_strdup("null")
+      : g_strdup_printf("{\"why\":\"%s\",\"since\":%" G_GINT64_FORMAT "}",
+                        src->why ? src->why : "search", h->offline_since);
   g_string_append_printf(json,
       "{\"version\":\"%s\",\"started_us\":%" G_GINT64_FORMAT ",\"time\":\"%s\",\"radio\":\"%s\",\"streaming\":%s,\"host\":\"%s\","
       "\"call\":\"%s\",\"locator\":\"%s\",\"clock_ppm\":%.2f,\"rate\":%u,\"lost_pct\":%.3f,\"packets_per_s\":%.0f,\"cpu_pct\":%.1f,"
@@ -1438,14 +1452,15 @@ static void status_build(Hd *h, gboolean print) {
       "\"feed_gate\":%s,\"switches\":%s,\"supervisor\":%s,"
       "\"rbn\":%s,\"peers\":%s,\"external_dups\":%" G_GUINT64_FORMAT ","
       "\"suppress_cw_on_rtty\":%s,\"feed_port\":%d,\"feed_rtty\":%s,\"feed_clients\":%u,\"feed_lines\":%" G_GUINT64_FORMAT ","
-      "\"dict_calls\":%u,\"uptime_s\":%" G_GINT64_FORMAT,
+      "\"dict_calls\":%u,\"uptime_s\":%" G_GINT64_FORMAT ",\"offline\":%s",
       SKIMMER_VERSION, h->started_us, clock, jstate, src->streaming ? "true" : "false", jhost, jcall, h->cfg.locator, src->ppm, h->cfg.rate, lost_pct,
       h->pps, h->cpu_pct, h->cpu_mode_pct[M_CW], h->cpu_mode_pct[M_RTTY], temp, engine, pol_score,
       pol_hear, pol_settle, pol_nd, pol_fresh,
       pol_fold, folded, jgate, h->switches_json, supervisor_json(), jrbn, jpeers, dups,
       h->cfg.suppress_cw_on_rtty ? "true" : "false",
       h->feed ? h->cfg.feed_port : 0, h->cfg.feed_rtty ? "true" : "false", fclients, flines,
-      (guint)skim_callsign_dict_size(), up_s);
+      (guint)skim_callsign_dict_size(), up_s, joffline);
+  g_free(joffline);
   if (h->cfg.source == SKIM_HD_SOURCE_HPSDR_P1) {     /* the UDP buffer the board's streams want */
     g_string_append_printf(json, ",\"rmem_max\":%ld,\"rmem_want\":%d,\"rmem_min\":%d,\"rmem_command\":\"",
                            skim_hd_rmem_max(), SKIM_HD_RMEM_WANT, SKIM_HD_RMEM_MIN);
@@ -3745,7 +3760,7 @@ int main(int argc, char **argv) {
             c->nb == 1 ? "" : "s", c->rate / 1000, h->cfg_path);
   h->switches_json = skim_switches_scan();
   if (skim_hd_service_under_systemd()) {
-    g_message("service: running under systemd — exit 3 retries after a minute, a "
+    g_message("service: running under systemd — a crash restarts after a minute, a "
               "restart re-executes in place%s", h->console_s ? "" : "; console table off");
     if (skim_hd_service_unit_stale()) {
       g_warning("service: the unit predates KillMode=process — every stop of the AppImage "

@@ -477,11 +477,20 @@ here; what was done and why is in git.
   reaches the station table, the stats, the map or any feed; `peer_spot` and
   `hub_spot` hold peers' and workers' spots to it.
 - **Exit codes are the service contract:** 0 stopped, 2 bad config, 3 no
-  free radio / stream lost, 75 restart for a `SKIM_SUPERVISED=1`
-  supervisor. `--install-service` (`src/headless/service.c`) writes the
-  systemd user unit on them (RestartSec=60 for 3 and crashes, 2 stays
-  down); a web restart execs in place even under systemd, so it never
+  radio ever (a source's gave_up — none sets it now), 75 restart for a
+  `SKIM_SUPERVISED=1` supervisor. `--install-service` (`src/headless/service.c`)
+  writes the systemd user unit on them (RestartSec=60 for 3 and crashes, 2
+  stays down); a web restart execs in place even under systemd, so it never
   waits out RestartSec.
+- **The receiver offline** (2026-12-01, Dan): a busy or silent Red Pitaya,
+  or a lost stream, no longer exits 3 — the source searches again every
+  minute (`RADIO_RETRY_S`), the process and its page stay up; status.json
+  `offline` {why: busy|silent|lost|search|hub, since} (null while it
+  streams). The page (`offlineShow` in app.js) puts a card over the page's
+  picture (the banner's, else the block diagram): the logo, "The receiver
+  is offline", the reason by `why` (or "down" after 6 s without an answer),
+  an apology, since when; "show the page anyway" hides it until the
+  receiver is back; a start's first search (< 20 s) shows nothing.
 - **GLib 2.74 is the floor** (Debian 12, the AppImage's base):
   `GLIB_VERSION_MAX_ALLOWED` makes newer API a compile error. It does NOT relink
   every binary — `ninja -C builddir` first.
