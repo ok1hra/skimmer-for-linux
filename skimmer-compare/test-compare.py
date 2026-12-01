@@ -56,6 +56,10 @@ checks that the comparison finds exactly that:
     CN3A 5×, W spots F5GGG where RBN hears G0K 3× → both "held": out of
     recall and of the bust rate, counted apart; an SCP call on an empty
     frequency stays real, our own spotter holds nothing; held_n=6 → back
+  held at two places: L spots UN8PT at 7010 and 7022 in one episode, RBN
+    confirms it at 7010 and hears OE6Z 5× at 7016 (the median between) →
+    real, not held; SP9XX at 7040 and 7050, RBN hears YU7YY 4× at 7050 only
+    → held at that place although nobody is at the median
   stopped gap: the recorder stopped 10:30 and resumed (-C) 11:00 → the
     half hour between is not compared time
 
@@ -1110,6 +1114,50 @@ def held_frequency():
           "held_n=6: CN3A's 5 and G0K's 3 RBN spots are not enough — only-L / only-R again")
 
 
+def held_two_places():
+    print("=== held at two places — the referee judges each place an episode spotted, not its median")
+    root = tempfile.mkdtemp(prefix="compare-held2-")
+    logs = os.path.join(root, "logs")
+    os.makedirs(logs)
+    with open(os.path.join(root, "headless.ini"), "w") as fh:
+        fh.write("[radio]\nrate=96000\n[bands]\n40m=7040000\n")
+    with open(os.path.join(root, "master.scp"), "w") as fh:
+        fh.write("# test\nUN8PT\nSP9XX\n")
+    with open(os.path.join(root, "compare.ini"), "w") as fh:
+        fh.write("[paths]\nlogs = logs\nheadless_ini = headless.ini\nscp = master.scp\n"
+                 "[remote]\nwindows = 7000-7091\n[rbn]\nexclude = OK1HRA\n")
+    T = "20261001-100000"
+    loc = [mark("10:00:00", "connected to 127.0.0.1:7373"),
+           L("10:05:00", 7010.0, "UN8PT"), L("10:15:00", 7022.0, "UN8PT"),   # one episode, median 7016
+           L("10:30:00", 7040.0, "SP9XX"), L("10:40:00", 7050.0, "SP9XX")]   # median 7045
+    rem = [mark("10:00:00", "connected to 192.168.1.201:7301")]
+    rbn = [mark("10:00:00", "connected to telnet.reversebeacon.net:7000"),
+           B("10:04:00", "DK0XX-#", 7010.0, "UN8PT"), B("10:06:00", "DK1XX-#", 7010.1, "UN8PT")] + [
+           B("10:%02d:00" % m, "S5%dXX-#" % i, 7016.0, "OE6Z") for i, m in enumerate((8, 9, 10, 11, 12))] + [
+           B("10:%02d:00" % m, "G%dXX-#" % i, 7050.0, "YU7YY") for i, m in enumerate((38, 39, 41, 42))]
+    events = ["%s recording as OK1HRA since %s UTC\n" % (ts("10:00:00"), T),
+              "%s stopped — write check OK\n" % ts("11:00:00")]
+    for kind, lines in (("local", loc), ("remote", rem), ("rbn", rbn), ("events", events)):
+        with open(os.path.join(logs, "%s-%s.log" % (kind, T)), "w") as fh:
+            fh.writelines(lines)
+    with open(os.path.join(logs, "status-%s.jsonl" % T), "w") as fh:
+        for m in range(0, 60, 5):
+            fh.write("%s\t%s\n" % (ts("10:%02d:00" % m), json.dumps({"streaming": True, "lost_pct": 0})))
+    cfg = Config(os.path.join(root, "compare.ini"))
+    store = Store(cfg.logs, lambda: RbnIndex(loose_bands(cfg.local_windows, 2.0), cfg.exclude))
+    store.poll()
+    An = analyze(store, cfg.local_windows, cfg.remote_windows, load_scp(cfg.scp), cfg.params,
+                 epoch("23:00:00"))
+    cat = {e["call"]: e for e in An.events}
+    un, sp = cat.get("UN8PT"), cat.get("SP9XX")
+    check(un is not None and un["cat"] == "only-L" and un["v"] == "rbn" and un["inU"],
+          "UN8PT at 7010 and 7022: RBN confirms it at 7010 — real, not held by OE6Z at the median (%s)"
+          % (un and un["cat"]))
+    check(sp is not None and sp["cat"] == "held" and "YU7YY" in (sp["note"] or ""),
+          "SP9XX at 7040 and 7050: RBN hears YU7YY at 7050 — held, though nobody is at 7045 (%s)"
+          % (sp and sp["cat"]))
+
+
 def excluded_span():
     print("=== excluded — a span named in [excluded] is no compared time")
     root = tempfile.mkdtemp(prefix="compare-excl-")
@@ -1299,6 +1347,7 @@ if __name__ == "__main__":
     paused_bands()
     phased_bands()
     held_frequency()
+    held_two_places()
     stopped_gap()
     excluded_span()
     print("  (files in %s)" % root)

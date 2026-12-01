@@ -504,10 +504,12 @@ def _analyze(store, local_w, remote_w, scp, P, now, engine, default_engine, call
             "hint": hint_ or [], "note": note})
 
     def verdict(ep):
-        return arb.verdict(ep.call, ep.band, ep.t0, ep.t1, ep.f)
+        # every place the episode spotted the call, not its median between them
+        return arb.verdict(ep.call, ep.band, ep.t0, ep.t1, [s.f for s in ep.spots])
 
     for le, re_ in pairs:
-        v = arb.verdict(le.call, le.band, min(le.t0, re_.t0), max(le.t1, re_.t1), le.f)
+        v = arb.verdict(le.call, le.band, min(le.t0, re_.t0), max(le.t1, re_.t1),
+                        [s.f for s in le.spots])
         if v[0] == "none":
             v = ("agree", 0)
         add("match", le, re_, le.call, v, True, True, True, lat=re_.t0 - le.t0)
@@ -553,7 +555,7 @@ def _analyze(store, local_w, remote_w, scp, P, now, engine, default_engine, call
             v = verdict(e)
             real = v[0] != "none"
             le, re_ = (e, None) if side == "L" else (None, e)
-            h = held_by(store.rbn, e.call, e.band, e.t0, e.t1, e.f, held_dt,
+            h = held_by(store.rbn, e.call, e.band, e.t0, e.t1, [s.f for s in e.spots], held_dt,
                         P.get("held_df_khz", 0.3), P.get("held_n", 3)) if v[0] == "scp" else None
             if h:
                 add("held", le, re_, e.call, v, False, False, False,

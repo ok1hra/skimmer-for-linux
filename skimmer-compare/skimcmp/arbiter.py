@@ -132,22 +132,39 @@ def load_scp(path):
 RANK = {"rbn": 2, "scp": 1, "none": 0}
 
 
+def places(f):
+    """One frequency or several → the distinct places, 0.1 kHz apart, sorted.
+
+    An episode joins one call's spots by time only, so a call spotted at two
+    places (a QSY, or a run and its own S&P calls) has its median frequency
+    between them, where neither spot was: judged there, the referee missed
+    RBN's spots at both places and the held rule found whoever RBN heard in
+    between (2026-12-01, the extractor bench: 32 of 71 held episodes)."""
+    if isinstance(f, (int, float)):
+        return (round(f, 1),)
+    return tuple(sorted({round(x, 1) for x in f}))
+
+
 def held_by(rbn, call, band, t0, t1, f, dt_s, df_khz, need):
     """(other call, its RBN spots) when RBN hears another station at f in
-    [t0 − dt, t1 + dt] at least `need` times, else None.
+    [t0 − dt, t1 + dt] at least `need` times, else None. f may be several
+    places (places()): the one with the most spots of another call counts.
 
     MASTER.SCP vouches for a call, not for a frequency: a pileup's caller,
     read as if he called CQ on the runner's frequency, is a real call at a
     place RBN never heard it — CQWW 2026, 2357 of L's 3778 only-L stations
     were such SCP calls, 99 % of them where RBN heard the runner."""
-    seen = {}
-    for x in rbn.near(band, t0 - dt_s, t1 + dt_s, f, df_khz, limit=5000):
-        if x[3] != call:
-            seen[x[3]] = seen.get(x[3], 0) + 1
-    if not seen:
-        return None
-    other, n = max(seen.items(), key=lambda kv: (kv[1], kv[0]))
-    return (other, n) if n >= need else None
+    best = None
+    for fx in places(f):
+        seen = {}
+        for x in rbn.near(band, t0 - dt_s, t1 + dt_s, fx, df_khz, limit=5000):
+            if x[3] != call:
+                seen[x[3]] = seen.get(x[3], 0) + 1
+        if seen:
+            top = max(seen.items(), key=lambda kv: (kv[1], kv[0]))
+            if best is None or (top[1], top[0]) > (best[1], best[0]):
+                best = top
+    return best if best and best[1] >= need else None
 
 
 class Arbiter:
@@ -156,11 +173,18 @@ class Arbiter:
         self.cache = {}
 
     def verdict(self, call, band, t0, t1, f):
-        """('rbn', n spotters) | ('scp', 0) | ('none', 0)"""
-        key = (call, band, t0, t1, round(f, 1))
+        """('rbn', n spotters) | ('scp', 0) | ('none', 0)
+
+        f is one frequency or several (each place an episode spotted the call
+        at): RBN confirms the call near any of them."""
+        fs = places(f)
+        key = (call, band, t0, t1, fs)
         v = self.cache.get(key)
         if v is None:
-            n = len(self.rbn.spotters_of(call, band, t0 - self.win, t1 + self.win, f, self.df))
+            who = set()
+            for x in fs:
+                who |= self.rbn.spotters_of(call, band, t0 - self.win, t1 + self.win, x, self.df)
+            n = len(who)
             if n:
                 v = ("rbn", n)
             elif call in self.scp:
