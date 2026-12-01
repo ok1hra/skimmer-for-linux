@@ -46,6 +46,9 @@
  *   [decode] engine=v3|v4|v2|deepcw (the bands that name none), log=true|false,
  *            v4_workers (0 = half the CPUs): CW v4's inference threads,
  *            v4_guard (default true): the governor's v4 load guard,
+ *            extractor = fast|balanced|strict|current (default balanced): who
+ *            decides a CW v4 band's spots — the evidence extractor with that
+ *            preset (callev.h), or current = the text extractor (callsign.c),
  *            suppress_cw_on_rtty (default false: rtty_pairs.h),
  *            rtty_adaptive (default false), rtty_adaptive_spots (100),
  *            rtty_adaptive_minutes (2): the RTTY decoders on at each full
@@ -156,6 +159,7 @@
 
 #include <glib.h>
 
+#include "engine/callev.h"
 #include "engine/pipeline.h"
 #include "headless/schedule.h"
 
@@ -283,6 +287,8 @@ typedef struct {
   guint            rtty_adaptive_minutes; /* … in this many minutes an hour  */
   guint            v4_workers;        /* CW v4's inference threads (0 auto)  */
   gboolean         v4_guard;          /* pause v4 bands when it is late      */
+  gboolean         ev;                /* [decode] extractor: v4's evidence   */
+  SkimCallevPreset ev_preset;         /* extractor and its preset (callev.h) */
   /* [feed] — 0 = the pipeline's default, < 0 = off, as SkimPipelineConfig */
   char            *feed_call;
   int              feed_port;

@@ -10,6 +10,7 @@
  * Part of skimmer-for-linux. GPL-3.0-or-later.
  */
 #include "decode_cw_v4.h"
+#include "callev.h"
 #include "callsign.h"
 #include "dcw4_callread.h"
 #include "dcw4_kernel.h"
@@ -70,6 +71,84 @@ static void tune_init(void) {
   t->stitch.freeze_guard_s = CLAMP(env_d("SKIM_DCW4_GUARD", t->stitch.freeze_guard_s), 0.5, 6.0);
   g_once_init_leave(&g_tune_once, 1);
 }
+
+/* ---- SKIM_DCW4_WTAP: every word as an event, for the evidence extractor ------- */
+
+/* One JSON line a word that reaches the extractor: its frames, each
+ * character's posterior and span, the word's own level, offset and speed
+ * (measured on its keyed frames only, not the 6 s window's), and the
+ * stitched log-posterior rows over the word ± CALL_MARGIN_F, quantized
+ * (q = round(−4·logp), 0..254, 255 = row gone). Written when the word
+ * leaves the decoder, with d0/d1 = how long ago (s) it started/ended;
+ * the pipeline maps the id to its stream time and slot (pipeline.c,
+ * "<WTAP>.map"). Off by default: the text out is the same either way. */
+static FILE  *g_wtap;
+static GMutex g_wtap_lock;
+static gsize  g_wtap_once;
+static guint64 g_wtap_id;
+
+static gboolean wtap_on(void) {
+  if (g_once_init_enter(&g_wtap_once)) {
+    const char *path = g_getenv("SKIM_DCW4_WTAP");
+    if (path && *path) {
+      g_wtap = fopen(path, "w");
+      if (!g_wtap) { g_warning("cw-v4: SKIM_DCW4_WTAP %s: cannot write", path); }
+    }
+    g_once_init_leave(&g_wtap_once, 1);
+  }
+  return g_wtap != NULL;
+}
+
+/* The evidence extractor (callev.h) reads the same record: a pipeline that
+ * runs it asks for words (skim_decode_cw_v4_words), and each word that
+ * leaves the decoder waits here under its id (SkimDecode.word_id) until the
+ * pipeline takes it — parsed from the dump's very line, so a live run, the
+ * dump's replay (skimmer-callev-replay) and the prototype read one word the
+ * same. One a band's slot never takes (a decode the pipeline drops) goes
+ * after WORDS_TTL_S. */
+#define WORDS_TTL_S 60
+static gint        g_words_on;
+static GHashTable *g_words;            /* id → Parked                       */
+
+typedef struct {
+  SkimCallevWord *w;
+  gint64          at;                  /* monotonic µs                      */
+} Parked;
+
+static void parked_free(gpointer p) {
+  Parked *k = p;
+  skim_callev_word_free(k->w);
+  g_free(k);
+}
+
+void skim_decode_cw_v4_words(gboolean on) {
+  g_mutex_lock(&g_wtap_lock);
+  if (on) {
+    g_words_on++;
+    if (!g_words) { g_words = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, parked_free); }
+  } else if (g_words_on > 0) {
+    g_words_on--;
+  }
+  g_mutex_unlock(&g_wtap_lock);
+}
+
+SkimCallevWord *skim_decode_cw_v4_take_word(guint64 id) {
+  SkimCallevWord *w = NULL;
+  g_mutex_lock(&g_wtap_lock);
+  if (g_words && id) {
+    gint64 k = (gint64)id;
+    Parked *pk = g_hash_table_lookup(g_words, &k);
+    if (pk) {
+      w = pk->w;
+      pk->w = NULL;
+      g_hash_table_remove(g_words, &k);
+    }
+  }
+  g_mutex_unlock(&g_wtap_lock);
+  return w;
+}
+
+static gboolean words_on(void) { return g_atomic_int_get(&g_words_on) > 0; }
 
 /* ---- the worker pool ---------------------------------------------------------- */
 
@@ -259,6 +338,11 @@ typedef struct {
   char  *text;
   double conf;
   double off_hz, snr_db;     /* measured on the window that committed it */
+  /* SKIM_DCW4_WTAP: the word's record (without id and age), its id and
+   * the channel samples where it started and ended */
+  char   *rec;
+  guint64 id;
+  guint64 s0, s1;
 } Unit;
 
 typedef struct {
@@ -292,6 +376,11 @@ typedef struct {
   gint64   word_first, word_last;
   double   word_psum;
   float    word_pmin;
+  /* SKIM_DCW4_WTAP: each character's posterior and span, the last word's
+   * end frame (the gap before the next) */
+  float    word_cp[32];
+  gint64   word_cs[32], word_ce[32];
+  gint64   last_word_end;
   /* the word before it, for a torn call */
   char     prev[16];
   gint64   prev_first, prev_last;
@@ -331,6 +420,7 @@ static gpointer v4_channel_new(double rate) {
   c->pane_last = g_string_new(NULL);
   c->box = box_new();
   c->noise_pw = NAN;
+  c->last_word_end = -1;
   c->rate = rate;
   for (guint k = 0; k < G_N_ELEMENTS(c->pring); k++) { c->pring[k] = -1.0f; }
   const double nf = rate / BIN_HZ;
@@ -383,6 +473,7 @@ static gpointer v4_channel_new(double rate) {
 static void unit_free(gpointer p) {
   Unit *u = p;
   g_free(u->text);
+  g_free(u->rec);
   g_free(u);
 }
 
@@ -645,14 +736,193 @@ static char *v4_take_aux_text(gpointer state) {
 
 /* ---- words, calls, overs -------------------------------------------------------- */
 
-static void push_unit(V4 *c, char *text, double conf) {
-  Unit *u = g_new(Unit, 1);
+static Unit *push_unit(V4 *c, char *text, double conf) {
+  Unit *u = g_new0(Unit, 1);
   u->text = text;
   u->conf = conf;
   u->off_hz = c->off_win;
   u->snr_db = c->snr_db;
   g_queue_push_tail(&c->units, u);
   c->pane_dirty = TRUE;
+  return u;
+}
+
+/* The channel sample at an output frame's middle: input frame k is the
+ * DFT window ending hop·k samples after the first full one. */
+static guint64 frame_sample(const V4 *c, gint64 f) {
+  const gint64 s = (gint64)c->N / 2 + (gint64)c->hop * (2 * MAX(f, 0) + 1);
+  return (guint64)MAX(s, 0);
+}
+
+/* SKIM_DCW4_WTAP: the closed word's record (decode_cw_v4.c top). */
+static void wtap_word(V4 *c, Unit *u, const char *fix) {
+  const gint64 first = c->word_first, last = c->word_last;
+  GString *r = g_string_new(NULL);
+  char b1[G_ASCII_DTOSTR_BUF_SIZE];
+  g_string_append_printf(r, "\"w\":\"%s\",\"fix\":\"%s\",\"fhz\":%s", c->word->str, fix,
+                         g_ascii_formatd(b1, sizeof b1, "%.1f", c->freq_hz));
+  g_string_append_printf(r, ",\"ff\":%" G_GINT64_FORMAT ",\"fl\":%" G_GINT64_FORMAT
+                         ",\"gap\":%" G_GINT64_FORMAT, first, last,
+                         c->last_word_end >= 0 ? first - c->last_word_end : -1);
+  /* the characters: posterior, first and last frame */
+  g_string_append(r, ",\"cp\":[");
+  const guint n = MIN((guint)c->word->len, 32u);
+  for (guint i = 0; i < n; i++) {
+    g_string_append_printf(r, "%s%.3f", i ? "," : "", c->word_cp[i]);
+  }
+  g_string_append(r, "],\"cs\":[");
+  for (guint i = 0; i < n; i++) {
+    g_string_append_printf(r, "%s%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT, i ? "," : "",
+                           c->word_cs[i] - first, c->word_ce[i] - first);
+  }
+  g_string_append_c(r, ']');
+  /* the word's own line: its input frames while still in the ring. A
+   * CTC character fires at its end, so character i was keyed after the
+   * spike before it; the first one as long before its spike as the
+   * second took after it */
+  guint64 ce[32] = { 0 };
+  for (guint i = 0; i < n; i++) { ce[i] = (guint64)(MAX(c->word_ce[i], 0) + 1) * STRIDE; }
+  const guint64 lead = n > 1 && ce[1] > ce[0] ? ce[1] - ce[0] : 12;
+  const guint64 w1 = (guint64)(last + 1) * STRIDE;
+  const guint64 w0 = ce[0] > lead ? ce[0] - lead : 0;
+  if (w1 > w0 && w1 <= c->frames_abs && c->frames_abs - w0 < c->ring_frames) {
+    double prof[KEEP] = { 0 };
+    for (guint64 f = w0; f < w1; f++) {
+      const float *row = ring_row(c, f);
+      for (int b = 0; b < KEEP; b++) { prof[b] += row[b]; }
+    }
+    int p = 0;
+    for (int b = 1; b < KEEP; b++) { if (prof[b] > prof[p]) { p = b; } }
+    double fs = 0;
+    guint fn = 0;
+    for (int b = 0; b < KEEP; b++) {
+      if (b - p >= 3 || p - b >= 3) { fs += prof[b]; fn++; }
+    }
+    const double T = (double)(w1 - w0);
+    const double floorv = fn ? fs / fn / T : 1e-12;
+    double mx = 0;
+    for (guint64 f = w0; f < w1; f++) { mx = MAX(mx, (double)ring_row(c, f)[p]); }
+    const double thr = 0.5 * (mx + floorv);
+    double a[3] = { 0, 0, 0 }, on_sum = 0;
+    guint on = 0, runs[64], nr = 0, run = 0;
+    for (guint64 f = w0; f <= w1; f++) {
+      const gboolean k = f < w1 && ring_row(c, f)[p] > thr;
+      if (k) {
+        const float *row = ring_row(c, f);
+        on_sum += row[p];
+        on++;
+        run++;
+        if (p > 0 && p < KEEP - 1) { for (int j = 0; j < 3; j++) { a[j] += row[p - 1 + j]; } }
+        continue;
+      }
+      if (run && nr < G_N_ELEMENTS(runs)) { runs[nr++] = run; }
+      run = 0;
+    }
+    double off = NAN;
+    if (on && p > 0 && p < KEEP - 1) {
+      const double l = log(MAX(a[0], 1e-12)), m = log(MAX(a[1], 1e-12)), rr = log(MAX(a[2], 1e-12));
+      const double den = l - 2.0 * m + rr;
+      const double delta = den != 0.0 ? CLAMP(0.5 * (l - rr) / den, -0.5, 0.5) : 0.0;
+      off = ((double)p - HALF + delta) * BIN_HZ;
+    } else if (on) {
+      off = ((double)p - HALF) * BIN_HZ;   /* the peak on the edge bin */
+    }
+    /* each character's own level and offset (a glued word may hold two
+     * voices: "TESTF4LXP" = the runner's TEST, the caller's call) */
+    GString *cl = g_string_new(NULL), *co = g_string_new(NULL);
+    for (guint i = 0; i < n; i++) {
+      const guint64 c0 = i ? ce[i - 1] : w0;
+      const guint64 c1 = MIN(ce[i], w1);
+      /* its own peak bin over the 11 (a caller off the runner's bin) */
+      double cprof[KEEP] = { 0 };
+      for (guint64 f = MAX(c0, w0); f < c1; f++) {
+        const float *row = ring_row(c, f);
+        for (int b = 0; b < KEEP; b++) { cprof[b] += row[b]; }
+      }
+      int pp = 0;
+      for (int b = 1; b < KEEP; b++) { if (cprof[b] > cprof[pp]) { pp = b; } }
+      const int ppc = CLAMP(pp, 1, KEEP - 2);
+      double s3[3] = { 0, 0, 0 }, sm = 0, cmx = 0;
+      guint k = 0;
+      for (guint64 f = MAX(c0, w0); f < c1; f++) { cmx = MAX(cmx, (double)ring_row(c, f)[pp]); }
+      const double cthr = 0.5 * (cmx + floorv);  /* its own: a weaker voice */
+      for (guint64 f = MAX(c0, w0); f < c1; f++) {
+        const float *row = ring_row(c, f);
+        if (row[pp] <= cthr || cmx < 2.0 * floorv) { continue; }
+        sm += row[pp];
+        for (int j = 0; j < 3; j++) { s3[j] += row[ppc - 1 + j]; }
+        k++;
+      }
+      if (!k) {
+        g_string_append_printf(cl, "%snull", i ? "," : "");
+        g_string_append_printf(co, "%snull", i ? "," : "");
+        continue;
+      }
+      const double l = log(MAX(s3[0], 1e-12)), m = log(MAX(s3[1], 1e-12)), rr = log(MAX(s3[2], 1e-12));
+      const double den = l - 2.0 * m + rr;
+      const double delta = den != 0.0 ? CLAMP(0.5 * (l - rr) / den, -0.5, 0.5) : 0.0;
+      g_string_append_printf(cl, "%s%.1f", i ? "," : "", 20.0 * log10(MAX(sm / k, 1e-12)));
+      g_string_append_printf(co, "%s%.1f", i ? "," : "", ((double)ppc - HALF + delta) * BIN_HZ);
+    }
+    g_string_append_printf(r, ",\"cl\":[%s],\"co\":[%s]", cl->str, co->str);
+    g_string_free(cl, TRUE);
+    g_string_free(co, TRUE);
+    /* the dit: the mean of the runs no longer than 1.5 × the shortest
+     * third's median (input frames of 16 ms) */
+    double dit = NAN;
+    if (nr >= 2) {
+      guint s[64];
+      memcpy(s, runs, nr * sizeof *s);
+      for (guint i = 1; i < nr; i++) {
+        const guint v = s[i];
+        guint j = i;
+        for (; j > 0 && s[j - 1] > v; j--) { s[j] = s[j - 1]; }
+        s[j] = v;
+      }
+      const double ref = s[(nr - 1) / 3 / 2];
+      double sum = 0;
+      guint k = 0;
+      for (guint i = 0; i < nr; i++) { if (s[i] <= 1.5 * ref + 0.5) { sum += s[i]; k++; } }
+      dit = k ? sum / k : NAN;
+    }
+    const double lvl = on ? 20.0 * log10(MAX(on_sum / on, 1e-12)) : NAN;
+    const double flo = 20.0 * log10(MAX(floorv, 1e-12));
+    char b2[G_ASCII_DTOSTR_BUF_SIZE], b3[G_ASCII_DTOSTR_BUF_SIZE], b4[G_ASCII_DTOSTR_BUF_SIZE];
+    g_string_append_printf(r, ",\"lvl\":%s,\"flo\":%s,\"off\":%s,\"dit\":%s,\"on\":%u,\"nr\":%u",
+                           isfinite(lvl) ? g_ascii_formatd(b1, sizeof b1, "%.2f", lvl) : "null",
+                           g_ascii_formatd(b2, sizeof b2, "%.2f", flo),
+                           isfinite(off) ? g_ascii_formatd(b3, sizeof b3, "%.2f", off) : "null",
+                           isfinite(dit) ? g_ascii_formatd(b4, sizeof b4, "%.2f", dit * c->hop / c->rate * 1e3)
+                                         : "null",
+                           on, nr);
+  }
+  /* the window's readings, for comparison */
+  {
+    char b2[G_ASCII_DTOSTR_BUF_SIZE], b3[G_ASCII_DTOSTR_BUF_SIZE], b4[G_ASCII_DTOSTR_BUF_SIZE];
+    g_string_append_printf(r, ",\"wsnr\":%s,\"woff\":%s,\"wwpm\":%s",
+                           g_ascii_formatd(b2, sizeof b2, "%.2f", c->snr_db),
+                           g_ascii_formatd(b3, sizeof b3, "%.2f", c->off_win),
+                           g_ascii_formatd(b4, sizeof b4, "%.1f", c->wpm));
+  }
+  /* the rows */
+  const gint64 r0 = first - CALL_MARGIN_F, r1 = last + CALL_MARGIN_F;
+  const guint nrows = (guint)(r1 - r0 + 1);
+  if (nrows <= 4096) {
+    guchar *q = g_new(guchar, (gsize)nrows * NC);
+    for (guint i = 0; i < nrows; i++) {
+      const float *row = skim_dcw4_stitch_row(c->st, r0 + i);
+      for (int k = 0; k < NC; k++) {
+        q[(gsize)i * NC + k] = row ? (guchar)CLAMP(lrintf(-4.0f * row[k]), 0, 254) : 255;
+      }
+    }
+    gchar *b64 = g_base64_encode(q, (gsize)nrows * NC);
+    g_string_append_printf(r, ",\"r0\":%d,\"rows\":\"%s\"", (int)(r0 - first), b64);
+    g_free(b64);
+    g_free(q);
+  }
+  u->rec = g_string_free(r, FALSE);    /* the id comes at pop, under the */
+  u->s0 = frame_sample(c, first);      /* dump's lock (engine threads)   */
+  u->s1 = frame_sample(c, last);
 }
 
 static gboolean has_digit_letter(const char *w) {
@@ -745,11 +1015,13 @@ static void close_word(V4 *c) {
     g_string_append(c->aux, c->word->str);
     g_string_append_c(c->aux, ' ');
   } else {
-    push_unit(c, fix[0] ? g_strdup_printf("%s\x01%s\x02 ", c->word->str, fix)
-                        : g_strdup_printf("%s ", c->word->str), conf);
+    Unit *u = push_unit(c, fix[0] ? g_strdup_printf("%s\x01%s\x02 ", c->word->str, fix)
+                                  : g_strdup_printf("%s ", c->word->str), conf);
+    if (wtap_on() || words_on()) { wtap_word(c, u, fix); }
     c->last_conf = conf;
     c->text_since_break = TRUE;
   }
+  c->last_word_end = c->word_last;
   g_strlcpy(c->prev, n < sizeof c->prev ? c->word->str : "", sizeof c->prev);
   c->prev_first = c->word_first;
   c->prev_last = c->word_last;
@@ -792,6 +1064,11 @@ static void apply(V4 *c, const float *logp, guint To, gint64 s, gboolean final) 
         c->word_first = sp->start;
         c->word_psum = 0;
         c->word_pmin = 1.0f;
+      }
+      if (c->word->len < G_N_ELEMENTS(c->word_cp)) {
+        c->word_cp[c->word->len] = sp->p;
+        c->word_cs[c->word->len] = sp->start;
+        c->word_ce[c->word->len] = sp->end;
       }
       g_string_append_c(c->word, SKIM_DCW4_ALPHABET[sp->cls]);
       c->word_last = sp->end;
@@ -1039,6 +1316,37 @@ static gboolean v4_process(gpointer state, const float *iq, guint nframes, SkimD
   out->speed = c->wpm;
   out->snr_db = u->snr_db;
   out->pane_own = FALSE;
+  out->word_id = 0;
+  if (u->rec && (g_wtap || g_words)) {
+    char b0[G_ASCII_DTOSTR_BUF_SIZE], b1[G_ASCII_DTOSTR_BUF_SIZE];
+    char *line = g_strdup_printf("{\"d0\":%s,\"d1\":%s,%s}",
+        g_ascii_formatd(b0, sizeof b0, "%.3f", ((double)c->abs_in - (double)u->s0) / c->rate),
+        g_ascii_formatd(b1, sizeof b1, "%.3f", ((double)c->abs_in - (double)u->s1) / c->rate),
+        u->rec);
+    SkimCallevWord *w = words_on() ? skim_callev_word_parse(line) : NULL;
+    const gint64 now = w ? g_get_monotonic_time() : 0;
+    g_mutex_lock(&g_wtap_lock);
+    out->word_id = ++g_wtap_id;
+    if (g_wtap) { fprintf(g_wtap, "{\"id\":%" G_GUINT64_FORMAT ",%s\n", out->word_id, line + 1); }
+    if (w && g_words) {
+      GHashTableIter it;
+      gpointer v;
+      g_hash_table_iter_init(&it, g_words);    /* the ones nobody took */
+      while (g_hash_table_iter_next(&it, NULL, &v)) {
+        if (now - ((Parked *)v)->at > WORDS_TTL_S * G_USEC_PER_SEC) { g_hash_table_iter_remove(&it); }
+      }
+      gint64 *k = g_new(gint64, 1);
+      *k = (gint64)out->word_id;
+      Parked *pk = g_new(Parked, 1);
+      pk->w = w;
+      pk->at = now;
+      g_hash_table_insert(g_words, k, pk);
+      w = NULL;
+    }
+    g_mutex_unlock(&g_wtap_lock);
+    skim_callev_word_free(w);
+    g_free(line);
+  }
   unit_free(u);
   c->pane_dirty = TRUE;
   pane_compose(c);

@@ -29,6 +29,15 @@ G_BEGIN_DECLS
  * when it cannot fit (more symbols than frames) or holds another char. */
 double skim_dcw4_ctc_score(const float *const *rows, guint n, const char *label);
 
+/* CTC with free ends (keyword spotting): log P of label anywhere in
+ * rows[0..n) (log-probs [42] each, contiguous), the frames before and after
+ * it taken by a filler that costs each frame its best class, and `pen` nats
+ * more where that class is a character (a character left unexplained) — a
+ * call inside a glued word ("TESTK5GN") scores as itself. Comparable across
+ * labels on the same rows; -INFINITY when it cannot fit. The evidence
+ * extractor's scorer (callev.c). */
+double skim_dcw4_kws_score(const float *rows, guint n, const char *label, double pen);
+
 typedef struct {
   double sep;                  /* nats a call must win by (2.0)              */
 } SkimDcw4CallreadConfig;

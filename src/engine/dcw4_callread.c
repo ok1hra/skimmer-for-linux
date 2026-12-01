@@ -61,6 +61,43 @@ double skim_dcw4_ctc_score(const float *const *rows, guint n, const char *label)
   return S >= 2 ? lse2(a[S - 1], a[S - 2]) : a[S - 1];
 }
 
+double skim_dcw4_kws_score(const float *rows, guint n, const char *label, double pen) {
+  const int L = (int)strlen(label);
+  if (L == 0 || L > MAX_LABEL || n == 0) { return -INFINITY; }
+  int lab[MAX_LABEL];
+  for (int i = 0; i < L; i++) {
+    lab[i] = class_of(label[i]);
+    if (lab[i] < 0) { return -INFINITY; }
+  }
+  const int S = 2 * L + 1;
+  double a[2 * MAX_LABEL + 1], b[2 * MAX_LABEL + 1], f0 = 0.0, f1 = -INFINITY;
+  for (int s = 0; s < S; s++) { a[s] = -INFINITY; }
+  for (guint t = 0; t < n; t++) {
+    const float *r = rows + (gsize)t * NC;
+    int am = 0;
+    for (int k = 1; k < NC; k++) { if (r[k] > r[am]) { am = k; } }
+    const double m = r[am] - (am != BLANK ? pen : 0.0);   /* the filler's frame */
+    if (t == 0) {
+      f0 = m;
+      f1 = -INFINITY;
+      a[0] = r[BLANK];
+      a[1] = r[lab[0]];
+      continue;
+    }
+    for (int s = 0; s < S; s++) {
+      double v = a[s];
+      if (s >= 1) { v = lse2(v, a[s - 1]); }
+      if (s >= 2 && (s & 1) && lab[s / 2] != lab[s / 2 - 1]) { v = lse2(v, a[s - 2]); }
+      if (s == 0 || s == 1) { v = lse2(v, f0); }          /* start after the filler */
+      b[s] = v + ((s & 1) ? r[lab[s / 2]] : r[BLANK]);
+    }
+    f1 = lse2(f1, lse2(a[S - 1], a[S - 2])) + m;         /* end, then the filler */
+    f0 = f0 + m;
+    memcpy(a, b, (gsize)S * sizeof(double));
+  }
+  return lse2(f1, lse2(a[S - 1], a[S - 2]));
+}
+
 void skim_dcw4_callread_config_default(SkimDcw4CallreadConfig *cfg) {
   cfg->sep = 2.0;
 }

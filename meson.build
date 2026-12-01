@@ -69,6 +69,7 @@ engine_sources = [
   'src/engine/decode_cw_v4.c', # CW v4: DeepCW v2 narrow on the CPU (dcw4_*)
   'src/engine/dcw4_stitch.c',  # CW v4: e04's posterior stitcher
   'src/engine/dcw4_callread.c',# CW v4: CTC call reader against MASTER.SCP
+  'src/engine/callev.c',       # CW v4: the evidence extractor (voices, roles)
   'src/engine/cw_reader.c',    # neural over re-reader (TCN+CTC, pane-only)
   'src/engine/tone_split.c',   # per-channel carrier splitter (multi-signal)
   'src/engine/snr_meter.c',    # shadow SNR against the band floor
@@ -224,6 +225,26 @@ skimmer_tap_replay = executable('skimmer-tap-replay',
   dependencies : engine_deps,
   link_with : engine_lib,
 )
+
+# The evidence extractor (callev.c) over a v4 word dump (SKIM_DCW4_WTAP):
+# a spot line a decision, the prototype's format — the bench and the gate.
+skimmer_callev_replay = executable('skimmer-callev-replay',
+  ['src/callev_replay_main.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+
+# Gate callev: the evidence extractor on synthetic words (runner, caller,
+# glued word, a call read once) and, when /var/tmp/skimmer-iq/callev holds a
+# real band-hour's word dump, its decisions byte for byte.
+skimmer_callev_test = executable('skimmer-callev-test',
+  ['src/callev_test.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+test('callev', skimmer_callev_test, args : [skimmer_callev_replay], timeout : 120)
 
 # Decoder benchmark: the CW backend alone on dumped channelizer channels
 # (skimmer-replay SKIM_DUMP_CHAN) — skimmer-compare/cqww/corpus.py.

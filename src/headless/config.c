@@ -55,7 +55,10 @@ static const char DEFAULT_CONFIG[] =
   "engine=v3\n"
   "# v4's inference threads (0 = half the CPUs); v4_guard: when they cannot keep\n"
   "# up, the v4 band with the fewest spots is paused (one always stays)\n"
-  "#v4_workers=0\n#v4_guard=true\n# per-band raw decode logs in ~/.local/share/skimmer-for-linux/headless\n"
+  "#v4_workers=0\n#v4_guard=true\n"
+  "# who decides a v4 band's spots: the evidence extractor (fast, balanced or\n"
+  "# strict: how long a call waits for its proof) or current (the text extractor)\n"
+  "#extractor=balanced\n# per-band raw decode logs in ~/.local/share/skimmer-for-linux/headless\n"
   "log=false\n"
   "# on a band that decodes RTTY too, keep its CW decoders off the RTTY stations\n"
   "# it copies (an FSK tone reads as junk CW); off until measured live\n"
@@ -340,6 +343,18 @@ gboolean skim_hd_config_call_pass(const SkimHdConfig *cfg, const char *call) {
   const gboolean ok = strstr(up, cfg->filter_up) != NULL;
   g_free(up);
   return ok;
+}
+
+/* callev.h's preset names, here too: the config is built without the engine
+ * (its gates link config.c alone) */
+static gboolean ev_preset_of(const char *s, SkimCallevPreset *out) {
+  static const struct { const char *name; SkimCallevPreset p; } T[] = {
+    { "fast", SKIM_CALLEV_FAST }, { "balanced", SKIM_CALLEV_BALANCED }, { "strict", SKIM_CALLEV_STRICT },
+  };
+  for (guint i = 0; i < G_N_ELEMENTS(T); i++) {
+    if (g_ascii_strcasecmp(s, T[i].name) == 0) { *out = T[i].p; return TRUE; }
+  }
+  return FALSE;
 }
 
 static gboolean bad(GError **error, const char *path, const char *fmt, ...) G_GNUC_PRINTF(3, 4);
@@ -909,6 +924,22 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
       return FALSE;
     }
     h->v4_workers = (guint)w;
+  }
+  {
+    char *ex = g_key_file_get_string(kf, "decode", "extractor", NULL);
+    h->ev = TRUE;
+    h->ev_preset = SKIM_CALLEV_BALANCED;
+    if (ex) { g_strstrip(ex); }
+    if (ex && ex[0]) {
+      if (g_ascii_strcasecmp(ex, "current") == 0) {
+        h->ev = FALSE;
+      } else if (!ev_preset_of(ex, &h->ev_preset)) {
+        bad(error, path, "[decode] extractor \"%s\" (fast, balanced, strict or current)", ex);
+        g_free(ex);
+        return FALSE;
+      }
+    }
+    g_free(ex);
   }
 
   h->feed_call = g_key_file_get_string(kf, "feed", "call", NULL);
@@ -1888,6 +1919,7 @@ const char *const SKIM_HD_EDITABLE[] = {
   "bands", "schedule",
   "decode.engine", "decode.log", "decode.suppress_cw_on_rtty", "decode.rtty_adaptive",
   "decode.rtty_adaptive_spots", "decode.rtty_adaptive_minutes", "decode.v4_workers", "decode.v4_guard",
+  "decode.extractor",
   "feed.call", "feed.port", "feed.rtty", "feed.address", "page.banner_text",
   "feed.telnet", "feed.rbn", "feed.pskreporter", "feed.wsprnet", "feed.archive",
   "rbn.enabled", "rbn.port", "rbn.delay_s",

@@ -1,0 +1,121 @@
+# The evidence extractor (CW v4)
+
+`src/engine/callev.c` decides a CW v4 band's spots from v4's words — each with when it was keyed, its own
+frequency and level and the network's log-posterior rows under it — instead of from the text the decoder
+prints. `[decode] extractor = fast | balanced | strict | current` (default `balanced`); `current` is the text
+extractor (`callsign.c`) of before. v2, v3 and DeepCW v1 always use the text extractor.
+
+## Why
+
+CQWW 2026 (46.4 h, the live skimmer L on v4 against CW Skimmer Server W, `skimmer-compare`): L found more real
+stations than W (recall 91.8 % vs 68.4 %) and busted fewer (1.3 % vs 3.0 %), but **34.9 % of its spot episodes
+were "held"** — a pileup's caller spotted as if he called CQ on the runner's frequency — against W's 2.3 %.
+
+Text rules did not get there: dropping a call followed by a name or a report (TRAILNAMED) 30.9 %, a frequency
+owner rule 28.9 %, both 24.1 % at the cost of a real station for every 3.6 callers removed. The text has lost what
+tells a runner from a caller:
+
+- **time** — the gaps between words and turns; a trailing CQ "blessed" a call 30 s old;
+- **voice** — a caller is a few Hz to 40 Hz off the runner and/or 5–25 dB apart; v4's words carry that (their
+  own offset to < 1 Hz, their level), the 6-s window's SNR and offset do not; a glued word ("TESTF4LXP") holds
+  two voices, its characters' own level and offset split it;
+- **certainty** — the network's posteriors; one character between two calls is a coin toss the text hides.
+
+## How it decides
+
+1. **Tracks and voices.** A band's words gather into tracks (±60 Hz). In a track a word joins the voice nearest
+   in offset (2.5 Hz scale) and level (8 dB scale), or starts one; a word whose characters change voice (8 Hz,
+   or 15 dB over ≥ 3 characters) is cut there. A voice's run of words is a turn; a turn ends on another voice or
+   1.5 s of silence.
+2. **The call.** Every call-like token joins its voice's group (a call within two edits, 10 min). Each reading is
+   scored by free-ends CTC (`skim_dcw4_kws_score`: the call anywhere in the rows, a filler around it — so K5GN
+   scores inside TESTK5GN) against its own reading, the call reader's FIX, MASTER.SCP within two edits and the
+   group's other candidates; the scores sum over the readings. A call outside MASTER.SCP needs its group's
+   posterior ≥ 0.95; a MASTER.SCP call read once on the track needs the group to read it so with a calibrated
+   P ≥ 0.85 / 0.90 / 0.95 (the preset) — the logistic over MASTER.SCP, ln(reads) and the margin, fitted on the
+   dev band-hours against RBN (1 read of an SCP call 82 % right, 2 reads 94 %, 4+ 99.6 %).
+3. **The role.** Owner evidence: the call in a turn with CQ/TEST/QRZ (only the turn's first call — a zero-beat
+   caller glued on gets none), after TU, or a compatible voice's bare calls next to its marker turn. Caller
+   evidence: "<call> 5NN", "R/RR <call>", a bare call answering another voice. A call spots when its owner
+   evidence (10 min) is at least twice its caller evidence and, where the track is a pileup (a caller addressed
+   in the last 3 min) or another MASTER.SCP call runs it (read ≥ 2–3 times and 2–3× as often lately), when the
+   owner evidence came in two cycles ≥ 8 s apart. A look-alike read more on the track wins; the call's voice must
+   be the track's runner; the same call again after 10 min.
+4. **Corrections.** A group that read call A, spotted, and now reads B better sends a new spot B (the same
+   frequency); A is not spotted there again.
+
+The words go in as v4 hands them over (a pipeline block at a time, ordered by when they were keyed); a turn no
+word can join any more (≥ 12 s + the turn gap after its end) is closed by the clock too, so a quiet band does
+not wait for the next word.
+
+## Measured
+
+Every number: compare's per-episode analysis (`skimmer-compare/skimcmp`), RBN as the referee, L = the variant,
+W = CW Skimmer Server live at the same time. held = held episodes as a share of L's spot episodes; recall = of
+the real stations (RBN-confirmed or both skimmers); bust = mangled calls.
+
+**The whole contest** (`skimmer-callev-replay` over the word dumps of every CQWW band-hour with IQ: 254
+pieces, 159.6 band-hours, 15–160 m):
+
+| extractor | recall L / W | held L / W | bust L / W | first L / first W |
+|---|---|---|---|---|
+| current (text) | 91.6 / 62.8 | 28.1 / 0.8 | 0.9 / 3.0 | 7085 / 5533 |
+| fast | 87.1 / 80.6 | 1.6 / 1.1 | 0.2 / 3.0 | 6880 / 3902 |
+| **balanced** | **86.8 / 81.1** | **1.2 / 1.1** | **0.2 / 3.0** | **6388 / 4301** |
+| strict | 86.7 / 81.1 | 1.2 / 1.1 | 0.2 / 3.0 | 6106 / 4524 |
+
+Without the 18 band-hours it was tuned and chosen on: balanced 87.1 / 81.1, held 1.2 / 1.1 — no overfit. By
+band (balanced, recall L / W): 15 m 84.6 / 73.3, 20 m 84.6 / 77.6, 40 m 86.2 / 76.7, 80 m 89.5 / **92.1**,
+160 m 92.3 / 91.6 — W still reads more of 80 m. (W's recall moves with the variant: the real stations are
+those RBN confirms or both skimmers found.)
+
+**How it got there** (dev / 6 Saturday band-hours, the first variants dev only; the last ones dev / holdout /
+holdout 2, 6 band-hours each, never tuned on):
+
+| variant | held | recall | bust | |
+|---|---|---|---|---|
+| text extractor on the same replay | 34.9 | 88.4 | 1.5 | |
+| voices + turns + owner/caller, text calls | 17.0 | 89.6 | 43 | garbage inflated the denominator |
+| + CTC call groups deciding (l2) | 10–12.5 | 77–81 | 0.3–3.7 | groups absorb junk: real SCP calls lost |
+| CTC groups as a filter, SCP calls pass (p13) | 29.2 | 87.3 | 2.5 | |
+| + fold (a voice's group reads another SCP call) | 26.0 | 86.8 | 0.9 | |
+| + near (a look-alike read ≥ 2× as often) | 15.6 | 85.7 | 0.5 | |
+| + pileup persistence 8 s, 180 s (p25) | 7.1 / 7.9 / 7.3 | 84.7 / 86.9 / 85.4 | 0.6 / 0.1 / 0.6 | |
+| + R/RR, the marker turn's first call, dominance 3/3× (q8) | 5.0 / 5.8 / 5.3 | 84.6 / 86.8 / 85.4 | 0.5 / 0.1 / 0.6 | |
+| + an SCP call read once needs P ≥ 0.9, dominance 2/2× (q12) | 2.0 / 1.9 / 2.5 | 83.9 / 86.4 / 84.3 | 0.5 / 0.1 / 0.5 | old referee |
+
+The last row in compare's old referee; the referee fix below brings q12 to 0.9 / 1.2 / 1.0 (W 1.1 / 1.1 /
+0.6). Taking the words in the order they reach the extractor, as live (the prototype took them by keying time):
+recall −0.8, held unchanged, earlier than W more often.
+
+## Rejected
+
+- **Text rules** (TRAILNAMED, a frequency owner from the text): 24 % held at best, a real station lost for
+  every 3.6 callers.
+- **The CTC groups deciding every call** (l2): a group absorbs junk and the posterior is shared among near SCP
+  calls — recall 77–81. As a filter (non-SCP calls only, fold, near) they keep recall.
+- **A calibrated gate on every SCP call** (p20, P ≥ 0.9): held 5.0, recall −3.2. Only a call read once needs it.
+- **Hopping** (a call read on another track ≥ 400 Hz away lately is hunting, not running; also only when it was
+  addressed as a caller there): held −10 to −50 %, recall −5 to −13 points — S&P stations that run later
+  lose.
+
+## The referee fix (skimmer-compare)
+
+An episode joins one call's spots by time only. A call spotted at two places (a QSY, or a run and its own S&P
+calls) had its median frequency between them: the referee looked where neither spot was, missed RBN's spots at
+both, and the held rule found whoever RBN heard in between — 32 of one variant's 71 held episodes, W's held
+halved the same way. Since 2026-12-01 the verdict and the held rule look at every place the episode spotted
+(`arbiter.places`).
+
+## Reproduce
+
+- `SKIM_DCW4_WTAP=words.wtap skimmer-replay …` (with `SKIM_DCW4_SYNC=1`) writes a band-hour's words and their
+  map (`words.wtap.map`); the dump is byte-identical run to run and with any replay speed.
+- `skimmer-callev-replay [--preset P] [--scp FILE] DIR` = what the live pipeline decides on those words
+  (`SKIM_CALLEV_TRACE=1` prints the pipeline's own decisions: identical, 163 of 163 on a full IQ replay);
+  `--proto-dedup` drops a word two slots took as the prototype did.
+- `SKIM_EXTRACT=current|fast|balanced|strict` overrides the config (replays, the bench).
+- Gate `callev`: synthetic scenes, and with `/var/tmp/skimmer-iq/callev/<hour>/` a real band-hour byte for byte.
+- The prototype (Python: `ev.py`, `l2.py`, `words.py`), the bench, the calibration and the full-contest scripts
+  lived in `/var/tmp/extract` on hra2 (2026-11-30 … 12-01); the C port matched the prototype on 13 863 of 13 863
+  spots of the 18 bench band-hours.

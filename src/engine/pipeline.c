@@ -182,6 +182,13 @@ struct _SkimPipeline {
   SkimPipelineConfig cfg;
   SkimCwEngine       cw_engine;        /* resolved once (config + env)     */
   char              *host;
+  FILE              *wmap;             /* SKIM_DCW4_WTAP: "<path>.map", a
+                                        * line per v4 word the extractor eats:
+                                        * stream µs, wall µs, slot, Hz, id     */
+  SkimCallev        *ev;               /* the evidence extractor (cfg.ev), or
+                                        * NULL: the text extractor decides    */
+  GPtrArray         *ev_batch;         /* SkimCallevWord*: this block's words  */
+  double             ev_te;            /* … the wall s they reached it        */
 
   SkimTciClient    *tci;
   SkimHpsdrClient  *hpsdr;                     /* source HPSDR (tci is NULL) */
@@ -479,6 +486,8 @@ static void rbn_sink_fwd(const char *call, const char *mode, double freq_hz,
   }
 }
 
+static void ev_spot(const SkimCallevSpot *s, gpointer user);
+
 SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
   SkimPipeline *p = g_new0(SkimPipeline, 1);
   p->cfg = *cfg;
@@ -567,6 +576,29 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
                                                : 3600.0) * G_USEC_PER_SEC);
     p->near = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
   }
+  {
+    const char *wt = g_getenv("SKIM_DCW4_WTAP");
+    if (wt && *wt && p->cw_engine == SKIM_CW_ENGINE_V4 &&
+        p->cfg.mode == SKIM_PIPELINE_MODE_CW) {
+      char *mp = g_strdup_printf("%s.map", wt);
+      p->wmap = fopen(mp, "w");
+      g_free(mp);
+    }
+  }
+  {
+    gboolean on = p->cfg.ev;
+    SkimCallevPreset pre = p->cfg.ev_preset;
+    const char *e = g_getenv("SKIM_EXTRACT");
+    if (e && *e) {
+      if (g_ascii_strcasecmp(e, "current") == 0) { on = FALSE; }
+      else if (skim_callev_preset_parse(e, &pre)) { on = TRUE; }
+    }
+    if (on && p->cw_engine == SKIM_CW_ENGINE_V4 && p->cfg.mode == SKIM_PIPELINE_MODE_CW) {
+      p->ev = skim_callev_new(pre, ev_spot, p);
+      p->ev_batch = g_ptr_array_new_with_free_func((GDestroyNotify)skim_callev_word_free);
+      skim_decode_cw_v4_words(TRUE);
+    }
+  }
   if (p->cfg.tap_path || p->cfg.gatelog_path) {
     p->glog = skim_gatelog_open(p->cfg.tap_path, p->cfg.gatelog_path,
                                 skim_pipeline_cw_engine_name(p), NSLOT);
@@ -650,6 +682,12 @@ void skim_pipeline_free(SkimPipeline *p) {
     g_clear_pointer(&p->chdump, g_free);
   }
   g_clear_pointer(&p->glog, skim_gatelog_close);
+  g_clear_pointer(&p->wmap, fclose);
+  if (p->ev) {
+    g_clear_pointer(&p->ev, skim_callev_free);
+    g_clear_pointer(&p->ev_batch, g_ptr_array_unref);
+    skim_decode_cw_v4_words(FALSE);
+  }
   g_clear_pointer(&p->fgate, skim_feed_gate_free);
   g_clear_pointer(&p->pairs, skim_rtty_pairs_unref);
   g_clear_pointer(&p->pair_hz, g_free);
@@ -1428,6 +1466,50 @@ static void gatelog_cand(SkimPipeline *p, guint ix, double sig_hz,
                     st && p->rbn_spots && rbn_gate(p, st));
 }
 
+/* The evidence extractor's decision (engine thread, inside skim_callev_feed
+ * or _tick): the operator's filter, then the station table, the TCI sinks
+ * and the feed — no RBN gate, no hold, no fold: the extractor has weighed
+ * the call and its role already (callev.h). */
+static void ev_spot(const SkimCallevSpot *s, gpointer user) {
+  SkimPipeline *p = user;
+  if (g_getenv("SKIM_CALLEV_TRACE")) {   /* skimmer-callev-replay's line, to compare */
+    char t[G_ASCII_DTOSTR_BUF_SIZE], hz[G_ASCII_DTOSTR_BUF_SIZE], snr[G_ASCII_DTOSTR_BUF_SIZE];
+    g_printerr("{\"ev\":\"spot\",\"w\":%s,\"hz\":%s,\"call\":\"%s\",\"snr\":%s,\"wpm\":%.0f%s%s%s}\n",
+               g_ascii_formatd(t, sizeof t, "%.3f", s->t), g_ascii_formatd(hz, sizeof hz, "%.1f", s->hz),
+               s->call, g_ascii_formatd(snr, sizeof snr, "%.1f", s->snr_db), s->wpm,
+               s->corr[0] ? ",\"corr\":\"" : "", s->corr, s->corr[0] ? "\"" : "");
+  }
+  if (p->cfg.call_pass && !p->cfg.call_pass(s->call, p->cfg.call_pass_user)) { return; }
+  SkimStation st;
+  memset(&st, 0, sizeof(st));
+  g_strlcpy(st.call, s->call, sizeof(st.call));
+  g_strlcpy(st.mode, pipe_mode_str(p), sizeof(st.mode));
+  st.freq_hz = s->hz;
+  st.speed = s->wpm;
+  st.snr_db = s->snr_db;
+  st.snr2_db = NAN;
+  st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = NAN;
+  st.score = 1.0;
+  st.hearings = 1;
+  st.cq = TRUE;
+  st.last_heard = pipe_now_us(p);
+  st.first_heard = st.last_heard;
+  st.heard_us = st.last_heard;
+  const SkimStation *merged = skim_station_table_report(p->stations, &st);
+  if (p->station_cb) { p->station_cb(merged, p->station_user); }
+  if (p->spots) {
+    skim_spot_out_emit(p->spots, st.call, st.mode, st.freq_hz, st.snr_db, st.speed);
+  }
+  if (p->rbn_spots) {
+    skim_gatelog_event(p->glog, pipe_now_us(p), pipe_wall_us(p), "send", st.call, st.freq_hz,
+                       st.snr_db, st.speed);
+    if (skim_spot_out_emit(p->rbn_spots, st.call, st.mode, st.freq_hz, st.snr_db, st.speed) &&
+        p->feed_cb) {
+      p->feed_cb(&st, p->feed_user);
+    }
+  }
+}
+
 /* Pass 2's tail for one decode that survived arbitration: extractor slot ix
  * eats the text, its best call updates the station table, the spot sinks
  * and the RBN gate see the merged record. The decode tap records exactly
@@ -1437,6 +1519,28 @@ static void take_text(SkimPipeline *p, guint ix, double sig_hz,
   skim_gatelog_tap_text(p->glog, pipe_now_us(p), pipe_wall_us(p), ix, sig_hz,
                         d->speed, d->snr_db, d->confidence, contested,
                         d->text);
+  if (p->wmap && d->word_id) {
+    char hz[G_ASCII_DTOSTR_BUF_SIZE];
+    fprintf(p->wmap, "%" G_GINT64_FORMAT " %" G_GINT64_FORMAT " %u %s %" G_GUINT64_FORMAT "\n",
+            pipe_now_us(p), pipe_wall_us(p), ix, g_ascii_formatd(hz, sizeof hz, "%.1f", sig_hz),
+            d->word_id);
+  }
+  if (p->ev) {
+    /* the evidence extractor decides: the word (contested or not — its
+     * voices sort a beat out) waits for the block's end, nothing of the
+     * text extractor's path runs */
+    SkimCallevWord *w = d->word_id ? skim_decode_cw_v4_take_word(d->word_id) : NULL;
+    if (w) {
+      char hz[G_ASCII_DTOSTR_BUF_SIZE];
+      w->te = p->ev_te;
+      w->t0 = w->te - w->d0;
+      w->t1 = w->te - w->d1;
+      w->slot = ix;
+      w->hz = g_ascii_strtod(g_ascii_formatd(hz, sizeof hz, "%.1f", sig_hz), NULL);  /* as the map */
+      g_ptr_array_add(p->ev_batch, w);
+    }
+    return;
+  }
   /* Two carriers beating inside one slot garble the text — it still
    * shows (log, monitor panes), but it must not breed callsign
    * candidates: beat mutations validate often enough to reach the
@@ -1527,10 +1631,26 @@ static void take_text(SkimPipeline *p, guint ix, double sig_hz,
   if (p->rbn_spots && rbn_gate(p, merged)) { rbn_offer(p, merged); }
 }
 
+static void dispatch_hits_inner(SkimPipeline *p, const IqBlock *b,
+                                const SkimDecodeBackend *cw);
+
 /* Pass 2 of a block: arbitrate the collected hits (p->hits) and dispatch the
  * survivors — decode log, pane, extractor, station table, spot sinks. */
 static void dispatch_hits(SkimPipeline *p, const IqBlock *b,
                           const SkimDecodeBackend *cw) {
+  if (p->ev) { p->ev_te = (double)pipe_wall_us(p) / 1e6; }
+  dispatch_hits_inner(p, b, cw);
+  if (p->ev && p->ev_batch->len) {
+    /* the block's words, all at once: the extractor orders them */
+    gsize n = 0;
+    SkimCallevWord **ws = (SkimCallevWord **)g_ptr_array_steal(p->ev_batch, &n);
+    skim_callev_feed(p->ev, ws, (guint)n);
+    g_free(ws);
+  }
+}
+
+static void dispatch_hits_inner(SkimPipeline *p, const IqBlock *b,
+                                const SkimDecodeBackend *cw) {
   SkimDecode d;
   for (guint i = 0; i < p->hits->len; i++) {
     const Hit *h = &g_array_index(p->hits, Hit, i);
@@ -1998,6 +2118,7 @@ static gpointer engine_thread(gpointer data) {
       if (p->rbn_spots && p->rbn_memo_keep) { skim_spot_out_prune(p->rbn_spots); }
     }
     rbn_settle_tick(p, now);
+    if (p->ev) { skim_callev_tick(p->ev, (double)g_get_real_time() / 1e6); }
     tap_clock(p);
     struct timespec ts;                          /* skim_pipeline_cpu_ns()   */
     if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) {
@@ -2185,6 +2306,7 @@ void skim_pipeline_feed2(SkimPipeline *p, const float *iq, const float *iq_b,
     if (p->rbn_spots && p->rbn_memo_keep) { skim_spot_out_prune(p->rbn_spots); }
   }
   rbn_settle_tick(p, p->stream_us);
+  if (p->ev) { skim_callev_tick(p->ev, (double)pipe_wall_us(p) / 1e6); }
   tap_clock(p);
 }
 

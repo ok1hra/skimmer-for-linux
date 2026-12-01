@@ -139,6 +139,18 @@ here; what was done and why is in git.
   (`v4_workers`, 0 = half the CPUs) falls behind. The old DeepCW backend is
   shown as "DeepCW v1" (key `deepcw`). `docs/DEEPCW-V4.md`; needs a live
   check on air.
+- **The evidence extractor** (`[decode] extractor`, default `balanced`; CW v4 only;
+  `src/engine/callev.c`, `docs/EXTRACTOR.md`, 2026-12-01 at Dan's request): v4's
+  words as events — keyed time, their own offset and level, the network's rows
+  (`skim_decode_cw_v4_words` / `_take_word`, parsed from the SKIM_DCW4_WTAP
+  record) — into tracks, voices and turns; calls by free-ends CTC summed over
+  repeats (`skim_dcw4_kws_score`), the frequency's owner from CQ/TEST/TU vs
+  "<call> 5NN"/"R <call>"; its spots go to the station table, the TCI sinks and
+  the feed without the RBN gate. Presets fast / balanced / strict (how long a
+  call read once waits), `current` = the text extractor; `SKIM_EXTRACT`
+  overrides. CQWW 2026, 160 band-hours: held 1.2 % (W 1.1, text 28.1), recall
+  86.8 (W 81.1), bust 0.2 (W 3.0). `skimmer-callev-replay DIR` = the pipeline's
+  decisions on a word dump (`SKIM_CALLEV_TRACE`); gate `callev`.
 - **IQ sources: TCI, or HPSDR Protocol 1 direct** (Red Pitaya
   `sdr_receiver_hpsdr`, 48/96/192/384 kHz, clock ppm correction; the wire is
   RF-inverted and ingest conjugates — `docs/HPSDR-P1.md`). `skimmer-headless`
@@ -309,7 +321,7 @@ here; what was done and why is in git.
   the RTTY palette's ⚙ keeps its settings per browser over the
   [rtty_palette] defaults (Settings keeps open_on_spot only); CW v2 and
   DeepCW v1 are advanced choices.
-- **`meson test` = 51 gates** (DeepCW skips without the model, golden skips
+- **`meson test` = 54 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
   only with gfortran, `js8` only with C++20 + Boost headers). `headless-mock` runs
   the whole skimmer-headless on `[radio] type=mock` (no radio).

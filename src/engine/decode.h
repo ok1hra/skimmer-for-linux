@@ -28,6 +28,10 @@ typedef struct {
                                        * append text[] to the pane (the pane
                                        * ops carry it); extractor/spot/log
                                        * paths are unaffected */
+  guint64 word_id;                    /* CW v4 only, under SKIM_DCW4_WTAP:
+                                       * the word's record in that dump (0 =
+                                       * none). Other backends leave it
+                                       * unset — read it from cw-v4 only */
 } SkimDecode;
 
 /* --- pane ops (phase B: draft → final hybrid pane) --------------------------

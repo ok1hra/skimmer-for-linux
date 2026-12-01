@@ -418,6 +418,13 @@
               <small>for the bands that do not name one</small>
               <small class="warn" id="v4-warn">v4.0 DeepCW reads 3–5 dB deeper than v3 and far better in fading, at about three times its CPU on a busy band — see its compute check below</small>
               <small class="warn adv">DeepCW v1 has not been tested with this skimmer — no live or replay verdict</small></label>
+            <label>CW v4 extractor <select name="decode.extractor" data-default="balanced">
+              <option value="fast">Fast · q13 · held 1.6 %</option><option value="balanced">Balanced · q12 · held 1.2 %</option><option value="strict">Strict · q10 · held 1.2 %</option><option value="current">Current · text · held 28 %</option></select>
+              <small>who decides a v4 band's spots. The evidence extractor follows each station's voice (its own frequency
+              and level) and turns, weighs a call over its repeats and spots only the station that owns the frequency
+              (CQ, TEST, TU); its presets differ in how long a call read once waits for its proof. <b>held</b> = spots of
+              a pileup's caller on the runner's frequency, as a share of the stations spotted (CQ WW 2026, 160 band-hours,
+              against RBN; CW Skimmer 1.1 %). Current = the text extractor of before.</small></label>
             <label class="adv">v4 threads <input name="decode.v4_workers" inputmode="numeric" placeholder="0">
               <small>CW v4's inference threads; 0 = half the CPUs</small></label>
             <label class="adv check"><input type="checkbox" name="decode.v4_guard" data-default="true"> v4 load guard — when v4

@@ -40,6 +40,7 @@
 #pragma once
 
 #include "decode.h"
+#include "callev.h"
 
 G_BEGIN_DECLS
 
@@ -76,6 +77,15 @@ void skim_decode_cw_v4_stats(SkimCwV4Stats *out, gboolean reset_max);
  * channels carried in real time are this × step. 0 when the network is
  * not available. Blocks for secs. */
 double skim_decode_cw_v4_bench(guint threads, double secs);
+/* The evidence extractor's words (callev.h): a pipeline that runs it turns
+ * them on (counted: each pipeline on, then off when it goes). While on,
+ * every word that leaves a v4 decoder carries a word_id (SkimDecode) and
+ * waits under it, built from the same record SKIM_DCW4_WTAP writes; the
+ * pipeline takes it (yours: skim_callev_word_free or skim_callev_feed) —
+ * a word not taken within a minute is dropped. NULL: no such word. */
+void            skim_decode_cw_v4_words(gboolean on);
+SkimCallevWord *skim_decode_cw_v4_take_word(guint64 id);
+
 /* CW v4's step (s): a keyed channel's window cadence. */
 double skim_decode_cw_v4_step_s(void);
 

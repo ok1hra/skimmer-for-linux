@@ -11,6 +11,7 @@
 #ifndef SKIMMER_PIPELINE_H
 #define SKIMMER_PIPELINE_H
 
+#include "callev.h"
 #include <glib.h>
 #include "combiner.h"
 #include "decode.h"
@@ -170,6 +171,15 @@ typedef struct {
    * FALSE: the pipeline is byte for byte what it was. */
   gboolean     phased;
   const SkimCombinerConfig *phase;
+
+  /* CW v4 only: the evidence extractor (callev.h) decides the spots instead
+   * of the text extractor — v4's words with their timing, voice and
+   * posteriors; the feed, the TCI sinks and the station table get its
+   * decisions, the RBN gate and its hold are not used. ev_preset: how long a
+   * call waits for its proof. SKIM_EXTRACT=current|fast|balanced|strict
+   * overrides both. FALSE (and any other engine): byte for byte as before. */
+  gboolean     ev;
+  SkimCallevPreset ev_preset;
 } SkimPipelineConfig;
 
 typedef struct _SkimPipeline SkimPipeline;

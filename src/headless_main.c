@@ -3389,6 +3389,8 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
     .center_hz = b->centre_hz,
     .mode = rtty ? SKIM_PIPELINE_MODE_RTTY : SKIM_PIPELINE_MODE_CW,
     .cw_engine = cb->cw_engine,
+    .ev = c->ev,
+    .ev_preset = c->ev_preset,
     .decode_log_path = dlog,
     /* the local feed relays to the RBN's port; without it the RBN's alone —
      * RTTY too: each one's modes ([feed] telnet, rbn) write the line or not,

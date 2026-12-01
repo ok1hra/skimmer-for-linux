@@ -53,7 +53,9 @@ static const struct { const char *name; SkimSwitchKind kind; } KNOWN[] = {
   { "SKIM_DCW4_CALLREAD", B }, { "SKIM_DCW4_CALL_SEP", B }, { "SKIM_DCW4_DROP_P", B },
   { "SKIM_DCW4_BREAK", B },
   { "SKIM_DCW4_ISA", S }, { "SKIM_DCW4_WORKERS", S },
-  { "SKIM_DCW4_DEBUG", D },
+  { "SKIM_DCW4_DEBUG", D }, { "SKIM_DCW4_WTAP", D },
+  /* the evidence extractor (callev.c) */
+  { "SKIM_EXTRACT", B }, { "SKIM_CALLEV_TRACE", D },
   /* RTTY, channels, the tone splitter */
   { "SKIM_TONE_FOCUS", B }, { "SKIM_TONE_SPLIT", B }, { "SKIM_TS_RATIO", B },
   { "SKIM_TS_DEBUG", D }, { "SKIM_RTTY_DEBUG", D }, { "SKIM_FLOCK_DEBUG", D },
