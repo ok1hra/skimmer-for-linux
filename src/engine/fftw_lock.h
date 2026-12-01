@@ -2,7 +2,7 @@
  *
  * FFTW's planner is NOT thread-safe: fftw(f)_plan_* and fftw(f)_destroy_plan
  * share global planner state; only fftw(f)_execute on distinct plans may run
- * concurrently. One pipeline never noticed. Six (skimmer-headless, one per
+ * concurrently. One pipeline never noticed. Six (ionospotter, one per
  * band) build their channel banks on six engine threads at the first IQ
  * block — and crashed inside fftwf's planner (2026-09-29). Every plan
  * create/destroy in the engine takes this lock.

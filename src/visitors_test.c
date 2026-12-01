@@ -1,5 +1,5 @@
 /*
- * skimmer-visitors-test — the web page's visitors (src/headless/visitors.h)
+ * ionospotter-visitors-test — the web page's visitors (src/headless/visitors.h)
  * and the sign-in gate in front of the data (src/headless/web.c).
  *
  * The callsign check; the cookie: signed, its call, its age, another key's
@@ -11,7 +11,7 @@
  * one does not; free_from with loopback opens it again — but not through a
  * proxy.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <gio/gio.h>
 #include <glib/gstdio.h>

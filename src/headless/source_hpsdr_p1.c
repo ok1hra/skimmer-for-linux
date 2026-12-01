@@ -51,7 +51,7 @@
  * at its own rate and input; a phased band two (IN1, IN2) at its rate,
  * which share the board's hardware index, so the same pairer lines them up.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "source.h"
 
@@ -172,7 +172,7 @@ static guint16 radio_port(void) {
 /* ---- the streams we run (an orphan's trace) ---------------------------------- */
 
 static char *streams_path(void) {
-  return g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", "hpsdr-streams", NULL);
+  return g_build_filename(g_get_user_state_dir(), "ionospotter", "hpsdr-streams", NULL);
 }
 
 /* host's noted local port, 0 = none. */
@@ -701,7 +701,7 @@ static void try_start(P1 *p) {
     g_strlcpy(was, p->state, sizeof was);
     p1_state(p, "no free radio (%s) — trying again every minute", r.why->str);
     if (strcmp(was, p->state) != 0) {         /* once a reason, not every minute */
-      g_printerr("skimmer-headless: no free radio (%s)%s\n", r.why->str,
+      g_printerr("ionospotter: no free radio (%s)%s\n", r.why->str,
                  r.first_busy[0] ? " — another client streams from it; "
                                    "--take-over grabs the first busy one" : "");
     }

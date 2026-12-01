@@ -125,7 +125,7 @@ Debian trixie and Fedora ship it (`libonnxruntime1.21`, `onnxruntime` 1.26), Arc
 `extra` has 1.29, Ubuntu 24.04 has NONE — so the binary must run without it and
 the engine row says "not available" instead of failing. The model and its
 metadata are NOT in git: they resolve from
-`~/.local/share/skimmer-for-linux/models/deepcw/` with the AGPL notice beside
+`~/.local/share/ionospotter/models/deepcw/` with the AGPL notice beside
 them (the digest is recorded — sha256 `ef120799…fe02`). **Since 2026-10-22
 (headless product, F10) the pin is in code:** `src/headless/deepcw_model.c`
 fetches the files of e04/deepcw-engine at commit `8e264d2` on request
@@ -142,8 +142,8 @@ and installs them with the licence and a NOTICE. The model is never bundled
 API table, `CreateEnv` OK), `src/engine/decode_deepcw.c` behind the
 `SkimDecodeBackend` vtable, `SkimCwEngine` in `SkimPipelineConfig` +
 `SKIM_CW_ENGINE=v1|v2|deepcw` (the pipeline falls back to v2 with a
-warning when the runtime or the model is missing; `skimmer-replay` prints
-the engine in its header), gate `skimmer-deepcw-test` (the model sections run when `SKIM_ORT_LIB` +
+warning when the runtime or the model is missing; `ionospotter-replay` prints
+the engine in its header), gate `ionospotter-deepcw-test` (the model sections run when `SKIM_ORT_LIB` +
 `SKIM_DEEPCW_MODEL` resolve; exit 77 = SKIP otherwise). Design as built: 20-point
 Hann DFT per 4 samples on the 250 Hz channel (80 ms window, 16 ms hop —
 6.7 % time stretch, inside the model's speed range), bins −5..+5 kept per
@@ -206,7 +206,7 @@ job, a worker runs the model and leaves `logp` in the channel's mailbox,
 `process()` on the engine thread applies the commit rule (text order stays
 deterministic, no lock on the text path); one job per channel in flight,
 a queue > 256 jobs skips ticks with one warning; a channel freed with a job
-in flight is freed by the worker (refcount). `skimmer-replay` sets
+in flight is freed by the worker (refcount). `ionospotter-replay` sets
 `SKIM_DEEPCW_SYNC=1` so replays stay inline and bit-stable.
 App: Preferences → Decoding → **CW engine** ("Classical (v2)" / "DeepCW
 (neural)"), persisted `[decode] engine` = `v2|deepcw`, a change rebuilds
@@ -215,7 +215,7 @@ is available on this machine and, if not, why and where the model must be
 (`skim_decode_deepcw_available`, `..._model_path`); About's debug_info
 carries "CW engine: <resolved name>"; the app logs `app: pipeline engine
 <name>` at every pipeline build. The model sits at
-`~/.local/share/skimmer-for-linux/models/deepcw/model.onnx` (sha256
+`~/.local/share/ionospotter/models/deepcw/model.onnx` (sha256
 `ef120799…fe02`, `NOTICE` + the AGPL text beside it; not in git). Classical v2 stays the default.
 
 ## GPU
@@ -445,7 +445,7 @@ guard. Four rules keep it honest, each found by measurement:
    left open it fuses with whatever fragment the channel resumes on and
    validates as nothing — as it always did.
 
-**Measured** with `skimmer-replay`'s new harness (`SKIM_REPLAY_HOLDS`,
+**Measured** with `ionospotter-replay`'s new harness (`SKIM_REPLAY_HOLDS`,
 `SKIM_REPLAY_MUTE` to the sample, `SKIM_REPLAY_FROM/TO`; `SKIM_DEEPCW_ONLY`
 restricts inference to a band slice — a full 20 m contest band runs 0.1×
 realtime on the CPU, ~225 channels open at once): 37 synthetic overs laid
@@ -480,7 +480,7 @@ window behind a 64 ms prototype: after a strong mark the line stays over the
 bar for up to ~9 frames, so a strong station needs ~6 dits + 0.14 s of real
 silence — an operator who keys inside ~0.35 s of the over's end still loses
 the last word, as before. Smear compensation is the next lever if live shows
-it matters. Gate `skimmer-deepcw-test` 58 → 69 checks (sync 65): tail
+it matters. Gate `ionospotter-deepcw-test` 58 → 69 checks (sync 65): tail
 committed + word closed, no doubled seam, new word after the hold, control
 without `hold_begin` loses the call, a cut word adds nothing and stays open,
 and through the whole offline pipeline with a strong carrier beside the

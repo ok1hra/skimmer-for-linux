@@ -1,11 +1,11 @@
-# WSJT-X's FT8/FT4 decoders (Fortran) → skimmer-ft8d, a helper program like
-# skimmer-wsprd. VENDOR.md records the subset and why. The upstream files are
+# WSJT-X's FT8/FT4 decoders (Fortran) → ionospotter-ft8d, a helper program like
+# ionospotter-wsprd. VENDOR.md records the subset and why. The upstream files are
 # never patched: warnings are silenced here. Without a Fortran compiler (or
 # with -Dft8=disabled) nothing here is built and FT8 is simply not there.
 ft8_enabled = false
-skimmer_ft8d = disabler()
-skimmer_ft8code = disabler()
-skimmer_ft4code = disabler()
+ionospotter_ft8d = disabler()
+ionospotter_ft8code = disabler()
+ionospotter_ft4code = disabler()
 
 if add_languages('fortran', required : get_option('ft8'), native : false)
   ft8_enabled = true
@@ -43,18 +43,18 @@ if add_languages('fortran', required : get_option('ft8'), native : false)
     dependencies : [fftw3f_dep, m_dep],
     override_options : ['warning_level=0'])
 
-  skimmer_ft8d = executable('skimmer-ft8d', 'ft8d_main.f90',
+  ionospotter_ft8d = executable('ionospotter-ft8d', 'ft8d_main.f90',
     fortran_args : ft_args, include_directories : ft_inc,
     link_with : ft_lib, dependencies : [fftw3f_dep, m_dep],
     override_options : ['warning_level=0'], install : true)
 
   # Upstream's ft8code / ft4code (the channel tones of a message): test-only,
   # so the gates synthesize signals without an encoder of our own.
-  skimmer_ft8code = executable('skimmer-ft8code', 'ft8/ft8code.f90',
+  ionospotter_ft8code = executable('ionospotter-ft8code', 'ft8/ft8code.f90',
     fortran_args : ft_args, include_directories : ft_inc,
     link_with : ft_lib, dependencies : [fftw3f_dep, m_dep],
     override_options : ['warning_level=0'])
-  skimmer_ft4code = executable('skimmer-ft4code', 'ft4/ft4code.f90',
+  ionospotter_ft4code = executable('ionospotter-ft4code', 'ft4/ft4code.f90',
     fortran_args : ft_args, include_directories : ft_inc,
     link_with : ft_lib, dependencies : [fftw3f_dep, m_dep],
     override_options : ['warning_level=0'])

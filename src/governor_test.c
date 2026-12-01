@@ -1,5 +1,5 @@
 /*
- * skimmer-governor-test — what decodes when (src/headless/governor.h).
+ * ionospotter-governor-test — what decodes when (src/headless/governor.h).
  *
  * Adaptive RTTY: on at the start and tested at once (the partial minute of
  * the start not counted); a test at or under the limit turns it off until
@@ -14,7 +14,7 @@
  * The idle guard: bands without a spot for after_min parked (one stays),
  * tested every probe_every_min for probe_min, kept on when they spotted.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>

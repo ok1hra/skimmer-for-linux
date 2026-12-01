@@ -1,8 +1,8 @@
-/* service.h — skimmer-headless as a systemd user service.
+/* service.h — ionospotter as a systemd user service.
  *
- *   --install-service    writes ~/.config/systemd/user/skimmer-headless.service
+ *   --install-service    writes ~/.config/systemd/user/ionospotter.service
  *                        (ExecStart = this AppImage, or this binary) and an
- *                        empty ~/.config/skimmer-for-linux/headless.env, then
+ *                        empty ~/.config/ionospotter/headless.env, then
  *                        `systemctl --user daemon-reload`; it starts nothing
  *   --uninstall-service  `systemctl --user disable --now`, removes the unit,
  *                        daemon-reload; headless.env and the config stay
@@ -22,7 +22,7 @@
  * UDP receive buffer (skim_hd_rmem_max) is said too and, on a terminal,
  * offered with sudo — a yes runs it, nothing else does.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -30,7 +30,7 @@
 
 G_BEGIN_DECLS
 
-#define SKIM_HD_SERVICE "skimmer-headless"
+#define SKIM_HD_SERVICE "ionospotter"
 
 /* The unit text for exe (absolute) with config (NULL = the default). */
 char *skim_hd_service_unit(const char *exe, const char *config);
@@ -53,7 +53,7 @@ gboolean skim_hd_service_uninstall(GError **error);
  * --install-service offers to set it. */
 #define SKIM_HD_RMEM_WANT (16 * 1024 * 1024)
 #define SKIM_HD_RMEM_MIN  (8 * 1024 * 1024)
-#define SKIM_HD_SYSCTL_FILE "/etc/sysctl.d/90-skimmer-for-linux.conf"
+#define SKIM_HD_SYSCTL_FILE "/etc/sysctl.d/90-ionospotter.conf"
 glong       skim_hd_rmem_max(void);
 /* The command that sets it, now and at every boot (root: sudo). */
 const char *skim_hd_rmem_command(void);

@@ -3,7 +3,7 @@
  * JTTY is WSJT-X 3.3's asynchronous keyboard mode (4-GFSK, 31.25 Bd, 1.888 s
  * frames; no UTC cycles). Every JTTY dial (WSJT-X's frequency list) a
  * received band holds is decoded all the time: its 12 kHz USB audio
- * (digi_rx.c, as a stream) goes to skimmer-jttyd's stdin as it comes — WSJT-X's
+ * (digi_rx.c, as a stream) goes to ionospotter-jttyd's stdin as it comes — WSJT-X's
  * own receiver (vendor/wsjtx-jtty), one process a dial, kept running — and
  * the messages it prints grow in place (growing → complete, or expired when
  * no frame follows for ~8 s). A message that names its sender — "CQ … CALL",
@@ -12,7 +12,7 @@
  * grammar) before it shows a letter, so the call is taken as decoded; it must
  * still look like a callsign.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -39,7 +39,7 @@ extern const SkimJttyDial SKIM_JTTY_DIALS[];
 /* The dial's window lies inside 45 % of the rate around the receiver's centre. */
 gboolean skim_jtty_covers(double centre, double rate, double dial_hz);
 
-/* One line of skimmer-jttyd ("U id state freq snr start latest text"). */
+/* One line of ionospotter-jttyd ("U id state freq snr start latest text"). */
 typedef struct {
   gint64 id;
   int    state;                        /* 0 growing, 1 complete, 2 expired, 3 ended */

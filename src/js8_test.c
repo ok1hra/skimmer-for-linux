@@ -1,14 +1,14 @@
 /* js8_test.c — the js8 gate: JS8 beside the skimmer (src/headless/js8.c,
- * js8_unpack.c, digi_rx.c) with skimmer-js8d (vendor/js8call).
+ * js8_unpack.c, digi_rx.c) with ionospotter-js8d (vendor/js8call).
  *
  * The frames: WIFILT's js8-protocol.js unpacked these raw frames to these
  * fields (node, 2026-11-24) — ours must say the same; our packers make the
- * same raw frames. skimmer-js8d's lines, each kind of frame's sender, the
+ * same raw frames. ionospotter-js8d's lines, each kind of frame's sender, the
  * submodes, the dials a receiver takes. Then end to end: a JS8 station in
- * each submode (tones from upstream's own encoder, skimmer-js8code) in
+ * each submode (tones from upstream's own encoder, ionospotter-js8code) in
  * noise, in IQ at 48 and 192 kHz on its own jittered clock, through the
  * shift, the filters, the USB audio, every submode's UTC periods, the WAV
- * and skimmer-js8d (kept running, then once a period): each frame comes
+ * and ionospotter-js8d (kept running, then once a period): each frame comes
  * back at its frequency in its submode, a loud station BELOW the dial does
  * not (USB's mirror), each sender is a spot once a band in 10 min. With
  * every frame taken as deep: a call goes to the page first and to the feed
@@ -16,9 +16,9 @@
  * (which the run writes and the next one reads). Last, a decoder slower
  * than the periods: the waiting ones are skipped, counted.
  *
- * argv: SKIMMER-JS8D SKIMMER-JS8CODE
+ * argv: IONOSPOTTER-JS8D IONOSPOTTER-JS8CODE
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib/gstdio.h>
 #include <math.h>
@@ -473,7 +473,7 @@ static void slow(const char *dir) {
 
 int main(int argc, char **argv) {
   if (argc < 3) {
-    g_printerr("usage: %s SKIMMER-JS8D SKIMMER-JS8CODE\n", argv[0]);
+    g_printerr("usage: %s IONOSPOTTER-JS8D IONOSPOTTER-JS8CODE\n", argv[0]);
     return 2;
   }
   js8d = argv[1];
@@ -481,7 +481,7 @@ int main(int argc, char **argv) {
   spots = g_string_new(NULL);
   const char *only = g_getenv("SKIM_JS8_TEST_ONLY");      /* debugging: one part */
   if (!only || !strcmp(only, "frames")) { frames(); }
-  char *dir = g_dir_make_tmp("skimmer-js8-test-XXXXXX", NULL);
+  char *dir = g_dir_make_tmp("ionospotter-js8-test-XXXXXX", NULL);
   if (!only || !strcmp(only, "e2e")) {
     end_to_end(48000, TRUE, dir);
     end_to_end(192000, FALSE, dir);

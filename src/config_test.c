@@ -1,5 +1,5 @@
 /*
- * skimmer-config-test — headless.ini parsing (src/headless/config.h).
+ * ionospotter-config-test — headless.ini parsing (src/headless/config.h).
  *
  * The default ini parses to the defaults; a band names its modes (cw,
  * cw:deepcw, rtty) or none (cw with [decode] engine); host@ppm lists keep
@@ -7,7 +7,7 @@
  * malformed value stops the parse with a message that names it — the same
  * call a settings page validates with before it writes the file.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>
@@ -267,7 +267,7 @@ int main(void) {
           strcmp(c.feed_gate_mode, "on") == 0);
     check("record: both bands, minutes 0 → 10, the default dir",
           ok && g_strv_length(c.rec_bands) == 2 && strcmp(c.rec_bands[1], "40m") == 0 &&
-          c.rec_minutes == 10 && strcmp(c.rec_dir, "/var/tmp/skimmer-iq") == 0);
+          c.rec_minutes == 10 && strcmp(c.rec_dir, "/var/tmp/ionospotter-iq") == 0);
     check("no rtty= in [feed]: RTTY on the feed", ok && c.feed_rtty);
     skim_hd_config_clear(&c);
     check("[feed] rtty=false keeps the feed CW only",

@@ -2,9 +2,9 @@
 
 The WSPR decoder of K1JT's WSJT-X, `lib/wsprd/` — **we do not reimplement
 the decoder and we do not modify these sources** (warnings are silenced in
-`meson.build`, never patched). `skimmer-headless` writes one band's
+`meson.build`, never patched). `ionospotter` writes one band's
 2-minute cycle as a `.c2` file (complex, 375 samples/s, centred on dial +
-1500 Hz) and runs `skimmer-wsprd` (this `wsprd.c`, built here) on it.
+1500 Hz) and runs `ionospotter-wsprd` (this `wsprd.c`, built here) on it.
 
 ## Source of truth
 
@@ -21,12 +21,12 @@ the tarball's top level), except `osd_stub.c`, which is ours.
 
 ## What we build
 
-- **`skimmer-wsprd`** = `wsprd.c` + `wsprd_utils.c`, `wsprsim_utils.c`,
+- **`ionospotter-wsprd`** = `wsprd.c` + `wsprd_utils.c`, `wsprsim_utils.c`,
   `nhash.c`, `tab.c`, `fano.c`, `jelinek.c` (`metric_tables.c` is
   `#include`d by wsprd.c), linked with fftw3f.
 - **`osd_stub.c`** (ours) stands in for `osdwspr.f90` (+ `../indexx.f90`):
   the ordered-statistics decoder is Fortran, and wsprd calls it only with
-  `-o N` — off by default, and skimmer-headless never passes it. So the
+  `-o N` — off by default, and ionospotter never passes it. So the
   build needs no Fortran compiler and the AppImage no libgfortran. The cost
   is the OSD's few extra decodes of calls already in the hash table.
 - **`wsprd-enc`** (a static library of the same utils) gives the `wspr`

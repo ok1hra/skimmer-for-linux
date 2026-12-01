@@ -1,5 +1,5 @@
 /* rp_agent_test.c — the rp-agent gate: the skimmer's Red Pitaya agent
- * (rp/agent/skimmer-rp.c, built for this machine) in --sim on two loopback
+ * (rp/agent/ionospotter-rp.c, built for this machine) in --sim on two loopback
  * addresses, driven by the engine's own HPSDR P1 client (docs/REDPITAYA.md).
  *
  *   - a plain discovery is Pavel Demin's reply byte for byte (no marker), an
@@ -19,9 +19,9 @@
  *     one side starts a new epoch on both, aligned again; an unmarked stream
  *     keeps Pavel's C&C, and a paired start beside it never resets it
  *
- * Usage: skimmer-rp-agent-test PATH/TO/skimmer-rp-host
+ * Usage: ionospotter-rp-agent-test PATH/TO/ionospotter-rp-host
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <arpa/inet.h>
 #include <gio/gio.h>
@@ -372,7 +372,7 @@ static void check_paired(void) {
 
 int main(int argc, char **argv) {
   if (argc < 2) {
-    fprintf(stderr, "usage: skimmer-rp-agent-test PATH/TO/skimmer-rp-host [--sim|--sim-skrf]\n");
+    fprintf(stderr, "usage: ionospotter-rp-agent-test PATH/TO/ionospotter-rp-host [--sim|--sim-skrf]\n");
     return 2;
   }
   agent = argv[1];

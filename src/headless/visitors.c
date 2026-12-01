@@ -1,4 +1,4 @@
-/* visitors.c — see visitors.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* visitors.c — see visitors.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "visitors.h"
 
 #include "json.h"

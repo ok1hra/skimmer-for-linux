@@ -1,5 +1,5 @@
 /*
- * skimmer-split-test — offline gate for the per-channel tone splitter.
+ * ionospotter-split-test — offline gate for the per-channel tone splitter.
  *
  * Two CW stations inside ONE 125 Hz channel beat in the envelope and mutate
  * both calls (live-caught 2026-07-15, the 14036 slot). The splitter must:
@@ -16,7 +16,7 @@
  *
  * Synthesis helpers follow src/cw_test.c (same house style).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>

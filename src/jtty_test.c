@@ -1,12 +1,12 @@
-/* jtty_test.c — the jtty gate: WSJT-X's own modulator (skimmer-sjtty) makes a
+/* jtty_test.c — the jtty gate: WSJT-X's own modulator (ionospotter-sjtty) makes a
  * JTTY transmission, it goes up into a band's IQ (96 kHz, the dial 20 kHz
- * above the centre, as USB), through digi_rx's stream and skimmer-jttyd, and
+ * above the centre, as USB), through digi_rx's stream and ionospotter-jttyd, and
  * the sender comes back as a spot at the dial + its audio frequency. Also the
  * helper's line and the sender's patterns.
  *
- *   skimmer-jtty-test <skimmer-jttyd> <skimmer-sjtty>
+ *   ionospotter-jtty-test <ionospotter-jttyd> <ionospotter-sjtty>
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <glib/gstdio.h>
@@ -36,7 +36,7 @@ static void on_spot(const char *call, double freq_hz, int snr_db, gboolean cq, c
 }
 
 int main(int argc, char **argv) {
-  if (argc < 3) { g_printerr("usage: %s <skimmer-jttyd> <skimmer-sjtty>\n", argv[0]); return 2; }
+  if (argc < 3) { g_printerr("usage: %s <ionospotter-jttyd> <ionospotter-sjtty>\n", argv[0]); return 2; }
   SkimJttyUpdate u;
   check("the helper's line read: id, state, freq, snr, start, latest, text",
         skim_jtty_parse_line("U 7 1 1498.500 -11 0.500667 8.053333 CQ CQ DE OK1HRA OK1HRA K", &u) &&

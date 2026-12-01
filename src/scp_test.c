@@ -1,5 +1,5 @@
 /*
- * skimmer-scp-test — offline gate for the MASTER.SCP updater (gh#15).
+ * ionospotter-scp-test — offline gate for the MASTER.SCP updater (gh#15).
  *
  * A mock of supercheckpartial.com on 127.0.0.1 (GThreadedSocketService, plain
  * HTTP/1.1) and a fake clock. Proven here:
@@ -377,7 +377,7 @@ int main(void) {
   check("fresh install: the dictionary is live (no reconnect)",
         skim_callsign_dict_size() == 24000 && skim_callsign_dict_has("OK0AAA"));
   check("User-Agent names the software and its version; first GET unconditional",
-        g_str_has_prefix(mock.last_ua, "skimmer-for-linux/" SKIMMER_VERSION) &&
+        g_str_has_prefix(mock.last_ua, "ionospotter/" SKIMMER_VERSION) &&
         mock.last_inm[0] == '\0');
   check("state file written beside the dictionary", g_file_test(state, G_FILE_TEST_EXISTS));
 

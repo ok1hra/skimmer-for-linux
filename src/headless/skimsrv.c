@@ -1,4 +1,4 @@
-/* skimsrv.c — see skimsrv.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* skimsrv.c — see skimsrv.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "skimsrv.h"
 
 #include "json.h"

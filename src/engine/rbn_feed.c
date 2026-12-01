@@ -32,7 +32,7 @@
 #include <math.h>
 #include <string.h>
 
-#define RBN_GREETING "skimmer-for-linux telnet feed\r\n"
+#define RBN_GREETING "ionospotter telnet feed\r\n"
 #define RBN_PROMPT   "Please enter your call: "
 
 /* Cross-source dedup: the pipeline's own re-spot interval and a little more

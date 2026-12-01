@@ -11,7 +11,7 @@
  *
  * SKIM_CPU_SYSFS (the gate's stand-in) replaces /sys/devices/system/cpu.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

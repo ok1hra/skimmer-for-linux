@@ -1,7 +1,7 @@
-/* discovery.h — skimmer-headless instances finding each other on the LAN.
+/* discovery.h — ionospotter instances finding each other on the LAN.
  *
  * Every instance answers a UDP broadcast on SKIM_HD_DISCOVERY_PORT: the
- * request is the datagram "SKIMMER? 1", the answer "SKIMMER 1 {json}" with
+ * request is the datagram "IONOSPOTTER? 1", the answer "IONOSPOTTER 1 {json}" with
  * what the owner says about itself (name, version, call, role, ports,
  * bands — headless_main.c). The sockets set SO_REUSEADDR, so several
  * instances on one machine all hear a broadcast.
@@ -9,7 +9,7 @@
  * $SKIM_DISCOVERY_PORT moves both sides elsewhere (the gates, so they never
  * meet the real instances on the LAN).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

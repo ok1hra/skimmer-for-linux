@@ -1,6 +1,6 @@
 # One station, several PCs: hub, workers and peers
 
-One skimmer-headless can be the station's single point of contact — one
+One ionospotter can be the station's single point of contact — one
 telnet feed, one RBN port, one call — while the decoding runs on several
 PCs, and while other skimmers' spots join in.
 
@@ -96,7 +96,7 @@ it did before (`skim_rbn_feed_spot_external`).
 
 Every instance answers a UDP broadcast on port 8075 with its name, role
 (solo, hub, worker), call, ports and bands (`headless/discovery.h`).
-`skimmer-headless --find-skimmers` lists them, and so does Settings →
+`ionospotter --find-spotters` lists them, and so does Settings →
 Skimmers on the LAN. A worker with `host=auto` takes the hub that names it
 in its bands, else the first instance that runs a hub server.
 

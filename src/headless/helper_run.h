@@ -1,7 +1,7 @@
-/* helper_run.h — run a decoder helper (skimmer-ft8d, skimmer-wsprd) and
+/* helper_run.h — run a decoder helper (ionospotter-ft8d, ionospotter-wsprd) and
  * read what it prints.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -15,7 +15,7 @@ G_BEGIN_DECLS
 gboolean skim_hd_helper_run(const char *const *argv, const char *cwd, const char *name,
                             GCancellable *cancel, char **out, GError **error);
 
-/* A helper kept running between jobs (skimmer-js8d --serve: its decoder
+/* A helper kept running between jobs (ionospotter-js8d --serve: its decoder
  * state carries from one period to the next). Started on the first ask at
  * nice 10 in cwd, dies with the skimmer; ask writes one line to its stdin
  * and returns (in *out) the lines it prints up to a line equal to `end`,

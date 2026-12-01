@@ -1,5 +1,5 @@
 #!/bin/sh
-# skimmer-phase-bench on a synthetic pair (skimmer-phase-test --write-pair:
+# ionospotter-phase-bench on a synthetic pair (ionospotter-phase-test --write-pair:
 # a wideband interferer 30 dB over the noise, four stations): the report is
 # the same byte for byte on a second run (the CPU line aside), the lag it
 # measures is 0, and MVDR's floor drop and station gain are what the
@@ -9,9 +9,9 @@ set -eu
 B=$1
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-"$B/skimmer-phase-test" --write-pair "$T/a.cf32" "$T/b.cf32" 30
-"$B/skimmer-phase-bench" "$T/a.cf32" "$T/b.cf32" --csv "$T/1.csv" > "$T/1.txt"
-"$B/skimmer-phase-bench" "$T/a.cf32" "$T/b.cf32" --csv "$T/2.csv" > "$T/2.txt"
+"$B/ionospotter-phase-test" --write-pair "$T/a.cf32" "$T/b.cf32" 30
+"$B/ionospotter-phase-bench" "$T/a.cf32" "$T/b.cf32" --csv "$T/1.csv" > "$T/1.txt"
+"$B/ionospotter-phase-bench" "$T/a.cf32" "$T/b.cf32" --csv "$T/2.csv" > "$T/2.txt"
 cat "$T/1.txt"
 grep -v '^CPU' "$T/1.txt" > "$T/1n.txt"
 grep -v '^CPU' "$T/2.txt" > "$T/2n.txt"

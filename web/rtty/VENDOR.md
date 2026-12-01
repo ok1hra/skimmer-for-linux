@@ -16,5 +16,5 @@ used unchanged by the waterfall's RTTY palette (`web/rtty-palette.js`):
 - License: GPL-3.0, the same as this project.
 
 Do not edit these files here: a fix goes to WIFILT first and is copied back
-(same policy as `vendor/wdsp`). What is the skimmer's own — the audio
+(same policy as `vendor/wdsp`). What is IonoSpotter's own — the audio
 source, tuning, settings — lives in `web/rtty-palette.js`.

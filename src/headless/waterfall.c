@@ -1,4 +1,4 @@
-/* waterfall.c — see waterfall.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* waterfall.c — see waterfall.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "waterfall.h"
 
 #include <fftw3.h>

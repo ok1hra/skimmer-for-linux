@@ -1,9 +1,9 @@
-# WSJT-X 3.3's JTTY receiver (Fortran) → skimmer-jttyd, a helper fed a dial's
+# WSJT-X 3.3's JTTY receiver (Fortran) → ionospotter-jttyd, a helper fed a dial's
 # audio on stdin as long as it runs (JTTY is asynchronous: no cycles). The
 # upstream files are never patched: warnings are silenced here. Built with
 # the FT8 helper (the same Fortran compiler; -Dft8=disabled leaves both out).
-skimmer_jttyd = disabler()
-skimmer_sjtty = disabler()
+ionospotter_jttyd = disabler()
+ionospotter_sjtty = disabler()
 
 if ft8_enabled
   jt_args = ['-w', '-O2', '-fno-second-underscore', '-ffree-line-length-none',
@@ -27,14 +27,14 @@ if ft8_enabled
     override_options : ['warning_level=0'])
 
   # the helper: ours, in C, on the receive context's C entry points
-  skimmer_jttyd = executable('skimmer-jttyd', 'jttyd_main.c',
+  ionospotter_jttyd = executable('ionospotter-jttyd', 'jttyd_main.c',
     c_args : ['-w'], link_with : jt_lib, link_language : 'fortran',
     dependencies : [fftw3f_dep, m_dep],
     override_options : ['warning_level=0'], install : true)
 
   # upstream's sjtty (a message as a JTTY WAV, with noise): test-only, so the
   # gate synthesizes signals with WSJT-X's own modulator
-  skimmer_sjtty = executable('skimmer-sjtty', 'jtty/sjtty.f90', 'wavhdr.f90', 'gran.c', 'ft8/watterson.f90',
+  ionospotter_sjtty = executable('ionospotter-sjtty', 'jtty/sjtty.f90', 'wavhdr.f90', 'gran.c', 'ft8/watterson.f90',
     fortran_args : jt_args, c_args : ['-w'], include_directories : jt_inc,
     link_with : jt_lib, dependencies : [fftw3f_dep, m_dep],
     override_options : ['warning_level=0'])

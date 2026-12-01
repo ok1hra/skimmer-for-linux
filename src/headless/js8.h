@@ -4,7 +4,7 @@
  * decoded in all JS8 submodes at once — normal (15 s), fast (10 s), turbo
  * (6 s), slow (30 s) — from one front end (digi_rx.c: the dial's 12 kHz USB
  * audio cut into each submode's UTC periods). Each period goes as a WAV to
- * skimmer-js8d (JS8Call-improved's decoder, vendor/js8call): one process a
+ * ionospotter-js8d (JS8Call-improved's decoder, vendor/js8call): one process a
  * dial kept running (--serve), so the decoder's soft combining sees the
  * dial's earlier periods, or one run a period. A frame that names its
  * sender (heartbeat/CQ, compound, directed — js8_unpack.h) is a spot, once
@@ -18,7 +18,7 @@
  * calls confirmed on JS8 in the last 90 days (<dir>/js8-known.tsv). A clean
  * frame's call is confirmed by itself.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -38,7 +38,7 @@ G_BEGIN_DECLS
 #define SKIM_JS8_KNOWN_DAYS  90         /* js8-known.tsv keeps a call this long  */
 
 /* The submodes by index 0..3 (the config's bits) and JS8's own number
- * (0 normal, 1 fast, 2 turbo, 4 slow — skimmer-js8d's -m). */
+ * (0 normal, 1 fast, 2 turbo, 4 slow — ionospotter-js8d's -m). */
 #define SKIM_JS8_M_NORMAL (1u << 0)
 #define SKIM_JS8_M_FAST   (1u << 1)
 #define SKIM_JS8_M_TURBO  (1u << 2)
@@ -79,7 +79,7 @@ typedef struct {
   gboolean confirmed;                  /* the call may go to the feed           */
 } SkimJs8Decode;
 
-/* One line of skimmer-js8d ("HHMMSS SUB SNR DT FREQ TYPE QUALITY RAW"):
+/* One line of ionospotter-js8d ("HHMMSS SUB SNR DT FREQ TYPE QUALITY RAW"):
  * fills snr/dt/df/type/quality/raw/sub and f (unpacked); FALSE for
  * anything else (<DecodeFinished>, junk, a submode not of the 4). */
 gboolean skim_js8_parse_line(const char *line, SkimJs8Decode *out);

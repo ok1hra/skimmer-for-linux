@@ -1,7 +1,7 @@
-# Skimmer for Linux: slabé CW signály, srovnání s literaturou a plán zlepšení
+# IonoSpotter: slabé CW signály, srovnání s literaturou a plán zlepšení
 
 > Analýza konvenčního dekodéru **v2** (`src/engine/decode_cw_v2.c`, commit `463a5d7`, 2026-10-25) projektu
-> [ok1hra/skimmer-for-linux](https://github.com/ok1hra/skimmer-for-linux). DeepCW je záměrně vynechán.
+> [ok1hra/ionospotter](https://github.com/ok1hra/ionospotter). DeepCW je záměrně vynechán.
 > Vložil Dan OK1HRA, 2026-11-05. Analýza vychází ze čtení kódu, nic se **nesestavovalo ani nespouštělo**. Odhady v dB jsou teoretické a musí je potvrdit replay.
 
 ### Definice SNR použité v textu
@@ -140,7 +140,7 @@ tvrdá ztráta (WEAK-SIGNAL.md: +10 dB soused 200 Hz = 19 % značek). Narrow pat
 ## 5. Plán zlepšení (pořadí = poměr přínos / riziko)
 
 Konvence projektu: každá změna za přepínačem `SKIM_*` (výchozí off), golden gate byte-identický při vypnutí,
-rozhodnutí na `skimmer-replay` → `tap-score.py` a „L of R“ v binech R-SNR (< 5, 5–10, 10–15 dB),
+rozhodnutí na `ionospotter-replay` → `tap-score.py` a „L of R“ v binech R-SNR (< 5, 5–10, 10–15 dB),
 pak noc v skimmer-compare. Měřit vždy **recall slabých binů a busty zvlášť**.
 
 ### Krok 0 — Rozložit ztráty (měření, bez změny chování). Předpoklad všeho.
@@ -274,7 +274,7 @@ a 4 (rychlost) oracle nepotvrdil, jsou na konci. Krok 7 je nejrizikovější.
 ## 7. Výsledek kroku 0.1 a 0.2 (2026-11-06)
 
 **Metoda.** Nahrávky 1 a 2 (`hd-*-20261015-210146Z`, `hd-*-20261016-124545Z`, 30/20/40 m, 14 h každá),
-celý replay přes `skimmer-replay` → `skimmer-tap-replay` (živá politika) → `tap-score.py`, R = session
+celý replay přes `ionospotter-replay` → `ionospotter-tap-replay` (živá politika) → `tap-score.py`, R = session
 20261013-183853. Oracle je jen měřicí kód za `SKIM_ORACLE=<soubor>` + `SKIM_ORACLE_MODE` (`src/engine/oracle.h`,
 bez nich golden gate byte-identický). Pravdu staví `skimmer-compare/oracle-truth.py`: každý R spot je interval
 [t − 30 s, t + 5 s] a nosná se dohledá v IQ (1 Hz periodogram přes 30 s, vrchol v ±55 Hz od R, protože R hlásí
@@ -461,7 +461,7 @@ značku a okno. Soused ze slovníku byl stejně dobrý nebo lepší (nalezení z
    generují a jak se nalezení ověří opakováním — to už je krok 5 sám, měřitelný tap-replayem a compare.
 
 ## Zdroje
-- Repozitář: https://github.com/ok1hra/skimmer-for-linux (`src/engine/decode_cw_v2.c`, `pipeline.c`,
+- Repozitář: https://github.com/ok1hra/ionospotter (`src/engine/decode_cw_v2.c`, `pipeline.c`,
   `channelizer.c`, `tone_split.c`, `docs/WEAK-SIGNAL.md`, `docs/LIVE-AIR.md`)
 - E. L. Bell, NPS 1977 – https://apps.dtic.mil/sti/pdfs/ADA046503.pdf ; DTIC ADA051001
 - AG1LE: Bayesovský dekodér a rady VE3NEA – https://ag1le.blogspot.com/2013/01/towards-bayesian-morse-decoder.html

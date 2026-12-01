@@ -8,14 +8,14 @@
  * part itself. The tables are parsed from the resource's JS once. A new
  * special case in dxcc_prefix_aliases.js needs its line here too.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "headless/dxcc.h"
 
 #include <gio/gio.h>
 #include <string.h>
 
-#define RES "/skimmer-for-linux/web/map/"
+#define RES "/ionospotter/web/map/"
 
 typedef struct { char *prefix, *name, *also; } Dxcc;
 

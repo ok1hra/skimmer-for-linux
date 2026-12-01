@@ -1,5 +1,5 @@
 /*
- * skimmer-rbn-test — offline gate for M6: the RBN telnet feed.
+ * ionospotter-rbn-test — offline gate for M6: the RBN telnet feed.
  *
  * Units (a local telnet sink against the feed alone):
  *   - login handshake (banner, prompt, hello), the answer to SKIMMER/SETT,
@@ -45,7 +45,7 @@
  * feed's events), and the tap replayed through skim_pipeline_tap_* must
  * write the tap back byte for byte and the same rows again.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <gio/gio.h>
 #include <locale.h>
@@ -464,7 +464,7 @@ static gboolean rows_equiv(const char *a_path, const char *b_path, guint *n_out)
   return ok;
 }
 
-/* Replay a tap through a fresh OFFLINE pipeline the way skimmer-tap-replay
+/* Replay a tap through a fresh OFFLINE pipeline the way ionospotter-tap-replay
  * does (header → tap_begin, T → tap_text, R → tap_reset). */
 static guint tap_replay(const char *tap, const char *tap_out, const char *rows_out,
                         SkimRbnFeed *f) {

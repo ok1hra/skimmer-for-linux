@@ -5,7 +5,7 @@
  * program and is not shipped with it: it comes from its own repository at
  * ONE fixed commit, every file checked against its sha256 here, into the
  * place the engine looks (skim_decode_deepcw_model_path(): $SKIM_DEEPCW_MODEL,
- * else ~/.local/share/skimmer-for-linux/models/deepcw/model.onnx), with
+ * else ~/.local/share/ionospotter/models/deepcw/model.onnx), with
  * the metadata, the licence and a NOTICE saying where it came from beside
  * it. A download is held in memory until every file passed its check, and
  * each file lands by an atomic rename — a failed or cancelled fetch leaves
@@ -14,7 +14,7 @@
  * GLib + libcurl; blocking — run it on a worker thread where a main loop
  * must not wait.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

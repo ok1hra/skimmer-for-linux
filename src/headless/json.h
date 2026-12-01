@@ -1,10 +1,10 @@
-/* json.h — the one JSON string escape skimmer-headless's bodies use, and a
+/* json.h — the one JSON string escape ionospotter's bodies use, and a
  * small bounded reader for the JSON it fetches (no JSON library).
  *
  * Quote, backslash and control characters escaped, UTF-8 passed through
  * (g_strescape octal-escapes it — not JSON).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

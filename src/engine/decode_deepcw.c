@@ -176,7 +176,7 @@ void skim_decode_deepcw_reset(void) {
 char *skim_decode_deepcw_model_path(void) {
   const char *env = g_getenv("SKIM_DEEPCW_MODEL");
   if (env && env[0]) { return g_strdup(env); }
-  return g_build_filename(g_get_user_data_dir(), "skimmer-for-linux",
+  return g_build_filename(g_get_user_data_dir(), "ionospotter",
                           "models", "deepcw", "model.onnx", NULL);
 }
 

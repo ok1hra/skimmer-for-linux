@@ -12,7 +12,7 @@
  * radio's clock error), each checked to hold digits, commas, a dot — never
  * [User] (the operator's name, call, QTH) or anything else of the file.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

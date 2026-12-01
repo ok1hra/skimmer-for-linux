@@ -11,7 +11,7 @@
  * The table of known switches must follow the engine: the switches gate
  * compares it with every SKIM_ name the sources read.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

@@ -1,18 +1,18 @@
 /* ft8_test.c — the ft8 gate: FT8/FT4 beside the skimmer (src/headless/ft8.c).
- * The dials a receiver takes; skimmer-ft8d's lines and the sender of each
+ * The dials a receiver takes; ionospotter-ft8d's lines and the sender of each
  * kind of message; then end to end — FT8 and FT4 signals (tones from
  * upstream's ft8code / ft4code) in noise, in IQ at 48 and 192 kHz on its
  * own jittered clock, through the shift, the two filters, the USB audio,
- * the capture at the UTC cycle, the WAV and skimmer-ft8d: each message
+ * the capture at the UTC cycle, the WAV and ionospotter-ft8d: each message
  * comes back at its frequency, DT and SNR; a strong station BELOW the dial
  * does not (it would be the USB audio's mirror); each sender is a spot
  * once (a second cycle of the same is folded) at dial + its audio
  * frequency. Last, a decoder slower than the cycles: the waiting cycles are
  * skipped, counted, and the newest one is decoded.
  *
- * argv: SKIMMER-FT8D SKIMMER-FT8CODE SKIMMER-FT4CODE
+ * argv: IONOSPOTTER-FT8D IONOSPOTTER-FT8CODE IONOSPOTTER-FT4CODE
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib/gstdio.h>
 #include <math.h>
@@ -286,7 +286,7 @@ static void slow(const char *dir) {
 
 int main(int argc, char **argv) {
   if (argc < 4) {
-    g_printerr("usage: %s SKIMMER-FT8D SKIMMER-FT8CODE SKIMMER-FT4CODE\n", argv[0]);
+    g_printerr("usage: %s IONOSPOTTER-FT8D IONOSPOTTER-FT8CODE IONOSPOTTER-FT4CODE\n", argv[0]);
     return 2;
   }
   ft8d = argv[1];
@@ -301,7 +301,7 @@ int main(int argc, char **argv) {
         !skim_ft8_covers(21045500, 96000, 21140000, 200, 3500));
   check("… but 21074 FT8 is", skim_ft8_covers(21045500, 96000, 21074000, 200, 3500));
 
-  /* skimmer-ft8d's lines */
+  /* ionospotter-ft8d's lines */
   SkimFt8Decode d;
   check("an FT8 line",
         skim_ft8_parse_line("181500 -12  0.3 1234 ~  CQ OK1HRA JO70                          ", &d) &&

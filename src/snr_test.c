@@ -1,5 +1,5 @@
 /*
- * skimmer-snr-test — the shadow SNR meter (engine/snr_meter.h) against its
+ * ionospotter-snr-test — the shadow SNR meter (engine/snr_meter.h) against its
  * definition: a keyed carrier of known SNR_2500 = P_key_down / (N0 · 2500 Hz)
  * in white noise, through the CW channelizer, reads back within tolerance —
  *   from -10 to +40 dB (the old env_hi/env_lo topped out near 30)
@@ -8,7 +8,7 @@
  *   off the channel centre (the ±0.24 · spacing a decode may sit at)
  *   Es/N0_dot = SNR_2500 + 21.8 dB at 20 WPM
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>

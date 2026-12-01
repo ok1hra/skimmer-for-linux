@@ -1,5 +1,5 @@
 /*
- * skimmer-hpsdr-test — offline gate for the HPSDR Protocol 1 client. No
+ * ionospotter-hpsdr-test — offline gate for the HPSDR Protocol 1 client. No
  * radio, no GUI.
  *
  * Runs an in-process mock of Pavel Demin's Red Pitaya sdr-receiver-hpsdr
@@ -33,7 +33,7 @@
  *     tone arrives on RX r's callback only — and more receivers than the
  *     radio has are refused.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>
@@ -281,7 +281,7 @@ static guint16 client_port_guess(void) {
 }
 
 int main(void) {
-  printf("=== skimmer-hpsdr-test — mock sdr-receiver-hpsdr on 127.0.0.1 ===\n");
+  printf("=== ionospotter-hpsdr-test — mock sdr-receiver-hpsdr on 127.0.0.1 ===\n");
   m_fd = socket(AF_INET, SOCK_DGRAM, 0);
   struct sockaddr_in a = { .sin_family = AF_INET,
                            .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };

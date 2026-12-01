@@ -1,5 +1,5 @@
 // jtty-palette.js — the JTTY palette over the waterfall: what the skimmer
-// decodes on a JTTY dial (skimmer-jttyd — WSJT-X 3.3's own receiver, every
+// decodes on a JTTY dial (ionospotter-jttyd — WSJT-X 3.3's own receiver, every
 // message of the calling window, 1200–1800 Hz above the dial), shown with
 // WIFILT's receive log (web/jtty/jtty-rxlog.js, unchanged): a line a message
 // — UTC, SNR, audio Hz, text — growing in place while its frames arrive.

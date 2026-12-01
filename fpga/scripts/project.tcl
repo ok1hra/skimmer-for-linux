@@ -138,7 +138,7 @@ set_property VERILOG_DEFINE {TOOL_VIVADO} [current_fileset]
 set_property STRATEGY Flow_PerfOptimized_high [get_runs synth_1]
 set_property STRATEGY Performance_ExploreWithRemap [get_runs impl_1]
 
-# skimmer-for-linux: a project's own run settings, after the strategies
+# ionospotter: a project's own run settings, after the strategies
 # (which reset the steps' properties) — VENDOR.md
 if {[file exists projects/$project_name/runs.tcl]} {
   source projects/$project_name/runs.tcl

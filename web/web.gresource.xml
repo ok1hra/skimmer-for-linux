@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
-  <!-- skimmer-headless's web page: static, draws from the JSON endpoints -->
-  <gresource prefix="/skimmer-for-linux/web">
+  <!-- ionospotter's web page: static, draws from the JSON endpoints -->
+  <gresource prefix="/ionospotter/web">
     <file>index.html</file>
     <file>app.css</file>
     <file>app.js</file>

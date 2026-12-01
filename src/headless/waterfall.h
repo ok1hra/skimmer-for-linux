@@ -35,7 +35,7 @@
  * unacknowledged: a slow link gets fewer, longer-averaged rows instead of
  * a growing queue. At most SKIM_WF_MAX_VIEWERS viewers at once.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

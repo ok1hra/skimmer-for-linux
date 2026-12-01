@@ -6,7 +6,7 @@
  * and read back at the start, so a restart does not empty the page. The
  * file is tab-separated, a spot a line, oldest first:
  *
- *   # skimmer-headless spots 1
+ *   # ionospotter spots 1
  *   1763583012  7046500.0  OK1MCK  CW  41  25  (source: empty = this skimmer)
  *
  * and a phased band's spot one field more: what phasing gave it, dB over
@@ -17,7 +17,7 @@
  * A line that does not read is skipped; a spot older than keep_s (or more
  * than five minutes ahead of the clock) is not taken back. Thread-safe.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

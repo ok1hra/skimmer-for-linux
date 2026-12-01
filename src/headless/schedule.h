@@ -16,7 +16,7 @@
  * 24:00, so night is the whole day; where it does not set, the other way.
  * A window as long as a day or longer is the whole day; A = B (UTC) too.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

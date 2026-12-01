@@ -10,7 +10,7 @@
  * Blocks leave at the wall-clock pace of the configured rate, so the feed's
  * settle timers (monotonic clock) see the same time as on air.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "source.h"
 

@@ -130,7 +130,7 @@ SkimOrt *skim_ort_open(const char *lib_override, GError **error) {
     return NULL;
   }
   OrtEnv *oenv = NULL;
-  OrtStatus *st = api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "skimmer", &oenv);
+  OrtStatus *st = api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "ionospotter", &oenv);
   if (take_status(api, st, error, "CreateEnv")) {
     dlclose(dl);
     return NULL;

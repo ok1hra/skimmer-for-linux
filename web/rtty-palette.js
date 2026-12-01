@@ -248,7 +248,7 @@ const RttyPal = (() => {
         <label title="unshift on space: letters again after a space"><input type="checkbox" data-p="usos"> USOS</label>
         <label title="a second decoder that averages each bit and holds the rhythm"><input type="checkbox" data-p="second_decoder"> DEC 2</label>
         <label title="hear the audio while it decodes"><input type="checkbox" data-p="sound"> sound</label>
-        <button type="button" class="rp-pill rp-def" title="forget this browser's choices: the skimmer's settings again">defaults</button>
+        <button type="button" class="rp-pill rp-def" title="forget this browser's choices: IonoSpotter's settings again">defaults</button>
       </div>
       <div class="rp-scope" title="the audio, 45.45 Bd / 170 Hz: green mark, red space; click to put a pair on the markers">
         <div class="rp-live"><canvas width="1024" height="81"></canvas></div>

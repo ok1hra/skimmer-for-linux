@@ -1,5 +1,5 @@
 /*
- * skimmer-tci-test — offline gate for the TCI client (M1). No radio, no GUI.
+ * ionospotter-tci-test — offline gate for the TCI client (M1). No radio, no GUI.
  *
  * Runs a mock TCI server (libwebsockets, the sdr-for-linux wire dialect) on
  * 127.0.0.1:40124 and drives skim_tci_client against it:
@@ -27,7 +27,7 @@
  *     with ANOTHER rate and never starts IQ produces the "server runs IQ at
  *     X Hz (asked for Y)" line and the 3 s "no IQ block" warning.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <libwebsockets.h>

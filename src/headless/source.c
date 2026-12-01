@@ -1,4 +1,4 @@
-/* source.c — see source.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* source.c — see source.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "source.h"
 
 SkimIqSource *skim_iq_source_new(const SkimHdConfig *cfg, gboolean take_over,

@@ -1,4 +1,4 @@
-/* hub.c — see hub.h. Part of skimmer-for-linux. GPL-3.0-or-later.
+/* hub.c — see hub.h. Part of IonoSpotter. GPL-3.0-or-later.
  *
  * The accept side is a GThreadedSocketService on the hub's own context
  * thread; each connection runs in a service thread of its own (link_run):

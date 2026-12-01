@@ -60,11 +60,11 @@ typedef struct {
 } SkimScpOutcome;
 
 typedef struct {
-  const char   *dest_path;    /* …/skimmer-for-linux/master.scp              */
+  const char   *dest_path;    /* …/ionospotter/master.scp              */
   const char   *state_path;   /* NULL = dest_path + ".state"                 */
   const char   *base_url;     /* NULL = the site (skim_scp_env_base_url)     */
   const char   *ca_path;      /* NULL = libcurl's own trust store            */
-  const char   *user_agent;   /* NULL = "skimmer-for-linux/<version>"        */
+  const char   *user_agent;   /* NULL = "ionospotter/<version>"        */
   gboolean      load_dict;    /* UPDATED → skim_callsign_dict_load(dest)     */
   GCancellable *cancel;       /* NULL = not cancellable                      */
   guint         connect_timeout_s;  /* 0 = 10                                */

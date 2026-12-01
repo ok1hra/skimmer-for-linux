@@ -16,7 +16,7 @@
 const Ft8Pal = (() => {
   const KEY = 'skft8';
   const MIN_W = 380, MIN_H = 220;
-  const KEEP_MS = 15 * 60 * 1000;                    // the skimmer keeps 15 min (ft8.h)
+  const KEEP_MS = 15 * 60 * 1000;                    // IonoSpotter keeps 15 min (ft8.h)
   const mem = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } })();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) { /* private */ } };
   const wf = () => (typeof Wf !== 'undefined' ? Wf : null);

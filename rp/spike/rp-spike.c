@@ -18,7 +18,7 @@
  * sdr-receiver-hpsdr still runs (a client may be streaming from it).
  * Run from /tmp: a reboot of the board brings back its own start.sh.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -102,7 +102,7 @@ static int server_runs(const char *iface, int *pid_out) {
     buf[n] = 0;
     const char *arg0 = buf, *arg1 = buf + strlen(buf) + 1;
     if (arg1 < buf + n && ((strstr(arg0, "sdr-receiver-hpsdr") && strcmp(arg1, iface) == 0) ||
-                           (strstr(arg0, "skimmer-rp") && strcmp(arg1, "serve") == 0))) {
+                           (strstr(arg0, "ionospotter-rp") && strcmp(arg1, "serve") == 0))) {
       found = 1;
       if (pid_out) *pid_out = atoi(e->d_name);
     }

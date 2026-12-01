@@ -1,5 +1,5 @@
 /*
- * skimmer-cw-test — offline gate for the CW decode backend (M3).
+ * ionospotter-cw-test — offline gate for the CW decode backend (M3).
  *
  * Synthesizes keyed CW at complex baseband (250 Hz, like a channelizer
  * output): text → ITU element timing → envelope with 5 ms raised-cosine
@@ -16,7 +16,7 @@
  * Off-air A/B against fldigi / CW Skimmer needs recorded IQ — that is the
  * second half of the M3 gate, run when a capture from the radio exists.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <glib/gstdio.h>
@@ -656,7 +656,7 @@ static void soft_cases(const SkimDecodeBackend *soft, const char *tag) {
    * element keyed on the dit/dah border, read the wrong way, comes back
    * when the dictionary knows the call (the 6 of EC6AAE read as a 5). */
   {
-    char *dict = g_build_filename(g_get_tmp_dir(), "skimmer-cw-test.scp", NULL);
+    char *dict = g_build_filename(g_get_tmp_dir(), "ionospotter-cw-test.scp", NULL);
     g_file_set_contents(dict, "EE5E\nSE5E\n5E5E\nN5EE\nEE4E\nEA5BH\nEC6AAE\n",
                         -1, NULL);
     skim_callsign_dict_load(dict, NULL);
@@ -771,7 +771,7 @@ static void weak_ladder(void) {
 /* -- the call reader (v3 M8): a weak call the text tears is confirmed by
  * the audio — the dictionary call, never its twin; noise gets nothing. */
 static void kws_cases(void) {
-  char *dict = g_build_filename(g_get_tmp_dir(), "skimmer-cw-test-kws.scp", NULL);
+  char *dict = g_build_filename(g_get_tmp_dir(), "ionospotter-cw-test-kws.scp", NULL);
   g_file_set_contents(dict, "OK1HRA\nOK1HRB\nOK2HRA\nOK1HR\nOK1RA\nDL1HRA\nOK1HQA\nEA5BH\n",
                       -1, NULL);
   skim_callsign_dict_load(dict, NULL);

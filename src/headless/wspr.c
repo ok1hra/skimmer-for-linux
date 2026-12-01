@@ -1,6 +1,6 @@
 /* wspr.c — WSPR beside the skimmer (wspr.h).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "wspr.h"
 #include "helper_run.h"
@@ -288,8 +288,8 @@ char *skim_wspr_find_decoder(void) {
   char *self = g_file_read_link("/proc/self/exe", NULL);
   if (self) {
     char *dir = g_path_get_dirname(self);
-    const char *const tries[] = { "skimmer-wsprd", "vendor/wsprd/skimmer-wsprd",
-                                  "../vendor/wsprd/skimmer-wsprd", NULL };
+    const char *const tries[] = { "ionospotter-wsprd", "vendor/wsprd/ionospotter-wsprd",
+                                  "../vendor/wsprd/ionospotter-wsprd", NULL };
     for (const char *const *t = tries; *t; t++) {
       char *p = g_build_filename(dir, *t, NULL);
       if (g_file_test(p, G_FILE_TEST_IS_EXECUTABLE) && !g_file_test(p, G_FILE_TEST_IS_DIR)) {
@@ -302,7 +302,7 @@ char *skim_wspr_find_decoder(void) {
     g_free(dir);
     g_free(self);
   }
-  char *p = g_find_program_in_path("skimmer-wsprd");
+  char *p = g_find_program_in_path("ionospotter-wsprd");
   return p ? p : g_find_program_in_path("wsprd");
 }
 
@@ -517,7 +517,7 @@ static void keep(SkimHdWspr *w, GArray *got) {
 static void decode_job(SkimHdWspr *w, Job *j) {
   const Slot *s = &w->slot[j->slot];
   if (!w->decoder) {
-    set_error(w, "no decoder (skimmer-wsprd) found — nothing is decoded");
+    set_error(w, "no decoder (ionospotter-wsprd) found — nothing is decoded");
     return;
   }
   GError *e = NULL;
@@ -643,7 +643,7 @@ SkimHdWspr *skim_hd_wspr_new(const SkimHdWsprConfig *cfg, guint nb, const char *
   w->work = g_build_filename(cfg->dir, "wspr", NULL);
   w->tsv = g_build_filename(cfg->dir, "wspr.tsv", NULL);
   w->decoder = cfg->decoder ? g_strdup(cfg->decoder) : skim_wspr_find_decoder();
-  w->version = g_strdup("skimmer-" SKIMMER_VERSION);
+  w->version = g_strdup("iono-" SKIMMER_VERSION);
   w->spots = g_array_new(FALSE, TRUE, sizeof(SkimWsprSpot));
   w->queue = g_array_new(FALSE, TRUE, sizeof(SkimWsprSpot));
   w->jobs = g_async_queue_new();
@@ -674,7 +674,7 @@ SkimHdWspr *skim_hd_wspr_new(const SkimHdWsprConfig *cfg, guint nb, const char *
   g_mutex_lock(&w->lock);
   tsv_load(w, g_get_real_time() / G_USEC_PER_SEC);
   g_mutex_unlock(&w->lock);
-  if (!w->decoder) { set_error(w, "no decoder (skimmer-wsprd) found — nothing is decoded"); }
+  if (!w->decoder) { set_error(w, "no decoder (ionospotter-wsprd) found — nothing is decoded"); }
   if (w->nslots) { w->thread = g_thread_new("wspr", decoder_thread, w); }
   return w;
 }

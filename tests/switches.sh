@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Switches gate — skimmer-headless's table of known SKIM_* switches
+# Switches gate — ionospotter's table of known SKIM_* switches
 # (src/headless/switches.c) must name exactly the switches the engine and the
 # product read: a new getenv("SKIM_…") without a table entry would be warned
 # about as a typo, a stale entry would hide one.
 #
-#   switches.sh <skimmer-headless> <source root>
+#   switches.sh <ionospotter> <source root>
 set -euo pipefail
 
 HL=$1 ROOT=$2

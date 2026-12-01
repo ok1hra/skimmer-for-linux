@@ -1,4 +1,4 @@
-/* service.c — see service.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* service.c — see service.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "service.h"
 #include "cpu_ctl.h"
 
@@ -12,8 +12,8 @@
 #define ERR (g_quark_from_static_string("skim-hd-service"))
 
 static const char ENV_TEMPLATE[] =
-  "# skimmer-headless environment for its systemd user service (EnvironmentFile).\n"
-  "# One VAR=value per line, read at every start. `skimmer-headless --list-switches`\n"
+  "# ionospotter environment for its systemd user service (EnvironmentFile).\n"
+  "# One VAR=value per line, read at every start. `ionospotter --list-switches`\n"
   "# lists the SKIM_* switches; the ones set here are logged at start and shown\n"
   "# on the web page, and an unknown SKIM_* name is warned about.\n"
   "#\n"
@@ -27,7 +27,7 @@ static char *unit_path(void) {
 }
 
 static char *env_path(void) {
-  return g_build_filename(g_get_user_config_dir(), "skimmer-for-linux", "headless.env", NULL);
+  return g_build_filename(g_get_user_config_dir(), "ionospotter", "headless.env", NULL);
 }
 
 gboolean skim_hd_service_under_systemd(void) {
@@ -38,7 +38,7 @@ gboolean skim_hd_service_under_systemd(void) {
 gboolean skim_hd_service_unit_stale(void) {
   char *path = unit_path(), *text = NULL;
   gboolean stale = g_file_get_contents(path, &text, NULL, NULL) &&
-                   g_str_has_prefix(text, "# Written by `skimmer-headless --install-service`") &&
+                   g_str_has_prefix(text, "# Written by `ionospotter --install-service`") &&
                    !strstr(text, "\nKillMode=process\n");
   g_free(text);
   g_free(path);
@@ -49,7 +49,7 @@ char *skim_hd_service_exe(void) {
   const char *ai = g_getenv("APPIMAGE");
   if (ai && g_path_is_absolute(ai)) { return g_strdup(ai); }
   char *self = g_file_read_link("/proc/self/exe", NULL);
-  return self ? self : g_strdup("skimmer-headless");
+  return self ? self : g_strdup("ionospotter");
 }
 
 /* One ExecStart word: double-quoted, systemd's escapes (\\ \" and %%). */
@@ -84,10 +84,10 @@ char *skim_hd_service_unit(const char *exe, const char *config) {
     exec_word(ex, config);
   }
   char *u = g_strdup_printf(
-      "# Written by `skimmer-headless --install-service`; --uninstall-service\n"
+      "# Written by `ionospotter --install-service`; --uninstall-service\n"
       "# removes it. Run --install-service again after moving the program.\n"
       "[Unit]\n"
-      "Description=Skimmer for Linux — multi-band CW/RTTY skimmer (headless)\n"
+      "Description=IonoSpotter — multi-band CW/RTTY spotter (headless)\n"
       "Wants=network-online.target\n"
       "After=network-online.target\n"
       "# a radio that is busy or off is retried for as long as it takes\n"
@@ -98,7 +98,7 @@ char *skim_hd_service_unit(const char *exe, const char *config) {
       "ExecStart=%s\n"
       "EnvironmentFile=-%s\n"
       "# crashes (and exit 3): again after a minute — a busy or silent radio\n"
-      "# the skimmer retries itself, its page up meanwhile;\n"
+      "# IonoSpotter retries itself, its page up meanwhile;\n"
       "# 2 (the config is wrong) stays down; 75 = a supervisor restart\n"
       "Restart=on-failure\n"
       "RestartSec=60\n"
@@ -106,10 +106,10 @@ char *skim_hd_service_unit(const char *exe, const char *config) {
       "RestartForceExitStatus=75\n"
       "# SIGTERM stops it cleanly and frees the radio\n"
       "TimeoutStopSec=20\n"
-      "# the SIGTERM to the skimmer alone: an AppImage's FUSE server, in the\n"
-      "# same cgroup, unmounts on its own SIGTERM and the skimmer, still\n"
+      "# the SIGTERM to IonoSpotter alone: an AppImage's FUSE server, in the\n"
+      "# same cgroup, unmounts on its own SIGTERM and IonoSpotter, still\n"
       "# exiting from that mount, dies of SIGBUS; the server goes by itself\n"
-      "# when the skimmer is gone, the decoder helpers die with it\n"
+      "# when IonoSpotter is gone, the decoder helpers die with it\n"
       "KillMode=process\n"
       "\n"
       "[Install]\n"
@@ -207,7 +207,7 @@ static void cpu_offer(void) {
   char *cmd = c.writable ? NULL : skim_hd_cpu_grant_command();
   if (!cmd) { return; }
   printf("\nThe CPU's turbo and top frequency ([cpu], Settings → System → CPU) are root's to\n"
-         "set. This lets the skimmer set them (now and at every boot):\n  %s\n", cmd);
+         "set. This lets IonoSpotter set them (now and at every boot):\n  %s\n", cmd);
   if (isatty(STDIN_FILENO) && isatty(STDOUT_FILENO)) {
     printf("Allow it now (sudo asks for your password)? [y/N] ");
     fflush(stdout);
@@ -222,7 +222,7 @@ static void cpu_offer(void) {
         g_clear_error(&err);
       } else {
         skim_hd_cpu_read(&c);
-        printf("  %s\n", c.writable ? "done: the skimmer may set them" : "not allowed — run it yourself");
+        printf("  %s\n", c.writable ? "done: IonoSpotter may set them" : "not allowed — run it yourself");
       }
     } else {
       printf("  not allowed — Settings → System → CPU shows the command\n");

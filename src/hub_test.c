@@ -1,5 +1,5 @@
 /*
- * skimmer-hub-test — the hub's side of the hub ↔ worker link (headless/hub.h).
+ * ionospotter-hub-test — the hub's side of the hub ↔ worker link (headless/hub.h).
  *
  * A raw socket plays the worker: HELLO → the fragment for its name; the IQ
  * of its band arrives as int24 frames, exactly the samples pushed (a float
@@ -10,7 +10,7 @@
  * the seq shows the gap — while push() never waits. The hub is freed with a
  * worker still on the link.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <gio/gio.h>
 #include <stdio.h>

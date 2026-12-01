@@ -1,6 +1,6 @@
 /* js8_unpack — what a JS8 frame says, as far as a spot needs it.
  *
- * A frame is skimmer-js8d's RAW (12 characters of JS8's alphabet72 = 72
+ * A frame is ionospotter-js8d's RAW (12 characters of JS8's alphabet72 = 72
  * bits) plus its 3 transmission bits (1 first, 2 last, 4 fast data). This
  * reads the frames that carry callsigns — heartbeat (CQ), compound,
  * compound-directed, directed — the way JS8Call's Varicode and WIFILT's

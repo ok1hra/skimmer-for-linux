@@ -12,7 +12,7 @@
  * A helper dies with the process that started it (PR_SET_PDEATHSIG): a
  * stop under systemd signals the skimmer alone (service.c).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "helper_run.h"
 
@@ -35,7 +35,7 @@ static void child_setup(gpointer unused) {
 /* A kept helper: nice 10, but no PR_SET_PDEATHSIG — that fires when the
  * THREAD that started the child ends, not the process, and the pool thread
  * that starts a kept helper ends when it idles (live hra2 2026-11-24:
- * skimmer-js8d killed 11 times in an hour, a period lost each time and
+ * ionospotter-js8d killed 11 times in an hour, a period lost each time and
  * the soft combining's history with it). A kept helper ends on its own
  * when its stdin closes: the skimmer gone (the kernel closes the pipe) or
  * re-executed (the pipe is close-on-exec), or the server freed. */

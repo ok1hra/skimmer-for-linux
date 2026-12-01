@@ -111,13 +111,13 @@ stream time continuous for the decoders, counts them, and the status line shows
 the percentage. 192 kHz wants a wired link. Eight receivers at 192 kHz would be
 ~77 Mb/s of UDP.
 
-## Multi-band: skimmer-headless
+## Multi-band: ionospotter
 
-`skimmer-headless` (`src/headless_main.c`, no GTK) starts one client with up to
+`ionospotter` (`src/headless_main.c`, no GTK) starts one client with up to
 8 receivers (`skim_hpsdr_client_start_multi`) and feeds each receiver into its
 own pipeline (`SKIM_PIPELINE_SOURCE_EXTERNAL`, IQ via `skim_pipeline_push`).
 All the pipelines spot into one telnet feed. Config lives in
-`~/.config/skimmer-for-linux/headless.ini` (`[radio]`, `[bands]` in receiver
+`~/.config/ionospotter/headless.ini` (`[radio]`, `[bands]` in receiver
 order, `[decode]`, `[feed]`, `[status]`). Status goes to a console table and to
 a web page with `/status.json`.
 
@@ -141,9 +141,9 @@ a web page with `/status.json`.
 
 ## Tools
 
-- `skimmer-hpsdr-probe <host> [rate] [center_hz] [seconds] [dump.cf32] [ppm]`
+- `ionospotter-hpsdr-probe <host> [rate] [center_hz] [seconds] [dump.cf32] [ppm]`
   prints the discovery reply, packets/s, losses, the effective rate and
   absolute spectrum peaks. It can also write cf32 + `.meta`, which
-  `skimmer-replay` and `SKIM_IQ_FILE` read unchanged. It refuses a busy radio.
+  `ionospotter-replay` and `SKIM_IQ_FILE` read unchanged. It refuses a busy radio.
 - The `hpsdr-client` gate (`src/hpsdr_test.c`) runs a mock of the server with
   the semantics above.

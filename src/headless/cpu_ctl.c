@@ -1,4 +1,4 @@
-/* cpu_ctl.c — see cpu_ctl.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* cpu_ctl.c — see cpu_ctl.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "cpu_ctl.h"
 
 #include <errno.h>
@@ -9,7 +9,7 @@
 #include <unistd.h>
 
 #define ERR g_quark_from_static_string("skim-cpu")
-#define TMPFILES "/etc/tmpfiles.d/skimmer-cpu.conf"
+#define TMPFILES "/etc/tmpfiles.d/ionospotter-cpu.conf"
 
 static const char *root(void) {
   const char *r = g_getenv("SKIM_CPU_SYSFS");

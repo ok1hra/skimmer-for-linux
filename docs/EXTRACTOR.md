@@ -54,7 +54,7 @@ Every number: compare's per-episode analysis (`skimmer-compare/skimcmp`), RBN as
 W = CW Skimmer Server live at the same time. held = held episodes as a share of L's spot episodes; recall = of
 the real stations (RBN-confirmed or both skimmers); bust = mangled calls.
 
-**The whole contest** (`skimmer-callev-replay` over the word dumps of every CQWW band-hour with IQ: 254
+**The whole contest** (`ionospotter-callev-replay` over the word dumps of every CQWW band-hour with IQ: 254
 pieces, 159.6 band-hours, 15–160 m):
 
 | extractor | recall L / W | held L / W | bust L / W | first L / first W |
@@ -109,9 +109,9 @@ halved the same way. Since 2026-12-01 the verdict and the held rule look at ever
 
 ## Reproduce
 
-- `SKIM_DCW4_WTAP=words.wtap skimmer-replay …` (with `SKIM_DCW4_SYNC=1`) writes a band-hour's words and their
+- `SKIM_DCW4_WTAP=words.wtap ionospotter-replay …` (with `SKIM_DCW4_SYNC=1`) writes a band-hour's words and their
   map (`words.wtap.map`); the dump is byte-identical run to run and with any replay speed.
-- `skimmer-callev-replay [--preset P] [--scp FILE] DIR` = what the live pipeline decides on those words
+- `ionospotter-callev-replay [--preset P] [--scp FILE] DIR` = what the live pipeline decides on those words
   (`SKIM_CALLEV_TRACE=1` prints the pipeline's own decisions: identical, 163 of 163 on a full IQ replay);
   `--proto-dedup` drops a word two slots took as the prototype did.
 - `SKIM_EXTRACT=current|fast|balanced|strict` overrides the config (replays, the bench).

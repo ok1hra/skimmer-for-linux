@@ -1,12 +1,12 @@
-/* skimmer-js8-replay — a recorded IQ file (cf32 + .meta, as skimmer-hpsdr-probe
+/* ionospotter-js8-replay — a recorded IQ file (cf32 + .meta, as ionospotter-hpsdr-probe
  * and [record] write it) through the whole [js8] (src/headless/js8.c): the
- * DSP, every submode's periods on the recording's own clock, skimmer-js8d.
+ * DSP, every submode's periods on the recording's own clock, ionospotter-js8d.
  * Prints every frame, the spots it would send (FEED = confirmed, PAGE = a
  * deep call not confirmed yet), and the decoder's CPU time — the bench on
  * real air, and with --keep DIR the periods' WAVs to run JS8Call on. Faster
  * than real time, yet every period is decoded (no skips).
  *
- *   skimmer-js8-replay FILE.cf32 [--threads N] [--submodes LIST] [--oneshot]
+ *   ionospotter-js8-replay FILE.cf32 [--threads N] [--submodes LIST] [--oneshot]
  *                      [--clean Q] [--keep DIR] [--decoder PATH] [--start UNIX]
  *
  * --oneshot runs the helper once a period (no state between periods)
@@ -16,7 +16,7 @@
  * The start is the .meta's start_unix (else its "start:" to the second);
  * --start overrides it.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib/gstdio.h>
 #include <math.h>
@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
     perror(file);
     return 2;
   }
-  char *dir = g_dir_make_tmp("skimmer-js8-replay-XXXXXX", NULL);
+  char *dir = g_dir_make_tmp("ionospotter-js8-replay-XXXXXX", NULL);
   const char *names[] = { "rx" };
   const SkimHdJs8Config cfg = { .submodes = bits, .lo_hz = 200, .hi_hz = 3500, .threads = threads,
                                 .serve = serve, .clean_quality = clean, .dir = dir,
@@ -152,7 +152,7 @@ int main(int argc, char **argv) {
   getrusage(RUSAGE_CHILDREN, &ru);
   const double child = ru.ru_utime.tv_sec + ru.ru_utime.tv_usec / 1e6 + ru.ru_stime.tv_sec +
                        ru.ru_stime.tv_usec / 1e6;
-  printf("# %.0f s of IQ: the DSP %.1f s, all %.1f s wall; skimmer-js8d %.1f s CPU; %u spots\n",
+  printf("# %.0f s of IQ: the DSP %.1f s, all %.1f s wall; ionospotter-js8d %.1f s CPU; %u spots\n",
          frames / rate, feed_s, wall_s, child, nspots);
   printf("# status %s\n", st);
   g_free(all);

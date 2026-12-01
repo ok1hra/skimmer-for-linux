@@ -75,7 +75,7 @@ jobs:
           notes=packaging/release-notes/$GITHUB_REF_NAME.md
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && [ -f "$notes" ]; then
             gh release create "$GITHUB_REF_NAME" --verify-tag \
-              --title "Skimmer for Linux ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+              --title "IonoSpotter ${GITHUB_REF_NAME#v}" --notes-file "$notes"
           fi
           for _ in $(seq 60); do gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && break; sleep 10; done
           gh release upload "$GITHUB_REF_NAME" dist/*.AppImage --clobber

@@ -1,8 +1,11 @@
-# Skimmer for Linux — CW/RTTY skimmer for the Red Pitaya, with a web interface
+# IonoSpotter — multi-mode, multi-band phased SDR spotter with neural decoders and a web receiver, for Linux
 
-<img src="docs/cw-skimmer.jpg" alt="Skimmer for Linux" width="100%">
+<img src="docs/cw-skimmer.jpg" alt="IonoSpotter" width="100%">
 
-A CW and RTTY skimmer for Linux that runs as a server: it takes up to eight
+*IonoSpotter was called Skimmer for Linux (`skimmer-headless`) until
+v0.9.3; it was renamed in v0.10.0, December 2026 — see the release notes.*
+
+A CW, RTTY and digital-mode spotter that runs as a server: it takes up to sixteen
 bands at once straight from a **Red Pitaya** SDR, decodes every signal on
 them, and puts the spots out on a **telnet feed** (DX cluster format) and to
 the **Reverse Beacon Network**. Everything is seen and set from a **web
@@ -57,13 +60,13 @@ grown far from it:*
 
 **Steps**
 
-1. Download `skimmer-headless-*-x86_64.AppImage` from the
-   [latest release](https://github.com/ok1hra/skimmer-for-linux/releases/latest).
-2. `chmod +x skimmer-headless-*-x86_64.AppImage`, then
-   `./skimmer-headless-*-x86_64.AppImage --find-radios`. It should list your
+1. Download `ionospotter-*-x86_64.AppImage` from the
+   [latest release](https://github.com/ok1hra/ionospotter/releases/latest).
+2. `chmod +x ionospotter-*-x86_64.AppImage`, then
+   `./ionospotter-*-x86_64.AppImage --find-radios`. It should list your
    Red Pitaya as idle.
-3. `./skimmer-headless-*-x86_64.AppImage` — the first run writes
-   `~/.config/skimmer-for-linux/headless.ini` and starts skimming eight bands
+3. `./ionospotter-*-x86_64.AppImage` — the first run writes
+   `~/.config/ionospotter/headless.ini` and starts skimming eight bands
    (160–10 m), CW and RTTY.
 4. Open `http://localhost:8073/` → **Settings** and set your call. The telnet
    feed stays off without it. Then click *Save and restart*.
@@ -117,7 +120,7 @@ grown far from it:*
 > dropped its GTK application. Please report problems with the fork here,
 > not upstream.
 
-`skimmer-headless` takes IQ from one **Red Pitaya** running Pavel Demin's
+`ionospotter` takes IQ from one **Red Pitaya** running Pavel Demin's
 `sdr_receiver_hpsdr` (HPSDR Protocol 1), up to 8 receivers at once, one band
 each. Every band runs its own pipeline: a channelizer splits the band into
 125 Hz channels, each channel runs a CW decoder (and, on the bands that ask
@@ -127,43 +130,43 @@ callsigns go through a station table and a feed policy. The CQ spots of all band
 Status comes as a table on the console and as a web page with `/status.json`.
 
 <p align="center"><a href="docs/block-diagram.svg"><img src="docs/block-diagram.svg"
-alt="Block diagram: two antennas into the Red Pitaya (IN1 → IP A, IN2 → IP B), one Ethernet cable into skimmer-headless: the clients and the pairer, phasing (channelizers, the combiner per channel, band combine), the decoders, callsigns, the station table, the spot policy and the feeds; the waterfall and the digital modes on the band's own IQ; the product layer" width="100%"></a></p>
+alt="Block diagram: two antennas into the Red Pitaya (IN1 → IP A, IN2 → IP B), one Ethernet cable into ionospotter: the clients and the pairer, phasing (channelizers, the combiner per channel, band combine), the decoders, callsigns, the station table, the spot policy and the feeds; the waterfall and the digital modes on the band's own IQ; the product layer" width="100%"></a></p>
 
 The way of the signal, step by step, and where each step is in the code:
 
 1. **IQ in** — UDP from the Red Pitaya, conjugated (the wire is RF-inverted),
-   clock correction: [`src/engine/hpsdr_p1.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/hpsdr_p1.c),
-   [`src/headless/source_hpsdr_p1.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/headless/source_hpsdr_p1.c).
+   clock correction: [`src/engine/hpsdr_p1.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/hpsdr_p1.c),
+   [`src/headless/source_hpsdr_p1.c`](https://github.com/ok1hra/ionospotter/blob/main/src/headless/source_hpsdr_p1.c).
 2. **Bands out** — each receiver's IQ to its band's pipelines, and to the
    waterfall, a worker PC or a recording when asked:
-   `rx_iq_cb` in [`src/headless_main.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/headless_main.c).
+   `rx_iq_cb` in [`src/headless_main.c`](https://github.com/ok1hra/ionospotter/blob/main/src/headless_main.c).
 3. **Channelizer** — the band in narrow complex channels (CW 125 Hz, RTTY
    250 Hz), each channel's noise floor and SNR:
-   [`src/engine/channelizer.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/channelizer.c),
-   [`src/engine/snr_meter.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/snr_meter.c); the pipeline
-   itself: [`src/engine/pipeline.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/pipeline.c).
+   [`src/engine/channelizer.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/channelizer.c),
+   [`src/engine/snr_meter.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/snr_meter.c); the pipeline
+   itself: [`src/engine/pipeline.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/pipeline.c).
 4. **Decoders** — CW v3.1
-   ([`decode_cw_v3.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/decode_cw_v3.c),
-   [`cw_reader.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/cw_reader.c)), CW v2
-   ([`decode_cw_v2.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/decode_cw_v2.c)), DeepCW
-   ([`decode_deepcw.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/decode_deepcw.c)), RTTY
-   ([`decode_rtty.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/decode_rtty.c)).
+   ([`decode_cw_v3.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/decode_cw_v3.c),
+   [`cw_reader.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/cw_reader.c)), CW v2
+   ([`decode_cw_v2.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/decode_cw_v2.c)), DeepCW
+   ([`decode_deepcw.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/decode_deepcw.c)), RTTY
+   ([`decode_rtty.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/decode_rtty.c)).
 5. **Callsigns read and validated** (MASTER.SCP, torn and fused reads):
-   [`src/engine/callsign.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/callsign.c).
+   [`src/engine/callsign.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/callsign.c).
 6. **Callsign filter** (Settings): `skim_hd_config_call_pass` in
-   [`src/headless/config.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/headless/config.c).
+   [`src/headless/config.c`](https://github.com/ok1hra/ionospotter/blob/main/src/headless/config.c).
 7. **Station table** (snap 100 Hz, hold 30 s):
-   [`src/engine/station.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/station.c).
+   [`src/engine/station.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/station.c).
 8. **Feed policy** (CQ only, hearings, settle, fold, the learned gate):
-   [`src/engine/feed_fold.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/feed_fold.c),
-   [`src/engine/feed_gate.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/feed_gate.c).
+   [`src/engine/feed_fold.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/feed_fold.c),
+   [`src/engine/feed_gate.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/feed_gate.c).
 9. **The feed** — all bands, peers and workers merged, duplicates dropped;
    the telnet cluster feed and the RBN Aggregator port:
-   [`src/engine/rbn_feed.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/engine/rbn_feed.c),
-   [`src/headless/peers.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/headless/peers.c). Every spot sent also
-   goes to the web page ([`web.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/headless/web.c)), the statistics
-   ([`stats.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/headless/stats.c)) and the archive
-   ([`archive.c`](https://github.com/ok1hra/skimmer-for-linux/blob/main/src/headless/archive.c)).
+   [`src/engine/rbn_feed.c`](https://github.com/ok1hra/ionospotter/blob/main/src/engine/rbn_feed.c),
+   [`src/headless/peers.c`](https://github.com/ok1hra/ionospotter/blob/main/src/headless/peers.c). Every spot sent also
+   goes to the web page ([`web.c`](https://github.com/ok1hra/ionospotter/blob/main/src/headless/web.c)), the statistics
+   ([`stats.c`](https://github.com/ok1hra/ionospotter/blob/main/src/headless/stats.c)) and the archive
+   ([`archive.c`](https://github.com/ok1hra/ionospotter/blob/main/src/headless/archive.c)).
 
 The skimmer is **read-only towards the operator's radio**. The Red Pitaya is
 the skimmer's own receiver: it sets that receiver's DDC centres, rate and
@@ -224,7 +227,7 @@ streaming from unless told to (`--take-over`).
   is sent, and the page and the log say so.
 - **WSPR** beside it (Settings → Bands → Modes): every WSPR-2
   frequency inside a band ticked for WSPR is decoded each even minute by WSJT-X's
-  own decoder (built in as `skimmer-wsprd`) from the same IQ — no extra
+  own decoder (built in as `ionospotter-wsprd`) from the same IQ — no extra
   receiver. The stations heard in the last 24 h are listed under
   Statistics, and they are on the map and in the DX cluster; the spots go
   to [WSPRnet](https://wsprnet.org) and the telnet feed (`WSPR -21 dB DE`)
@@ -234,7 +237,7 @@ streaming from unless told to (`--take-over`).
 - **FT8 and FT4** beside it (Settings → Bands → Modes; their settings in
   Settings → FT8 · JS8 · WSPR): every FT8/FT4 dial frequency inside a band
   ticked for them is decoded each cycle by WSJT-X's own decoders (built in
-  as `skimmer-ft8d`) from the same IQ. Each station that sends is a spot on
+  as `ionospotter-ft8d`) from the same IQ. Each station that sends is a spot on
   the telnet feed once in 10 min a band and mode, at its own frequency
   (`FT8 -12 dB CQ`, `DE` for one not calling CQ) — never on the RBN
   Aggregator's port; the stations heard go to
@@ -247,7 +250,7 @@ streaming from unless told to (`--take-over`).
   frequency inside a band ticked for JS8 is decoded
   in all four submodes at once — normal 15 s, fast 10 s, turbo 6 s, slow 30 s
   (the deepest, down to −28 dB) — by JS8Call-improved's own decoder (built in
-  as `skimmer-js8d`, one process a dial kept running so it combines repeated
+  as `ionospotter-js8d`, one process a dial kept running so it combines repeated
   frames across periods). A heartbeat, a CQ or a directed frame names its
   sender: a spot once in 10 min a band (`JS8 -18 dB CQ`, `DE` for a directed
   frame), never on the RBN Aggregator's port. JS8 has only a 12-bit check, so
@@ -263,7 +266,7 @@ streaming from unless told to (`--take-over`).
   dial frequency of WSJT-X's list inside a band ticked for JTTY (1839, 3572,
   7078, 10140, 14090, 18104, 21090, 24920, 28090, 50160 kHz; dial + 200–2800
   Hz inside the band) is decoded all the time by WSJT-X's own receiver (built
-  in as `skimmer-jttyd`, one process a dial kept running, fed the dial's
+  in as `ionospotter-jttyd`, one process a dial kept running, fed the dial's
   audio as it comes); it searches the calling window, 1200–1800 Hz above the
   dial. A message that names its sender (`… DE CALL`, `CQ … CALL`, `CALL
   CQ`) is a spot once in 10 min a band (`JTTY -12 dB CQ`, `DE`), on the map,
@@ -282,7 +285,7 @@ streaming from unless told to (`--take-over`).
   type=hub`) that decodes them and sends its spots back, ~4.6 Mb/s a band.
   Other skimmers' feeds (`[peers] hosts=`, also CW Skimmer Server) join in;
   everything goes out on the hub's feed under its call, duplicates dropped.
-  Instances find each other on the LAN (`--find-skimmers`, Settings →
+  Instances find each other on the LAN (`--find-spotters`, Settings →
   Skimmers on the LAN). [`docs/HUB.md`](docs/HUB.md).
 - **To the Reverse Beacon Network:** the RBN takes spots from the RBN
   Aggregator, which connects to a skimmer's telnet port. `[rbn]
@@ -326,15 +329,15 @@ the frequencies where RTTY copies a station.
 
 The release is one file, an AppImage for x86_64 Linux with glibc 2.36 or
 newer — tested on Debian 12 and 13 — attached to each
-[GitHub release](https://github.com/ok1hra/skimmer-for-linux/releases). It
+[GitHub release](https://github.com/ok1hra/ionospotter/releases). It
 brings its libraries and the ONNX Runtime for DeepCW; the DeepCW model is
 fetched on request ([DeepCW](#deepcw)).
 
 ```sh
-chmod +x skimmer-headless-*-x86_64.AppImage
-./skimmer-headless-*-x86_64.AppImage --find-radios      # the Red Pitayas on the LAN
-./skimmer-headless-*-x86_64.AppImage                    # first run writes the config and starts
-./skimmer-headless-*-x86_64.AppImage --install-service  # optional: run it as a service (see As a service)
+chmod +x ionospotter-*-x86_64.AppImage
+./ionospotter-*-x86_64.AppImage --find-radios      # the Red Pitayas on the LAN
+./ionospotter-*-x86_64.AppImage                    # first run writes the config and starts
+./ionospotter-*-x86_64.AppImage --install-service  # optional: run it as a service (see As a service)
 ```
 
 **The UDP receive buffer.** The Red Pitaya sends up to ~7.6 MB/s of IQ
@@ -344,7 +347,7 @@ moment of a busy CPU drops datagrams (lost IQ on the Status page). Set it
 to 16 MB once, as root; the file keeps it at every boot:
 
 ```sh
-printf 'net.core.rmem_max=16777216\n' | sudo tee /etc/sysctl.d/90-skimmer-for-linux.conf >/dev/null && sudo sysctl -q -w net.core.rmem_max=16777216
+printf 'net.core.rmem_max=16777216\n' | sudo tee /etc/sysctl.d/90-ionospotter.conf >/dev/null && sudo sysctl -q -w net.core.rmem_max=16777216
 ```
 
 `--install-service` checks it and offers to run this (sudo asks for your
@@ -361,14 +364,14 @@ once, as root, this lets your user write them at every boot (Settings →
 System shows the command for your machine, `--install-service` offers it):
 
 ```sh
-printf '%s\n' 'z /sys/devices/system/cpu/intel_pstate/no_turbo 0664 root YOURGROUP -' 'z /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq 0664 root YOURGROUP -' | sudo tee /etc/tmpfiles.d/skimmer-cpu.conf >/dev/null && sudo systemd-tmpfiles --create /etc/tmpfiles.d/skimmer-cpu.conf
+printf '%s\n' 'z /sys/devices/system/cpu/intel_pstate/no_turbo 0664 root YOURGROUP -' 'z /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq 0664 root YOURGROUP -' | sudo tee /etc/tmpfiles.d/ionospotter-cpu.conf >/dev/null && sudo systemd-tmpfiles --create /etc/tmpfiles.d/ionospotter-cpu.conf
 ```
 
 Then [First start](#first-start): your call, the clock correction. Without
 FUSE (no `/dev/fuse` or `fusermount`), set `APPIMAGE_EXTRACT_AND_RUN=1`. Run
 `--install-service` again after moving the file.
 
-Name the file without its version, e.g. `skimmer-headless-x86_64.AppImage`:
+Name the file without its version, e.g. `ionospotter-x86_64.AppImage`:
 it [updates itself](#updates) in place and keeps its name.
 
 ### Updates
@@ -389,7 +392,7 @@ newer release (and *Install now*); `mode=off` never asks.
 Only a release AppImage in a directory it may write updates itself. A
 development build (an AppImage built from a commit without its tag) or a
 program from a build tree only reports a newer release. The state is in
-`~/.local/state/skimmer-for-linux/update.state`.
+`~/.local/state/ionospotter/update.state`.
 
 ## Build
 
@@ -404,14 +407,14 @@ makes it required). On Debian 12/13:
 ```sh
 sudo apt install meson ninja-build gfortran g++ libboost1.81-dev libglib2.0-dev libsoup-3.0-dev \
                  libwebsockets-dev libfftw3-dev libcurl4-openssl-dev
-git clone https://github.com/ok1hra/skimmer-for-linux.git
-cd skimmer-for-linux
+git clone https://github.com/ok1hra/ionospotter.git
+cd ionospotter
 meson setup build
 meson compile -C build
 meson test -C build            # offline gates, no radio needed
 ```
 
-The build produces `build/skimmer-headless` and the tools below.
+The build produces `build/ionospotter` and the tools below.
 `packaging/appimage/build.sh` builds the AppImage in a Debian 12 container
 (podman) and runs every gate there first; `packaging/appimage/smoke.sh`
 checks the result, here or in a clean Debian 12 (`--container`). The `golden`
@@ -427,10 +430,10 @@ that are not in git; without them it reports SKIP
    are); `packaging/appimage/smoke.sh dist/*.AppImage --container --fetch`.
 3. Tag and push: `git tag -a vX.Y.Z -m "release: vX.Y.Z"`,
    `git push origin main vX.Y.Z`.
-4. `gh release create vX.Y.Z --verify-tag --title "Skimmer for Linux X.Y.Z"
-   --notes-file NOTES.md dist/skimmer-headless-X.Y.Z-x86_64.AppImage`.
+4. `gh release create vX.Y.Z --verify-tag --title "IonoSpotter X.Y.Z"
+   --notes-file NOTES.md dist/ionospotter-X.Y.Z-x86_64.AppImage`.
    The running skimmers update to it ([Updates](#updates)) only from this
-   asset, named exactly `skimmer-headless-X.Y.Z-x86_64.AppImage`, of a
+   asset, named exactly `ionospotter-X.Y.Z-x86_64.AppImage`, of a
    release that is not a draft or a prerelease — a prerelease is for
    testing by hand.
    CI (`.github/workflows/build.yml`) builds and smoke-tests the AppImage on
@@ -439,7 +442,7 @@ that are not in git; without them it reports SKIP
 ## Run
 
 ```sh
-skimmer-headless [--config FILE] [--take-over] [--status-every S]
+ionospotter [--config FILE] [--take-over] [--status-every S]
                  [--http-port N] [--feed-gate FILE]
                  [--feed-gate-mode off|shadow|on]
                  [--check-config] [--find-radios] [--list-switches]
@@ -447,15 +450,15 @@ skimmer-headless [--config FILE] [--take-over] [--status-every S]
                  [--install-service] [--uninstall-service]
 ```
 
-(`skimmer-headless` = the AppImage, or `./build/skimmer-headless` from a build.)
+(`ionospotter` = the AppImage, or `./build/ionospotter` from a build.)
 
 ### First start
 
-1. **Find the radio.** `skimmer-headless --find-radios` lists the Red
+1. **Find the radio.** `ionospotter --find-radios` lists the Red
    Pitayas on the LAN (they answer an HPSDR discovery broadcast) with their
    addresses, and whether another client streams from them.
 2. **Run it once.** The first start writes
-   `~/.config/skimmer-for-linux/headless.ini`, commented line by line, with
+   `~/.config/ionospotter/headless.ini`, commented line by line, with
    the radios found on the LAN noted in it, and starts:
    - `host=auto` takes the first idle Red Pitaya on the LAN. To pin one, put
      its address there; a list is tried in order (`host=192.168.1.21,auto`).
@@ -495,7 +498,7 @@ the radio with synthetic CW on every band (the headless gate uses it).
 
 There are two ways to run the skimmer:
 
-- **In a terminal** (`./skimmer-headless-x86_64.AppImage`, in `tmux` or
+- **In a terminal** (`./ionospotter-x86_64.AppImage`, in `tmux` or
   `screen` to leave it running). The console shows a table of the bands.
   Ctrl+C stops it. Nothing starts it after a reboot or a crash.
 - **As a systemd user service.** It starts at boot, even before anyone logs
@@ -506,16 +509,16 @@ There are two ways to run the skimmer:
 To set it up:
 
 ```sh
-skimmer-headless --install-service                # [--config FILE] to run another config
-systemctl --user enable --now skimmer-headless    # start now and at every boot
+ionospotter --install-service                # [--config FILE] to run another config
+systemctl --user enable --now ionospotter    # start now and at every boot
 loginctl enable-linger $USER                      # once: start at boot, keep running while logged out
 ```
 
-`--install-service` writes `~/.config/systemd/user/skimmer-headless.service`
+`--install-service` writes `~/.config/systemd/user/ionospotter.service`
 for this program (an AppImage puts its own path there) and an empty
-`~/.config/skimmer-for-linux/headless.env` for `SKIM_*` variables. It starts
+`~/.config/ionospotter/headless.env` for `SKIM_*` variables. It starts
 nothing. Name the AppImage without its version before you run it
-(`skimmer-headless-x86_64.AppImage`). Updates keep that name, so the unit
+(`ionospotter-x86_64.AppImage`). Updates keep that name, so the unit
 always runs the current version. After moving the file, run
 `--install-service` again.
 
@@ -525,15 +528,15 @@ them would fight over the radio and the web port.
 To run it:
 
 ```sh
-journalctl --user -u skimmer-headless -f          # the log, live
-systemctl --user status skimmer-headless          # running? since when, which PID
-systemctl --user restart skimmer-headless         # e.g. after editing headless.ini by hand
-systemctl --user stop skimmer-headless            # stop; it starts again at the next boot
-systemctl --user disable --now skimmer-headless   # stop, and no longer at boot
+journalctl --user -u ionospotter -f          # the log, live
+systemctl --user status ionospotter          # running? since when, which PID
+systemctl --user restart ionospotter         # e.g. after editing headless.ini by hand
+systemctl --user stop ionospotter            # stop; it starts again at the next boot
+systemctl --user disable --now ionospotter   # stop, and no longer at boot
 ```
 
 Settings of your own (e.g. `LimitNOFILE=`, `Nice=`) belong in a drop-in:
-`systemctl --user edit skimmer-headless`. A new `--install-service`
+`systemctl --user edit ionospotter`. A new `--install-service`
 rewrites the unit but keeps the drop-in. `--uninstall-service` stops the
 service and removes the unit; the config and `headless.env` stay.
 
@@ -542,7 +545,7 @@ The exit codes drive the service:
 | Exit | Meaning | The service |
 | --- | --- | --- |
 | 0 | stopped (SIGTERM, Ctrl+C) | stays stopped |
-| 2 | the config is wrong | stays stopped — fix it, then `systemctl --user restart skimmer-headless` |
+| 2 | the config is wrong | stays stopped — fix it, then `systemctl --user restart ionospotter` |
 | 3 | no radio at all (no state causes it now: a busy, silent or lost radio is retried in the process) | starts again after a minute |
 | 75 | restart, for a supervisor that sets `SKIM_SUPERVISED=1` | starts again |
 
@@ -561,7 +564,7 @@ names no engine. It needs two things this program does not contain:
   [e04/deepcw-engine](https://github.com/e04/deepcw-engine). The skimmer pins
   one commit of it and checks the sha256 of every file it fetches.
   `--fetch-deepcw-model` (or *Download* under Settings → CW · RTTY) puts it
-  in `~/.local/share/skimmer-for-linux/models/deepcw/`, with its licence and
+  in `~/.local/share/ionospotter/models/deepcw/`, with its licence and
   a NOTICE beside it. A file that does not match is refused and nothing is
   written.
 - **ONNX Runtime** 1.21 or newer. The AppImage brings it (CPU); a build
@@ -579,7 +582,7 @@ core for every channel it is decoding.
 `http://<host>:8073/` shows the skimmer: **Status** (radio, CPU, loss, the
 feed, every band with its newest stations, the feed policy, the learned gate
 and the `SKIM_*` switches), **Statistics** (seven days, one record a minute,
-kept across restarts in `~/.local/state/skimmer-for-linux/stats.bin`: spots
+kept across restarts in `~/.local/state/ionospotter/stats.bin`: spots
 per hour by band and mode — CW, RTTY, FT8/FT4, JS8 —, active decoders, CPU, CPU temperature, IQ loss, totals), **Waterfall**,
 **Settings**, **Log** and **About** (the authors and the decoders the
 skimmer runs on; every credit and licence is under [Credits](#credits)). A
@@ -666,11 +669,11 @@ The command line wins over the config. The log and `/status.json`
 
 | Binary | What |
 | --- | --- |
-| `skimmer-hpsdr-probe` | Live check of a receiver: discovery, packet loss, effective rate, the strongest peaks at absolute frequencies, optional IQ dump |
-| `skimmer-replay` | Decode a recorded `.cf32` offline through the whole pipeline, with the feed traced |
-| `skimmer-tap-replay` | Replay a decode tap through the feed policy and the learned gate |
-| `skimmer-cw-bench` | CW decoder bench on synthetic keying |
-| `skimmer-tci-probe` | IQ ingest from a TCI server (the engine still has a TCI client) |
+| `ionospotter-hpsdr-probe` | Live check of a receiver: discovery, packet loss, effective rate, the strongest peaks at absolute frequencies, optional IQ dump |
+| `ionospotter-replay` | Decode a recorded `.cf32` offline through the whole pipeline, with the feed traced |
+| `ionospotter-tap-replay` | Replay a decode tap through the feed policy and the learned gate |
+| `ionospotter-cw-bench` | CW decoder bench on synthetic keying |
+| `ionospotter-tci-probe` | IQ ingest from a TCI server (the engine still has a TCI client) |
 
 ## Compare two skimmers (`skimmer-compare/`)
 
@@ -688,17 +691,17 @@ It needs bash, curl and Python 3, standard library only.
 
 | Path | What |
 | --- | --- |
-| `~/.config/skimmer-for-linux/headless.ini` | Settings (`headless.ini.bak-<UTC>`: the last 10 saved from the web page) |
-| `~/.config/skimmer-for-linux/headless.env` | `SKIM_*` variables for the service (`--install-service`) |
-| `~/.config/skimmer-for-linux/master.scp` | Super Check Partial call list (`.state` records the update rate limits) |
-| `~/.local/share/skimmer-for-linux/headless/` | Decode logs (`[decode] log=true`), decode taps (`learn/`) |
-| `~/.local/share/skimmer-for-linux/models/deepcw/` | DeepCW model (`--fetch-deepcw-model`), its LICENSE and NOTICE |
-| `~/.local/state/skimmer-for-linux/stats.bin` | The statistics for the web page (a minute for 7 days, 15 min for 90 days, an hour for 2 years; `.v5` etc.: an older version's file, kept for an older build) |
-| `~/.local/state/skimmer-for-linux/update.state` | [Updates](#updates): the last look at the releases, what is downloaded, kept, skipped |
+| `~/.config/ionospotter/headless.ini` | Settings (`headless.ini.bak-<UTC>`: the last 10 saved from the web page) |
+| `~/.config/ionospotter/headless.env` | `SKIM_*` variables for the service (`--install-service`) |
+| `~/.config/ionospotter/master.scp` | Super Check Partial call list (`.state` records the update rate limits) |
+| `~/.local/share/ionospotter/headless/` | Decode logs (`[decode] log=true`), decode taps (`learn/`) |
+| `~/.local/share/ionospotter/models/deepcw/` | DeepCW model (`--fetch-deepcw-model`), its LICENSE and NOTICE |
+| `~/.local/state/ionospotter/stats.bin` | The statistics for the web page (a minute for 7 days, 15 min for 90 days, an hour for 2 years; `.v5` etc.: an older version's file, kept for an older build) |
+| `~/.local/state/ionospotter/update.state` | [Updates](#updates): the last look at the releases, what is downloaded, kept, skipped |
 | `<the AppImage>.prev` | the version an update replaced (*Back to* puts it back) |
-| `~/.local/state/skimmer-for-linux/wspr.tsv`, `wspr/` | The WSPR spots of the last 24 h; the decoder's work directory (its hash table) |
-| `~/.local/state/skimmer-for-linux/ft8/` | The FT8/FT4 decoder's work directory (a cycle's WAV while it is decoded) |
-| `~/.local/state/skimmer-for-linux/js8/`, `js8-known.tsv` | The JS8 decoder's work directory (a period's WAV while it is decoded); the calls confirmed on JS8 in the last 90 days (a deep frame of one goes to the feed at once) |
+| `~/.local/state/ionospotter/wspr.tsv`, `wspr/` | The WSPR spots of the last 24 h; the decoder's work directory (its hash table) |
+| `~/.local/state/ionospotter/ft8/` | The FT8/FT4 decoder's work directory (a cycle's WAV while it is decoded) |
+| `~/.local/state/ionospotter/js8/`, `js8-known.tsv` | The JS8 decoder's work directory (a period's WAV while it is decoded); the calls confirmed on JS8 in the last 90 days (a deep frame of one goes to the feed at once) |
 
 ## Environment variables
 
@@ -723,7 +726,7 @@ The decoder and the feed have more `SKIM_*` switches for the live-air work;
 
 ## Credits
 
-Skimmer for Linux (this fork) is developed by **Dan, OK1HRA**, with the
+IonoSpotter (this fork) is developed by **Dan, OK1HRA**, with the
 generous support of **Vojtěch Bubník, OK1IAK**. It is built on the original
 [Skimmer for Linux](https://github.com/OK1BR/skimmer-for-linux) by
 **Richard Fakenberg, OK1BR** ([rifak.cz](https://rifak.cz)) — the engine, the
@@ -738,10 +741,10 @@ written with the help of Claude Code.
 |---|---|---|---|
 | Skimmer for Linux engine | channelizer, CW v1/v2/v3, RTTY, callsigns, spots | Richard Fakenberg OK1BR | GPL-3.0-or-later |
 | [WDSP](https://github.com/dl1ycf/pihpsdr) (subset, `vendor/wdsp/`) | FIR design, resampler | Warren Pratt NR0V; Linux port John Melton G0ORX/N6LYT; via piHPSDR (Christoph van Wüllen DL1YCF) | GPL |
-| [WSJT-X](https://wsjt.sourceforge.io) 3.0.2 wsprd (`vendor/wsprd/`) | the WSPR decoder (`skimmer-wsprd`) | Joe Taylor K1JT, Steven Franke K9AN; `fano.c` Phil Karn KA9Q; `nhash.c` Bob Jenkins | GPL-3.0 |
-| [WSJT-X](https://wsjt.sourceforge.io) 3.0.2 FT8/FT4 (`vendor/wsjtx-ft/`) | the FT8 and FT4 decoders (`skimmer-ft8d`) | Joe Taylor K1JT, Steven Franke K9AN, Bill Somerville G4WJS and the WSJT-X team | GPL-3.0 |
-| [WSJT-X](https://github.com/WSJTX/wsjtx) 3.3 (v3.3.0-beta5) JTTY receiver (`vendor/wsjtx-jtty/`) | the JTTY decoder (`skimmer-jttyd`, our C driver on its receive context) | Joe Taylor K1JT and the WSJT-X team | GPL-3.0 |
-| [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved) decoder core (`vendor/js8call/`), built without Qt with [WIFILT](https://github.com/ok1hra/wifilt)'s decoder shim | the JS8 decoder (`skimmer-js8d`) | JS8Call by Jordan Sherer KN4CRD; the C++ port by the JS8Call-improved team; the shim Dan OK1HRA | GPL-3.0 |
+| [WSJT-X](https://wsjt.sourceforge.io) 3.0.2 wsprd (`vendor/wsprd/`) | the WSPR decoder (`ionospotter-wsprd`) | Joe Taylor K1JT, Steven Franke K9AN; `fano.c` Phil Karn KA9Q; `nhash.c` Bob Jenkins | GPL-3.0 |
+| [WSJT-X](https://wsjt.sourceforge.io) 3.0.2 FT8/FT4 (`vendor/wsjtx-ft/`) | the FT8 and FT4 decoders (`ionospotter-ft8d`) | Joe Taylor K1JT, Steven Franke K9AN, Bill Somerville G4WJS and the WSJT-X team | GPL-3.0 |
+| [WSJT-X](https://github.com/WSJTX/wsjtx) 3.3 (v3.3.0-beta5) JTTY receiver (`vendor/wsjtx-jtty/`) | the JTTY decoder (`ionospotter-jttyd`, our C driver on its receive context) | Joe Taylor K1JT and the WSJT-X team | GPL-3.0 |
+| [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved) decoder core (`vendor/js8call/`), built without Qt with [WIFILT](https://github.com/ok1hra/wifilt)'s decoder shim | the JS8 decoder (`ionospotter-js8d`) | JS8Call by Jordan Sherer KN4CRD; the C++ port by the JS8Call-improved team; the shim Dan OK1HRA | GPL-3.0 |
 | [Eigen](https://eigen.tuxfamily.org) 3.4 (the part `<Eigen/Dense>` uses, in `vendor/js8call/`) | one small solve in the JS8 decoder | Benoît Jacob, Gaël Guennebaud and the Eigen contributors | MPL-2.0 |
 | [WIFILT](https://github.com/ok1hra/wifilt) JS8 protocol module and JSC dictionary (`web/js8/`) | the JS8 palette: frames to messages, the compressed text | Dan OK1HRA; the dictionary from JS8Call | GPL-3.0 |
 | [deepcw-engine](https://github.com/e04/deepcw-engine) narrow model (`weights/deepcw-v4-narrow.bin`) | the CW v4 network's weights | e04 | MIT |
@@ -752,7 +755,7 @@ written with the help of Claude Code.
 | [WIFILT](https://github.com/ok1hra/wifilt) JTTY receive log (`web/jtty/`) | the JTTY palette: messages growing as WSJT-X shows them | Dan OK1HRA (RemoteQTH.com) | GPL-3.0 |
 | [IP-rotator](https://github.com/ok1hra/IP-rotator) map data, DXCC prefix aliases, DX filter (`web/map/`) | the azimuthal map, a call's DXCC, the callsign filter | Dan OK1HRA | the author's own, here GPL-3.0-or-later |
 | [red-pitaya-notes](https://github.com/pavel-demin/red-pitaya-notes) FPGA build (`fpga/`: cores, modules, cfg, scripts; pinned in `fpga/VENDOR.md`) | the base of the decoder bitstream; the stock `sdr_receiver_hpsdr_122_88`, built from this tree | Pavel Demin | MIT |
-| The decoder bitstream (`fpga/projects/skimmer_rp_122_88/`, its blocks; `skimmer_rp_122_88.bit` shipped in the AppImage) | our modification of Pavel Demin's receiver: 24 slots, each its own input, frequency and rate, a DMA ring with a hardware index in every word, ADC peaks and clips (`docs/FPGA.md`) | Dan OK1HRA, on Pavel Demin's cores | GPL-3.0-or-later (his cores in it: MIT) |
+| The decoder bitstream (`fpga/projects/ionospotter_rp_122_88/`, its blocks; `ionospotter_rp_122_88.bit` shipped in the AppImage) | our modification of Pavel Demin's receiver: 24 slots, each its own input, frequency and rate, a DMA ring with a hardware index in every word, ADC peaks and clips (`docs/FPGA.md`) | Dan OK1HRA, on Pavel Demin's cores | GPL-3.0-or-later (his cores in it: MIT) |
 | [Natural Earth](https://www.naturalearthdata.com) 1:50m countries and borders (in `web/map/map50.js`) | the map's land and borders | Natural Earth contributors | public domain |
 | [Roboto Condensed](https://fonts.google.com/specimen/Roboto+Condensed) (`web/fonts/`) | the web page's font | Christian Robertson, Google | Apache-2.0 |
 | [ONNX Runtime](https://onnxruntime.ai) C API header (`vendor/onnxruntime/`); the CPU runtime in the AppImage | DeepCW v1 (loaded with `dlopen`) | Microsoft | MIT |
@@ -766,7 +769,7 @@ written with the help of Claude Code.
 [FFTW 3](https://www.fftw.org) (GPL-2.0-or-later),
 [libcurl](https://curl.se) (curl licence, MIT-like),
 [libwebsockets](https://libwebsockets.org) (MIT), libgfortran for
-`skimmer-ft8d` and libstdc++ for `skimmer-js8d` (GPL-3.0-or-later with the
+`ionospotter-ft8d` and libstdc++ for `ionospotter-js8d` (GPL-3.0-or-later with the
 GCC runtime library exception); Boost's headers at build time (BSL-1.0).
 The AppImage is put together with
 [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) (MIT). The decoder

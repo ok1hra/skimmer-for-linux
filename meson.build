@@ -1,5 +1,5 @@
-project('skimmer-for-linux', 'c',
-  version : '0.9.3',
+project('ionospotter', 'c',
+  version : '0.10.0',
   license : 'GPL-3.0-or-later',
   default_options : [
     'c_std=c11',
@@ -19,7 +19,7 @@ add_project_arguments('-DSKIMMER_VERSION="@0@"'.format(meson.project_version()),
                       language : 'c')
 
 # --- Dependencies -----------------------------------------------------------
-# GLib only — no GUI: the engine (src/engine/) and skimmer-headless
+# GLib only — no GUI: the engine (src/engine/) and ionospotter
 # (src/headless/ + src/headless_main.c). libwebsockets is the TCI client's
 # transport, fftw3f the channelizer FFT (+ the vendored WDSP resampler).
 cc        = meson.get_compiler('c')
@@ -94,7 +94,7 @@ engine_deps = [glib_dep, gio_dep, lws_dep, wdsp_dep, fftw3f_dep, m_dep, dl_dep]
 # picked at run time: AVX2 + FMA in a library of its own (only that file
 # may hold AVX2 code), SSE2 (x86-64's baseline) and plain arrays beside the
 # loader. -ffp-contract=off: the front end must round as ONNX Runtime does.
-dcw4_res = gnome.compile_resources('skimmer-dcw4-weights',
+dcw4_res = gnome.compile_resources('ionospotter-dcw4-weights',
   'weights/dcw4.gresource.xml',
   source_dir : 'weights',
   c_name : 'skim_dcw4_weights',
@@ -112,7 +112,7 @@ dcw4_lib = static_library('dcw4',
   link_with : dcw4_avx2_lib,
 )
 
-engine_lib = static_library('skimmer-engine',
+engine_lib = static_library('ionospotter-engine',
   engine_sources,
   include_directories : engine_inc,
   dependencies : engine_deps,
@@ -122,17 +122,17 @@ engine_lib = static_library('skimmer-engine',
 # --- Gates (offline tests + live probes, sdr-for-linux house style) ---------
 # M1: offline gate — mock TCI server + skim_tci_client round-trip (handshake,
 # Stream reassembly, conjugate orientation, spot plumbing).
-skimmer_tci_test = executable('skimmer-tci-test',
+ionospotter_tci_test = executable('ionospotter-tci-test',
   ['src/tci_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('tci-client', skimmer_tci_test, timeout : 60)
+test('tci-client', ionospotter_tci_test, timeout : 60)
 
 # M1: live gate — IQ ingest + orientation eyeball check against a running
 # sdr-for-linux (ws://host:40001).
-executable('skimmer-tci-probe',
+executable('ionospotter-tci-probe',
   ['src/tci_probe_main.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
@@ -142,57 +142,57 @@ executable('skimmer-tci-probe',
 # Offline gate — mock Red Pitaya sdr-receiver-hpsdr (UDP) + skim_hpsdr_client:
 # discovery, EP2 bytes (rate, one RX, ppm-corrected word), RF-inverted wire
 # conjugated on ingest, gap zero-fill, busy/take-over etiquette, stop, watchdog.
-skimmer_hpsdr_test = executable('skimmer-hpsdr-test',
+ionospotter_hpsdr_test = executable('ionospotter-hpsdr-test',
   ['src/hpsdr_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('hpsdr-client', skimmer_hpsdr_test, timeout : 60)
+test('hpsdr-client', ionospotter_hpsdr_test, timeout : 60)
 
-# Offline gate — the skimmer's Red Pitaya agent (rp/agent/skimmer-rp.c: plain
+# Offline gate — the skimmer's Red Pitaya agent (rp/agent/ionospotter-rp.c: plain
 # C + pthreads, the board's build is static armhf via rp/build-arm.sh) built
 # for this machine and run in --sim on two loopback addresses, driven by
 # skim_hpsdr_client: Pavel's discovery byte for byte, the SKRP marker, two
 # streams (96 + 384 kHz), inputs switched live, ctl status, the orphan stop.
-skimmer_rp_host = executable('skimmer-rp-host',
-  ['rp/agent/skimmer-rp.c'],
+ionospotter_rp_host = executable('ionospotter-rp-host',
+  ['rp/agent/ionospotter-rp.c'],
   dependencies : [threads_dep, m_dep],
 )
-skimmer_rp_agent_test = executable('skimmer-rp-agent-test',
+ionospotter_rp_agent_test = executable('ionospotter-rp-agent-test',
   ['src/rp_agent_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('rp-agent', skimmer_rp_agent_test, args : [skimmer_rp_host], timeout : 60)
+test('rp-agent', ionospotter_rp_agent_test, args : [ionospotter_rp_host], timeout : 60)
 # SKRS (src/engine/rp_stream.c) from the agent on the skimmer's own
 # bitstream, simulated: 20 streams at every rate, a pair aligned by the
 # hardware index, beside P1, the stop and the keep-alive timeout.
-skimmer_rp_stream_test = executable('skimmer-rp-stream-test',
+ionospotter_rp_stream_test = executable('ionospotter-rp-stream-test',
   ['src/rp_stream_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('rp-stream', skimmer_rp_stream_test, args : [skimmer_rp_host], timeout : 60)
+test('rp-stream', ionospotter_rp_stream_test, args : [ionospotter_rp_host], timeout : 60)
 # … and the same on the skimmer's own bitstream (docs/FPGA.md), simulated:
 # slots, the ring, hardware indices
-test('rp-agent-skrf', skimmer_rp_agent_test, args : [skimmer_rp_host, '--sim-skrf'], timeout : 60)
+test('rp-agent-skrf', ionospotter_rp_agent_test, args : [ionospotter_rp_host, '--sim-skrf'], timeout : 60)
 
 # … and the same source for the board: static armhf (Pavel's Alpine is musl,
 # so nothing shared), shipped in the AppImage for rp_manage to install.
 # The skimmer's own bitstream (docs/FPGA.md): built with Vivado by hand
 # (fpga/build.sh), kept in git with its sha256; copied beside the binaries
 # for rp_manage (skim_hd_rp_bit_path) and into the AppImage.
-skimmer_rp_bit = configure_file(input : 'fpga/bin/skimmer_rp_122_88.bit',
-  output : 'skimmer_rp_122_88.bit', copy : true)
+ionospotter_rp_bit = configure_file(input : 'fpga/bin/ionospotter_rp_122_88.bit',
+  output : 'ionospotter_rp_122_88.bit', copy : true)
 
 arm_cc = find_program('arm-linux-gnueabihf-gcc', required : get_option('rp_agent'))
 if arm_cc.found()
-  skimmer_rp_armhf = custom_target('skimmer-rp-armhf',
-    input : 'rp/agent/skimmer-rp.c',
-    output : 'skimmer-rp-armhf',
+  ionospotter_rp_armhf = custom_target('ionospotter-rp-armhf',
+    input : 'rp/agent/ionospotter-rp.c',
+    output : 'ionospotter-rp-armhf',
     command : [arm_cc, '-O2', '-Wall', '-Wextra', '-static', '-march=armv7-a', '-mfpu=neon',
                '-mfloat-abi=hard', '-s', '-o', '@OUTPUT@', '@INPUT@', '-lm'],
     build_by_default : true,
@@ -201,7 +201,7 @@ endif
 
 # Live gate — discovery + IQ ingest straight from an HPSDR Protocol 1
 # receiver (Red Pitaya sdr_receiver_hpsdr); records cf32 + .meta for replay.
-executable('skimmer-hpsdr-probe',
+executable('ionospotter-hpsdr-probe',
   ['src/hpsdr_probe_main.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
@@ -210,7 +210,7 @@ executable('skimmer-hpsdr-probe',
 
 # M3 A/B harness: offline decode of a probe-recorded cf32 sample through the
 # full pipeline — decoder versions diff on the same off-air corpus.
-skimmer_replay = executable('skimmer-replay',
+ionospotter_replay = executable('ionospotter-replay',
   ['src/replay_main.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
@@ -219,7 +219,7 @@ skimmer_replay = executable('skimmer-replay',
 
 # Feed-gate learning: replay a decode tap (headless [feed] tap=) through the
 # extractor → station table → RBN gate, offline, on the tap's own clock.
-skimmer_tap_replay = executable('skimmer-tap-replay',
+ionospotter_tap_replay = executable('ionospotter-tap-replay',
   ['src/tap_replay_main.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
@@ -228,7 +228,7 @@ skimmer_tap_replay = executable('skimmer-tap-replay',
 
 # The evidence extractor (callev.c) over a v4 word dump (SKIM_DCW4_WTAP):
 # a spot line a decision, the prototype's format — the bench and the gate.
-skimmer_callev_replay = executable('skimmer-callev-replay',
+ionospotter_callev_replay = executable('ionospotter-callev-replay',
   ['src/callev_replay_main.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
@@ -238,17 +238,17 @@ skimmer_callev_replay = executable('skimmer-callev-replay',
 # Gate callev: the evidence extractor on synthetic words (runner, caller,
 # glued word, a call read once) and, when /var/tmp/skimmer-iq/callev holds a
 # real band-hour's word dump, its decisions byte for byte.
-skimmer_callev_test = executable('skimmer-callev-test',
+ionospotter_callev_test = executable('ionospotter-callev-test',
   ['src/callev_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('callev', skimmer_callev_test, args : [skimmer_callev_replay], timeout : 120)
+test('callev', ionospotter_callev_test, args : [ionospotter_callev_replay], timeout : 120)
 
 # Decoder benchmark: the CW backend alone on dumped channelizer channels
-# (skimmer-replay SKIM_DUMP_CHAN) — skimmer-compare/cqww/corpus.py.
-executable('skimmer-cw-bench',
+# (ionospotter-replay SKIM_DUMP_CHAN) — skimmer-compare/cqww/corpus.py.
+executable('ionospotter-cw-bench',
   ['src/cw_bench_main.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
@@ -257,50 +257,50 @@ executable('skimmer-cw-bench',
 
 # M2: WDSP subset smoke — headers compile against our c11, fir_bandpass +
 # create_resample link and behave (the sdrfl-wdsp-smoke counterpart).
-skimmer_wdsp_smoke = executable('skimmer-wdsp-smoke',
+ionospotter_wdsp_smoke = executable('ionospotter-wdsp-smoke',
   ['src/wdsp_smoke.c'],
   dependencies : [wdsp_dep, m_dep],
   # includes WDSP's comm.h, which needs the GNU dialect (see vendor/wdsp/meson.build)
   override_options : ['c_std=gnu11'],
 )
-test('wdsp-smoke', skimmer_wdsp_smoke, timeout : 30)
+test('wdsp-smoke', ionospotter_wdsp_smoke, timeout : 30)
 
 # M2: offline gate — polyphase channelizer on synthetic tones (isolation,
 # alias rejection, phase preservation, CPU headroom).
-skimmer_chan_test = executable('skimmer-chan-test',
+ionospotter_chan_test = executable('ionospotter-chan-test',
   ['src/chan_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('channelizer', skimmer_chan_test, timeout : 120)
+test('channelizer', ionospotter_chan_test, timeout : 120)
 
 # M3: offline gate — CW backend on synthetic keying (speeds, SNR, jitter,
 # QSB, speed change, squelch-on-noise, channelizer integration).
-skimmer_cw_test = executable('skimmer-cw-test',
+ionospotter_cw_test = executable('ionospotter-cw-test',
   ['src/cw_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('cw-decode', skimmer_cw_test, timeout : 120)
+test('cw-decode', ionospotter_cw_test, timeout : 120)
 
 # M7: offline gate — RTTY backend on synthetic Baudot FSK (ITA2 bit-vector
 # truth, offsets, figures/UOS, reversed polarity, AWGN/QSB/selective fade,
 # squelch on noise/CW/two-carrier, wide-passband channelizer integration).
-skimmer_rtty_test = executable('skimmer-rtty-test',
+ionospotter_rtty_test = executable('ionospotter-rtty-test',
   ['src/rtty_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('rtty-decode', skimmer_rtty_test, timeout : 120)
+test('rtty-decode', ionospotter_rtty_test, timeout : 120)
 
 # DeepCW: offline gate — tile builder (bin seating, +30 Hz offset sign,
 # level, gate on keyed vs noise), the pure commit rule on synthetic CTC
 # matrices, and — only when SKIM_ORT_LIB / SKIM_DEEPCW_MODEL resolve — the
 # real model on a synthetic keyed tone (exit 77 = SKIP otherwise).
-skimmer_deepcw_test = executable('skimmer-deepcw-test',
+ionospotter_deepcw_test = executable('ionospotter-deepcw-test',
   ['src/deepcw_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
@@ -311,35 +311,35 @@ skimmer_deepcw_test = executable('skimmer-deepcw-test',
 # committed when the TX hold cuts in -- the "flush" checks then compare two
 # snapshots that both move, and the gate failed 17 runs in 20. Inference
 # inline makes the gate a test of the decode logic, which is what it asserts.
-test('deepcw-decode', skimmer_deepcw_test, timeout : 300,
+test('deepcw-decode', ionospotter_deepcw_test, timeout : 300,
   env : ['SKIM_DEEPCW_SYNC=1'])
 
 # CW v4's network: the built-in blob and its pin, every encoder this CPU
 # runs against the plain-array one (|Δ logp| ≤ 1e-4, the same greedy text),
 # a keyed tile read back; with SKIM_DCW4_ONNX=<model_narrow.onnx> and an
 # ONNX Runtime also against the model itself (said SKIP otherwise).
-skimmer_dcw4_kernel_test = executable('skimmer-dcw4-kernel-test',
+ionospotter_dcw4_kernel_test = executable('ionospotter-dcw4-kernel-test',
   ['src/dcw4_kernel_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('dcw4-kernel', skimmer_dcw4_kernel_test, timeout : 120)
+test('dcw4-kernel', ionospotter_dcw4_kernel_test, timeout : 120)
 
 # CW v4 from the network's output on: the normalisation, the posterior
 # stitcher on synthetic CTC streams, the CTC call reader against a test
 # MASTER.SCP, the backend on synthetic keyed IQ (inference inline).
-skimmer_dcw4_stream_test = executable('skimmer-dcw4-stream-test',
+ionospotter_dcw4_stream_test = executable('ionospotter-dcw4-stream-test',
   ['src/dcw4_stream_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('dcw4-stream', skimmer_dcw4_stream_test, timeout : 120)
+test('dcw4-stream', ionospotter_dcw4_stream_test, timeout : 120)
 
 # What CW v4's network costs here: windows/s per encoder on 1 and N threads,
 # keyed channels carried, CPU per channel-second.
-executable('skimmer-dcw4-bench',
+executable('ionospotter-dcw4-bench',
   ['src/dcw4_bench_main.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
@@ -349,49 +349,49 @@ executable('skimmer-dcw4-bench',
 # Tone splitter: offline gate — sideband immunity, Δf 50/30 Hz splits with
 # both texts copied, Δf 15 Hz contested, slot TTL collapse/re-engage, and the
 # WHOLE offline pipeline with SKIM_TONE_SPLIT=1 (both calls, no mutations).
-skimmer_split_test = executable('skimmer-split-test',
+ionospotter_split_test = executable('ionospotter-split-test',
   ['src/split_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('tone-split', skimmer_split_test, timeout : 120)
+test('tone-split', ionospotter_split_test, timeout : 120)
 
 # Shadow SNR meter: a keyed carrier of known SNR_2500 in white noise
 # through the CW channelizer reads back — -10..+40 dB, off centre, busy band.
-skimmer_snr_test = executable('skimmer-snr-test',
+ionospotter_snr_test = executable('ionospotter-snr-test',
   ['src/snr_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('snr-meter', skimmer_snr_test, timeout : 120)
+test('snr-meter', ionospotter_snr_test, timeout : 120)
 
 # Two-antenna phasing (docs/PHASING.md): the combiner and its meters on a
 # synthetic pair whose truth is known per channel — MRC gain, one and two
 # interferers nulled, B a copy of A, an empty IN2, mode A bit for bit,
 # Fixed; the per-channel gain, floor drop and D_max against the truth.
-skimmer_phase_test = executable('skimmer-phase-test',
+ionospotter_phase_test = executable('ionospotter-phase-test',
   ['src/phase_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('phase', skimmer_phase_test, timeout : 300)
+test('phase', ionospotter_phase_test, timeout : 300)
 
 # What phasing gave, kept: minute rows, quarter-hour rows, a reopen, a new
 # layout (headless/phase_hist.h).
-skimmer_phase_hist_test = executable('skimmer-phase-hist-test',
+ionospotter_phase_hist_test = executable('ionospotter-phase-hist-test',
   ['src/phase_hist_test.c', 'src/headless/phase_hist.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('phase-hist', skimmer_phase_hist_test, timeout : 60)
+test('phase-hist', ionospotter_phase_hist_test, timeout : 60)
 
 # P0's tool: what phasing gives on a recorded pair (rp-spike pair or
 # [record]), the same code as the skimmer; gated on a synthetic pair.
-skimmer_phase_bench = executable('skimmer-phase-bench',
+ionospotter_phase_bench = executable('ionospotter-phase-bench',
   ['src/phase_bench_main.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
@@ -399,197 +399,197 @@ skimmer_phase_bench = executable('skimmer-phase-bench',
 )
 test('phase-bench', find_program('tests/phase-bench.sh'),
   args : [meson.current_build_dir()],
-  depends : [skimmer_phase_test, skimmer_phase_bench], timeout : 300)
+  depends : [ionospotter_phase_test, ionospotter_phase_bench], timeout : 300)
 
 # M4: offline gate — callsign validity (ITU allocation), labelled-corpus
 # precision/recall, fragment feeds, dictionary boost, noise fuzz.
-skimmer_call_test = executable('skimmer-call-test',
+ionospotter_call_test = executable('ionospotter-call-test',
   ['src/call_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('callsign', skimmer_call_test, timeout : 60)
+test('callsign', ionospotter_call_test, timeout : 60)
 
 # Learned feed gate: a known ini gives a known p, bad inis are refused,
 # the tracker's window/neighbour features, likeness as skimcmp's similar().
-# The learned weights built into skimmer-headless (weights/: a new model is a
+# The learned weights built into ionospotter (weights/: a new model is a
 # new commit of its ini; --feed-gate overrides it for one start).
-weights_res = gnome.compile_resources('skimmer-weights',
+weights_res = gnome.compile_resources('ionospotter-weights',
   'weights/weights.gresource.xml',
   source_dir : 'weights',
   c_name : 'skim_weights',
 )
 
-skimmer_feed_gate_test = executable('skimmer-feed-gate-test',
+ionospotter_feed_gate_test = executable('ionospotter-feed-gate-test',
   ['src/feed_gate_test.c', weights_res],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('feed-gate', skimmer_feed_gate_test, timeout : 60)
+test('feed-gate', ionospotter_feed_gate_test, timeout : 60)
 
 # RBN feed twin fold: a glued/cut twin of a call sent lately on the
 # frequency is held back unless it is the better-attested call.
-skimmer_feed_fold_test = executable('skimmer-feed-fold-test',
+ionospotter_feed_fold_test = executable('ionospotter-feed-fold-test',
   ['src/feed_fold_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('feed-fold', skimmer_feed_fold_test, timeout : 60)
+test('feed-fold', ionospotter_feed_fold_test, timeout : 60)
 
 # M5: offline gate — station tracker units, spot policy units, and the WHOLE
 # pipeline over a real WebSocket against a mock TCI server (spots come back).
-skimmer_spot_test = executable('skimmer-spot-test',
+ionospotter_spot_test = executable('ionospotter-spot-test',
   ['src/spot_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('spot-pipeline', skimmer_spot_test, timeout : 120)
+test('spot-pipeline', ionospotter_spot_test, timeout : 120)
 
 # M6: offline gate — the RBN telnet feed: login handshake, cluster line
 # format, multi-client broadcast; then the OFFLINE pipeline against a local
 # telnet sink (CQ-only etiquette, dedup, exact kHz, no unvalidated calls).
-skimmer_rbn_test = executable('skimmer-rbn-test',
+ionospotter_rbn_test = executable('ionospotter-rbn-test',
   ['src/rbn_test.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('rbn-feed', skimmer_rbn_test, timeout : 120)
+test('rbn-feed', ionospotter_rbn_test, timeout : 120)
 
 # headless.ini parsing: defaults, band modes, host@ppm, refusals with reasons.
-skimmer_config_test = executable('skimmer-config-test',
+ionospotter_config_test = executable('ionospotter-config-test',
   ['src/config_test.c', 'src/headless/config.c', 'src/headless/schedule.c', 'src/headless/dxcc.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
-test('config', skimmer_config_test, timeout : 30)
+test('config', ionospotter_config_test, timeout : 30)
 
 # [peers]: other skimmers' feeds read, their CQ spots handed on; the line parser.
-skimmer_peers_test = executable('skimmer-peers-test',
+ionospotter_peers_test = executable('ionospotter-peers-test',
   ['src/peers_test.c', 'src/headless/peers.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('peers', skimmer_peers_test, timeout : 60)
+test('peers', ionospotter_peers_test, timeout : 60)
 
 # The hub's side of the hub ↔ worker link: handshake, int24 IQ, lines, lag.
-skimmer_hub_test = executable('skimmer-hub-test',
+ionospotter_hub_test = executable('ionospotter-hub-test',
   ['src/hub_test.c', 'src/headless/hub.c', 'src/headless/config.c', 'src/headless/schedule.c', 'src/headless/dxcc.c', 'src/headless/web.c',
    'src/headless/visitors.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps + [soup_dep],
 )
-test('hub', skimmer_hub_test, timeout : 60)
+test('hub', ionospotter_hub_test, timeout : 60)
 
 # PSK Reporter: the datagram byte for byte against pskreporter.info/pskdev.html,
 # split under the limit; the uploader against a local UDP listener.
-skimmer_pskreporter_test = executable('skimmer-pskreporter-test',
+ionospotter_pskreporter_test = executable('ionospotter-pskreporter-test',
   ['src/pskreporter_test.c', 'src/headless/pskreporter.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
-test('pskreporter', skimmer_pskreporter_test, timeout : 60)
+test('pskreporter', ionospotter_pskreporter_test, timeout : 60)
 
 # The 7-day history: buckets, reopen with re-ordered bands, a foreign file.
-skimmer_stats_test = executable('skimmer-stats-test',
+ionospotter_stats_test = executable('ionospotter-stats-test',
   ['src/stats_test.c', 'src/headless/stats.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
-test('stats', skimmer_stats_test, timeout : 30)
+test('stats', ionospotter_stats_test, timeout : 30)
 
 # The spot archive: a gzip file a UTC day, one member a flush, a refused disk.
-skimmer_archive_test = executable('skimmer-archive-test',
+ionospotter_archive_test = executable('ionospotter-archive-test',
   ['src/archive_test.c', 'src/headless/archive.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
-test('archive', skimmer_archive_test, timeout : 30)
+test('archive', ionospotter_archive_test, timeout : 30)
 
 # The page's spots across a restart: saved, read back, old ones and bad lines left out.
-skimmer_spotlog_test = executable('skimmer-spotlog-test',
+ionospotter_spotlog_test = executable('ionospotter-spotlog-test',
   ['src/spotlog_test.c', 'src/headless/spotlog.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
-test('spotlog', skimmer_spotlog_test, timeout : 30)
+test('spotlog', ionospotter_spotlog_test, timeout : 30)
 
 # The waterfall's DSP: a tone lands in its pixel at its level, zoom, edges.
-skimmer_waterfall_test = executable('skimmer-waterfall-test',
+ionospotter_waterfall_test = executable('ionospotter-waterfall-test',
   ['src/waterfall_test.c', 'src/headless/waterfall.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps + [soup_dep],
   link_with : engine_lib,
 )
-test('waterfall', skimmer_waterfall_test, timeout : 30)
+test('waterfall', ionospotter_waterfall_test, timeout : 30)
 
 # The decoder helpers' runner: side by side in four threads with one
 # cancellable (GLib's own cancellable path corrupted the heap there), a failed
 # exit, a cancel that kills.
-skimmer_helper_run_test = executable('skimmer-helper-run-test',
+ionospotter_helper_run_test = executable('ionospotter-helper-run-test',
   ['src/helper_run_test.c', 'src/headless/helper_run.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
-test('helper-run', skimmer_helper_run_test, timeout : 60)
+test('helper-run', ionospotter_helper_run_test, timeout : 60)
 
 # WSPR: the dials, wsprd's lines, the WSPRnet form; two synthetic WSPR
 # signals at 48 and 192 kHz through the shift, the resamplers, the capture,
-# the .c2 file and skimmer-wsprd; the decoder thread, the stations of 24 h,
+# the .c2 file and ionospotter-wsprd; the decoder thread, the stations of 24 h,
 # the upload to a local stand-in for WSPRnet.
-skimmer_wspr_test = executable('skimmer-wspr-test',
+ionospotter_wspr_test = executable('ionospotter-wspr-test',
   ['src/wspr_test.c', 'src/headless/wspr.c', 'src/headless/helper_run.c'],
   include_directories : [include_directories('src'), engine_inc, wsprd_enc_inc],
   dependencies : engine_deps + [soup_dep],
   link_with : wsprd_enc_lib,
 )
-test('wspr', skimmer_wspr_test, args : [skimmer_wsprd], timeout : 120)
+test('wspr', ionospotter_wspr_test, args : [ionospotter_wsprd], timeout : 120)
 
-# FT8/FT4: skimmer-ft8d (WSJT-X's decoders, vendor/wsjtx-ft) on synthetic
+# FT8/FT4: ionospotter-ft8d (WSJT-X's decoders, vendor/wsjtx-ft) on synthetic
 # air — tones from upstream's ft8code/ft4code (so our CRC-14 stub is checked
 # by the decoder's Fortran one), two messages a cycle with their SNR, DT and
 # frequency, two cycles in one run, noise alone, a WAV at the wrong rate.
 if ft8_enabled
   # The whole [ft8]: the dials, the lines and each message's sender; FT8 and
   # FT4 in IQ at 48 and 192 kHz through the DSP, the cycles, the WAV and
-  # skimmer-ft8d — decodes, no mirror from below the dial, the spots folded;
+  # ionospotter-ft8d — decodes, no mirror from below the dial, the spots folded;
   # a decoder slower than the cycles skips the waiting ones.
-  skimmer_ft8_test = executable('skimmer-ft8-test',
+  ionospotter_ft8_test = executable('ionospotter-ft8-test',
     ['src/ft8_test.c', 'src/headless/ft8.c', 'src/headless/digi_rx.c', 'src/headless/helper_run.c'],
     include_directories : [include_directories('src'), engine_inc],
     dependencies : engine_deps,
     link_with : engine_lib,
   )
-  test('ft8', skimmer_ft8_test,
-       args : [skimmer_ft8d, skimmer_ft8code, skimmer_ft4code], timeout : 240)
+  test('ft8', ionospotter_ft8_test,
+       args : [ionospotter_ft8d, ionospotter_ft8code, ionospotter_ft4code], timeout : 240)
   # The bench on real air: a recorded cf32 through the whole [ft8] (and with
   # --keep the cycles' WAVs, for WSJT-X's own jt9).
-  executable('skimmer-ft8-replay', ['src/ft8_replay_main.c', 'src/headless/ft8.c', 'src/headless/digi_rx.c', 'src/headless/helper_run.c'],
+  executable('ionospotter-ft8-replay', ['src/ft8_replay_main.c', 'src/headless/ft8.c', 'src/headless/digi_rx.c', 'src/headless/helper_run.c'],
     include_directories : [include_directories('src'), engine_inc],
     dependencies : engine_deps,
     link_with : engine_lib,
   )
-  skimmer_ft8d_test = executable('skimmer-ft8d-test', 'src/ft8d_test.c',
+  ionospotter_ft8d_test = executable('ionospotter-ft8d-test', 'src/ft8d_test.c',
     dependencies : [glib_dep, m_dep])
-  test('ft8d', skimmer_ft8d_test,
-       args : [skimmer_ft8d, skimmer_ft8code, skimmer_ft4code], timeout : 120)
+  test('ft8d', ionospotter_ft8d_test,
+       args : [ionospotter_ft8d, ionospotter_ft8code, ionospotter_ft4code], timeout : 120)
   # JTTY: WSJT-X's modulator (sjtty) → a band's IQ → digi_rx's stream →
-  # skimmer-jttyd → the sender spotted; the helper's line, the senders
-  skimmer_jtty_test = executable('skimmer-jtty-test',
+  # ionospotter-jttyd → the sender spotted; the helper's line, the senders
+  ionospotter_jtty_test = executable('ionospotter-jtty-test',
     ['src/jtty_test.c', 'src/headless/jtty.c', 'src/headless/digi_rx.c'],
     include_directories : [include_directories('src'), engine_inc],
     dependencies : engine_deps,
     link_with : engine_lib,
   )
-  test('jtty', skimmer_jtty_test, args : [skimmer_jttyd, skimmer_sjtty], timeout : 120)
+  test('jtty', ionospotter_jtty_test, args : [ionospotter_jttyd, ionospotter_sjtty], timeout : 120)
 endif
 
-# JS8: skimmer-js8d (JS8Call-improved's decoder, vendor/js8call) on synthetic
+# JS8: ionospotter-js8d (JS8Call-improved's decoder, vendor/js8call) on synthetic
 # air — frames of our packer, tones from upstream's own encoder; and the whole
 # [js8] (dials, lines, unpacking against WIFILT's js8-protocol.js, senders,
 # deep-frame confirmation, IQ at 48 and 192 kHz through the DSP and every
@@ -597,15 +597,15 @@ endif
 if js8_enabled
   js8_sources = ['src/headless/js8.c', 'src/headless/js8_unpack.c', 'src/headless/digi_rx.c',
                  'src/headless/helper_run.c']
-  skimmer_js8_test = executable('skimmer-js8-test', ['src/js8_test.c'] + js8_sources,
+  ionospotter_js8_test = executable('ionospotter-js8-test', ['src/js8_test.c'] + js8_sources,
     include_directories : [include_directories('src'), engine_inc],
     dependencies : engine_deps,
     link_with : engine_lib,
   )
-  test('js8', skimmer_js8_test, args : [skimmer_js8d, skimmer_js8code], timeout : 300)
+  test('js8', ionospotter_js8_test, args : [ionospotter_js8d, ionospotter_js8code], timeout : 300)
   # The bench on real air: a recorded cf32 through the whole [js8] (and with
   # --keep the periods' WAVs, for JS8Call).
-  executable('skimmer-js8-replay', ['src/js8_replay_main.c'] + js8_sources,
+  executable('ionospotter-js8-replay', ['src/js8_replay_main.c'] + js8_sources,
     include_directories : [include_directories('src'), engine_inc],
     dependencies : engine_deps,
     link_with : engine_lib,
@@ -614,73 +614,73 @@ endif
 
 # [schedule]: windows parsed and written back, the sun against the almanac,
 # midnight, polar day and night.
-skimmer_schedule_test = executable('skimmer-schedule-test',
+ionospotter_schedule_test = executable('ionospotter-schedule-test',
   ['src/schedule_test.c', 'src/headless/schedule.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : [glib_dep, m_dep],
 )
-test('schedule', skimmer_schedule_test, timeout : 30)
+test('schedule', ionospotter_schedule_test, timeout : 30)
 
 # The clock's ppm against the RBN: the trimmed mean, a fake RBN telnet, the pairs.
-skimmer_ppm_rbn_test = executable('skimmer-ppm-rbn-test',
+ionospotter_ppm_rbn_test = executable('ionospotter-ppm-rbn-test',
   ['src/ppm_rbn_test.c', 'src/headless/ppm_rbn.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : [glib_dep, gio_dep, m_dep],
 )
-test('ppm-rbn', skimmer_ppm_rbn_test, timeout : 60)
+test('ppm-rbn', ionospotter_ppm_rbn_test, timeout : 60)
 
 # The governor: adaptive RTTY's hourly test (and the thermal guard).
-skimmer_governor_test = executable('skimmer-governor-test',
+ionospotter_governor_test = executable('ionospotter-governor-test',
   ['src/governor_test.c', 'src/headless/governor.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
-test('governor', skimmer_governor_test, timeout : 30)
+test('governor', ionospotter_governor_test, timeout : 30)
 
 # [cpu]: the CPU's turbo and top frequency on a stand-in sysfs — read, set,
 # clamped, refused without the right, the one-time root command.
-skimmer_cpu_ctl_test = executable('skimmer-cpu-ctl-test',
+ionospotter_cpu_ctl_test = executable('ionospotter-cpu-ctl-test',
   ['src/cpu_ctl_test.c', 'src/headless/cpu_ctl.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
-test('cpu-ctl', skimmer_cpu_ctl_test, timeout : 30)
+test('cpu-ctl', ionospotter_cpu_ctl_test, timeout : 30)
 
 # The visitors: the callsign check, the signed cookie, visits and what they
 # watched, the refused sign-ins and their cap, the web's sign-in gate.
-skimmer_visitors_test = executable('skimmer-visitors-test',
+ionospotter_visitors_test = executable('ionospotter-visitors-test',
   ['src/visitors_test.c', 'src/headless/visitors.c', 'src/headless/web.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps + [soup_dep],
 )
-test('visitors', skimmer_visitors_test, timeout : 60)
+test('visitors', ionospotter_visitors_test, timeout : 60)
 
 # SkimSrv.ini under wine: found, the newest wins, only the band keys leave.
-skimmer_skimsrv_test = executable('skimmer-skimsrv-test',
+ionospotter_skimsrv_test = executable('ionospotter-skimsrv-test',
   ['src/skimsrv_test.c', 'src/headless/skimsrv.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
-test('skimsrv', skimmer_skimsrv_test, timeout : 30)
+test('skimsrv', ionospotter_skimsrv_test, timeout : 30)
 
 # The Red Pitaya over SSH against a fake board (a fake ssh, the real agent
 # in --sim): the password once through the askpass and never in argv or a
 # file, the key, the probe, install refused while another client streams,
 # Pavel's start.sh kept and put back, the inputs live and kept, the status.
-skimmer_rp_manage_test = executable('skimmer-rp-manage-test',
+ionospotter_rp_manage_test = executable('ionospotter-rp-manage-test',
   ['src/rp_manage_test.c', 'src/headless/rp_manage.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
   link_with : engine_lib,
 )
-test('rp-manage', skimmer_rp_manage_test, args : [skimmer_rp_host], timeout : 120)
+test('rp-manage', ionospotter_rp_manage_test, args : [ionospotter_rp_host], timeout : 120)
 
 # Golden gate: real-air IQ + decode-tap slices through the whole engine with
 # no SKIM_* switches — every output byte-identical to tests/golden/
 # expected.sha256. Inputs live outside git (tests/golden/README.md); without
 # them the gate SKIPs.
 test('golden', find_program('tests/golden/run.sh'),
-  args : [skimmer_replay, skimmer_tap_replay],
+  args : [ionospotter_replay, ionospotter_tap_replay],
   timeout : 1800,     # CW v4 on the generic encoder: ~10 min a slice
 )
 
@@ -688,24 +688,24 @@ test('golden', find_program('tests/golden/run.sh'),
 # the good path, every way a server or a download can be wrong (the old file
 # and the loaded dictionary must survive each), the persisted rate limits,
 # and the app handle (main loop never blocked, teardown never waits).
-skimmer_scp_test = executable('skimmer-scp-test',
+ionospotter_scp_test = executable('ionospotter-scp-test',
   ['src/scp_test.c', 'src/headless/scp_update.c'],      # MASTER.SCP updater
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps + [curl_dep],
   link_with : engine_lib,
 )
-test('scp-update', skimmer_scp_test, timeout : 180)
+test('scp-update', ionospotter_scp_test, timeout : 180)
 
 # [update]: versions, the release JSON (a real API answer), a file:// mirror
 # with a fake AppImage — the swap and .prev, every refusal (digest, none,
 # size, the preflight's version and config), the install hour, a crash loop
 # rolled back, the rollback asked for.
-skimmer_update_test = executable('skimmer-update-test',
+ionospotter_update_test = executable('ionospotter-update-test',
   ['src/update_test.c', 'src/headless/update.c'],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : [glib_dep, gio_dep, curl_dep],
 )
-test('update', skimmer_update_test,
+test('update', ionospotter_update_test,
   args : [meson.current_source_dir() / 'tests' / 'update'], timeout : 120)
 
 # Multi-band skimmer without a GUI: one HPSDR P1 receiver (Red Pitaya) with
@@ -752,7 +752,7 @@ headless_sources = files(
 )
 
 # The web page's static files (web/), built in.
-web_res = gnome.compile_resources('skimmer-web',
+web_res = gnome.compile_resources('ionospotter-web',
   'web/web.gresource.xml',
   source_dir : 'web',
   c_name : 'skim_web',
@@ -760,46 +760,46 @@ web_res = gnome.compile_resources('skimmer-web',
 
 # A call's DXCC from the map's data (dxcc.c = SkMap.locate) and the bad
 # calls of [filter] by prefix, call and country name.
-skimmer_dxcc_test = executable('skimmer-dxcc-test',
+ionospotter_dxcc_test = executable('ionospotter-dxcc-test',
   ['src/dxcc_test.c', 'src/headless/config.c', 'src/headless/schedule.c', 'src/headless/dxcc.c', web_res],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps,
 )
-test('dxcc', skimmer_dxcc_test, timeout : 30)
+test('dxcc', ionospotter_dxcc_test, timeout : 30)
 
-skimmer_headless = executable('skimmer-headless',
+ionospotter = executable('ionospotter',
   ['src/headless_main.c', headless_sources, weights_res, web_res],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps + [curl_dep, soup_dep],
   link_with : engine_lib,
 )
 
-# Headless gate: the whole skimmer-headless on the mock source (no radio) —
+# Headless gate: the whole ionospotter on the mock source (no radio) —
 # config, two bands, telnet spot, /status.json, SIGTERM, a refused config.
 test('headless-mock', find_program('tests/headless-mock.sh'),
-  args : [skimmer_headless], timeout : 300)   # FT8, JS8, v4 and the rest: over 120 s in the AppImage's container
+  args : [ionospotter], timeout : 300)   # FT8, JS8, v4 and the rest: over 120 s in the AppImage's container
 
-# Two-IP gate: skimmer-headless on both IPs of a board that runs the agent
-# (skimmer-rp-host --sim): B named by the agent, b_rate, in=2 through P1;
+# Two-IP gate: ionospotter on both IPs of a board that runs the agent
+# (ionospotter-rp-host --sim): B named by the agent, b_rate, in=2 through P1;
 # a phased band (ip=ab): paired, aligned, Φ live, B lost and back.
 test('rp-two-ip', find_program('tests/rp-two-ip.sh'),
-  args : [skimmer_headless, skimmer_rp_host, skimmer_phase_bench], timeout : 180)
+  args : [ionospotter, ionospotter_rp_host, ionospotter_phase_bench], timeout : 180)
 # SKRS gate: [rp] stream=skrs on the skimmer's own bitstream (simulated):
 # every band its own rate and input, a phased band from both inputs lined
 # up by the hardware index, the slots' limit.
 test('rp-skrs', find_program('tests/rp-skrs.sh'),
-  args : [skimmer_headless, skimmer_rp_host], timeout : 120)
+  args : [ionospotter, ionospotter_rp_host], timeout : 120)
 # … with the agent on the skimmer's own bitstream (simulated: docs/FPGA.md)
 test('rp-two-ip-skrf', find_program('tests/rp-two-ip.sh'),
-  args : [skimmer_headless, skimmer_rp_host, skimmer_phase_bench], timeout : 180,
+  args : [ionospotter, ionospotter_rp_host, ionospotter_phase_bench], timeout : 180,
   env : ['RP_SIM=--sim-skrf'])
 
 # Hub gate: a hub and a worker on this machine (mock source) — a band
 # passed on, decoded there, spotted on the hub's feed; the peer duplicate;
 # a reassignment the worker follows by itself.
 test('hub-mock', find_program('tests/hub-mock.sh'),
-  args : [skimmer_headless], timeout : 240)
+  args : [ionospotter], timeout : 240)
 
 # The known SKIM_* switches (src/headless/switches.c) = the ones the sources read.
 test('switches', find_program('tests/switches.sh'),
-  args : [skimmer_headless, meson.project_source_root()], timeout : 30)
+  args : [ionospotter, meson.project_source_root()], timeout : 30)

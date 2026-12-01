@@ -1,12 +1,12 @@
 /* spotlog.c — the spots the feed sent, kept across a restart (spotlog.h).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "headless/spotlog.h"
 
 #include <math.h>
 
-#define HEADER "# skimmer-headless spots 1\n"
+#define HEADER "# ionospotter spots 1\n"
 
 struct _SkimHdSpotLog {
   GMutex lock;

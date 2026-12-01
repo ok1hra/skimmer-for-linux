@@ -1,10 +1,10 @@
 /*
- * skimmer-dxcc-test — a call's DXCC from the map's data (headless/dxcc.h)
+ * ionospotter-dxcc-test — a call's DXCC from the map's data (headless/dxcc.h)
  * and [filter] bad (headless/config.h): prefixes, whole calls, country
  * names. The DXCCs are the ones SkMap.locate (web/map.js) gives the page;
  * with a file of calls it prints each one's, to be set beside the page's.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <stdio.h>
@@ -33,7 +33,7 @@ static gboolean parse(SkimHdConfig *c, const char *text, GError **err) {
 }
 
 int main(int argc, char **argv) {
-  /* skimmer-dxcc-test CALLS: each call's DXCC prefix ("-" none) — set beside
+  /* ionospotter-dxcc-test CALLS: each call's DXCC prefix ("-" none) — set beside
    * SkMap.locate's for the same file, the port is checked call by call */
   if (argc > 1) {
     char *text = NULL;

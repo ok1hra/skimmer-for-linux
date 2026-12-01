@@ -1,12 +1,12 @@
 /*
- * skimmer-waterfall-test — the waterfall's DSP (src/headless/waterfall.h).
+ * ionospotter-waterfall-test — the waterfall's DSP (src/headless/waterfall.h).
  *
  * A tone at a known offset and level lands in its pixel at its level (the
  * full band and zoomed in), the half-overlapping FFTs come at the hop, the
  * spectrum is in true orientation (a tone below the centre on the left),
  * and a window outside the band is empty.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>

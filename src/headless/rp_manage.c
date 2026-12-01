@@ -5,7 +5,7 @@
  *   SKIM_RP_ROOT     a prefix for every path on the board
  *   SKIM_RP_P1_PORT  the boards' Protocol 1 port (default 1024)
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "rp_manage.h"
 
@@ -26,14 +26,14 @@
 #include "json.h"
 
 #define RP_CARD   "/media/mmcblk0p1"
-#define RP_DIR    RP_CARD "/apps/skimmer_rp"
-#define RP_CTL    "/run/skimmer-rp.sock"
-#define RP_TAG    "skimmer-for-linux"
+#define RP_DIR    RP_CARD "/apps/ionospotter_rp"
+#define RP_CTL    "/run/ionospotter-rp.sock"
+#define RP_TAG    "ionospotter"
 
 struct _SkimHdRp {
   GMutex  mu;
   char   *dir;        /* <state>/rp: key, known_hosts                     */
-  char   *rundir;     /* <runtime>/skimmer-rp: the master, askpass sockets */
+  char   *rundir;     /* <runtime>/ionospotter-rp: the master, askpass sockets */
   char   *agent;      /* the ARM agent to install, NULL = none here        */
   char   *bit;        /* the skimmer's bitstream, NULL = none here         */
   char   *ssh, *keygen;
@@ -100,8 +100,8 @@ char *skim_hd_rp_agent_path(void) {
   char *dir = g_path_get_dirname(self);
   g_free(self);
   char *cand[] = {
-    g_build_filename(dir, "skimmer-rp-armhf", NULL),
-    g_build_filename(dir, "..", "share", "skimmer-for-linux", "skimmer-rp-armhf", NULL),
+    g_build_filename(dir, "ionospotter-rp-armhf", NULL),
+    g_build_filename(dir, "..", "share", "ionospotter", "ionospotter-rp-armhf", NULL),
   };
   g_free(dir);
   char *found = NULL;
@@ -120,8 +120,8 @@ char *skim_hd_rp_bit_path(void) {
   char *dir = g_path_get_dirname(self);
   g_free(self);
   char *cand[] = {
-    g_build_filename(dir, "skimmer_rp_122_88.bit", NULL),
-    g_build_filename(dir, "..", "share", "skimmer-for-linux", "skimmer_rp_122_88.bit", NULL),
+    g_build_filename(dir, "ionospotter_rp_122_88.bit", NULL),
+    g_build_filename(dir, "..", "share", "ionospotter", "ionospotter_rp_122_88.bit", NULL),
   };
   g_free(dir);
   char *found = NULL;
@@ -461,7 +461,7 @@ static gboolean ensure_key(SkimHdRp *rp, GError **error) {
     for (char *p = host; *p; p++) {
       if (!g_ascii_isalnum(*p) && *p != '.' && *p != '-') { *p = '-'; }
     }
-    char *comment = g_strdup_printf(RP_TAG "@%s", host[0] ? host : "skimmer");
+    char *comment = g_strdup_printf(RP_TAG "@%s", host[0] ? host : "ionospotter");
     const char *argv[] = { rp->keygen, "-q", "-t", "ed25519", "-N", "", "-C", comment, "-f", key, NULL };
     char *e = NULL;
     int code = -1;
@@ -522,8 +522,8 @@ static gboolean probe(Job *j, GError **error) {
       "[ -f $C/apps/sdr_receiver_hpsdr_122_88/sdr_receiver_hpsdr_122_88.bit ] && echo pavel=1\n"
       "[ -f $C/start.sh.pavel ] && echo backup=1\n"
       "grep -q " RP_TAG " $C/start.sh 2>/dev/null && echo installed=1\n"
-      "grep -q '^bit=.*skimmer_rp_122_88.bit' $C/start.sh 2>/dev/null && echo fpga=skimmer\n"
-      "[ -x $D/skimmer-rp ] && echo \"agent=$($D/skimmer-rp ctl --ctl $CTL version 2>/dev/null)\"\n"
+      "grep -q '^bit=.*ionospotter_rp_122_88.bit' $C/start.sh 2>/dev/null && echo fpga=ionospotter\n"
+      "[ -x $D/ionospotter-rp ] && echo \"agent=$($D/ionospotter-rp ctl --ctl $CTL version 2>/dev/null)\"\n"
       "pidof sdr-receiver-hpsdr >/dev/null && echo stock=1\n"
       "sel=$(sed -n 's/^sel=//p' $C/start.sh 2>/dev/null | head -n 1); echo \"sel=$sel\"\n"
       "for i in eth0 mvl0; do echo \"$i=$(ip -4 -o addr show $i 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n 1)\"; done\n"
@@ -697,11 +697,11 @@ static gboolean switch_and_wait(Job *j, gboolean expect_agent, GError **error) {
     if (g_cancellable_is_cancelled(rp->cancel)) { break; }
     char *out = NULL;
     GError *e = NULL;
-    const char *check = expect_agent ? "$D/skimmer-rp ctl --ctl $CTL version"
+    const char *check = expect_agent ? "$D/ionospotter-rp ctl --ctl $CTL version"
                                      : "pidof sdr-receiver-hpsdr >/dev/null && echo stock";
     gboolean ok = ssh_script(rp, j->host, check, 10, &out, &e);
     g_clear_error(&e);
-    const gboolean up = ok && out && (expect_agent ? g_str_has_prefix(out, "skimmer-rp ")
+    const gboolean up = ok && out && (expect_agent ? g_str_has_prefix(out, "ionospotter-rp ")
                                                    : g_str_has_prefix(out, "stock"));
     g_free(out);
     if (up) { return probe(j, error); }
@@ -711,12 +711,12 @@ static gboolean switch_and_wait(Job *j, gboolean expect_agent, GError **error) {
   return FALSE;
 }
 
-static char *start_sh(guint8 a, guint8 b, gboolean skimmer_bit) {
+static char *start_sh(guint8 a, guint8 b, gboolean ionospotter_bit) {
   return g_strdup_printf(
       "#! /bin/sh\n"
-      "# " RP_TAG ": the skimmer's agent, in place of Pavel Demin's two servers, on\n"
+      "# " RP_TAG ": IonoSpotter's agent, in place of Pavel Demin's two servers, on\n"
       "# %s. His own start.sh is start.sh.pavel\n"
-      "# beside this one; the skimmer's Uninstall puts it back.\n"
+      "# beside this one; IonoSpotter's Uninstall puts it back.\n"
       "\n"
       "# the inputs of eth0's and mvl0's receivers (bit r set = receiver r on IN2)\n"
       "sel=0x%02x,0x%02x\n"
@@ -725,7 +725,7 @@ static char *start_sh(guint8 a, guint8 b, gboolean skimmer_bit) {
       "\n"
       "source $apps_dir/stop.sh\n"
       "\n"
-      "# the bitstream (the skimmer's own: docs/FPGA.md — Pavel's if it is missing)\n"
+      "# the bitstream (IonoSpotter's own: docs/FPGA.md — Pavel's if it is missing)\n"
       "bit=%s\n"
       "[ -f $bit ] || bit=$apps_dir/sdr_receiver_hpsdr_122_88/sdr_receiver_hpsdr_122_88.bit\n"
       "cat $bit > /dev/xdevcfg\n"
@@ -736,26 +736,26 @@ static char *start_sh(guint8 a, guint8 b, gboolean skimmer_bit) {
       "echo 2 > /proc/sys/net/ipv4/conf/all/rp_filter\n"
       "\n"
       "# the board's SSH host keys, kept on the card at the install: the image makes new\n"
-      "# ones at every boot, and the skimmer would no longer know its board\n"
-      "if ls $apps_dir/skimmer_rp/hostkeys/ssh_host_*_key >/dev/null 2>&1; then\n"
-      "  if ! cmp -s $apps_dir/skimmer_rp/hostkeys/ssh_host_ed25519_key /etc/ssh/ssh_host_ed25519_key; then\n"
-      "    cp $apps_dir/skimmer_rp/hostkeys/ssh_host_* /etc/ssh/ && chmod 600 /etc/ssh/ssh_host_*_key\n"
+      "# ones at every boot, and IonoSpotter would no longer know its board\n"
+      "if ls $apps_dir/ionospotter_rp/hostkeys/ssh_host_*_key >/dev/null 2>&1; then\n"
+      "  if ! cmp -s $apps_dir/ionospotter_rp/hostkeys/ssh_host_ed25519_key /etc/ssh/ssh_host_ed25519_key; then\n"
+      "    cp $apps_dir/ionospotter_rp/hostkeys/ssh_host_* /etc/ssh/ && chmod 600 /etc/ssh/ssh_host_*_key\n"
       "    /etc/init.d/sshd restart > /dev/null 2>&1\n"
       "  fi\n"
       "fi\n"
       "\n"
-      "# the skimmer's key, kept on the card (the board runs from RAM)\n"
-      "if [ -f $apps_dir/skimmer_rp/authorized_keys ]; then\n"
+      "# IonoSpotter's key, kept on the card (the board runs from RAM)\n"
+      "if [ -f $apps_dir/ionospotter_rp/authorized_keys ]; then\n"
       "  mkdir -p /root/.ssh && chmod 700 /root/.ssh\n"
-      "  cat $apps_dir/skimmer_rp/authorized_keys /root/.ssh/authorized_keys 2>/dev/null | sort -u > /root/.ssh/ak.new\n"
+      "  cat $apps_dir/ionospotter_rp/authorized_keys /root/.ssh/authorized_keys 2>/dev/null | sort -u > /root/.ssh/ak.new\n"
       "  mv /root/.ssh/ak.new /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys\n"
       "fi\n"
       "\n"
-      "$apps_dir/skimmer_rp/skimmer-rp serve --sel $sel > /var/log/skimmer-rp.log 2>&1 &\n",
-      skimmer_bit ? "the skimmer's own bitstream (skimmer_rp_122_88)"
+      "$apps_dir/ionospotter_rp/ionospotter-rp serve --sel $sel > /var/log/ionospotter-rp.log 2>&1 &\n",
+      ionospotter_bit ? "IonoSpotter's own bitstream (ionospotter_rp_122_88)"
                   : "Pavel Demin's sdr_receiver_hpsdr_122_88 bitstream",
       a, b,
-      skimmer_bit ? "$apps_dir/skimmer_rp/skimmer_rp_122_88.bit"
+      ionospotter_bit ? "$apps_dir/ionospotter_rp/ionospotter_rp_122_88.bit"
                   : "$apps_dir/sdr_receiver_hpsdr_122_88/sdr_receiver_hpsdr_122_88.bit");
 }
 
@@ -789,7 +789,7 @@ static gboolean job_install(Job *j, GError **error) {
   SkimHdRp *rp = j->rp;
   if (!rp->agent) {
     g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
-                "this build carries no Red Pitaya agent (skimmer-rp-armhf)");
+                "this build carries no Red Pitaya agent (ionospotter-rp-armhf)");
     return FALSE;
   }
   if (!probe(j, error) || !supported(rp, error) || others_stream(j, error)) { return FALSE; }
@@ -809,38 +809,38 @@ static gboolean job_install(Job *j, GError **error) {
   g_mutex_lock(&rp->mu);
   const gboolean had = board(rp, "fpga") != NULL;
   g_mutex_unlock(&rp->mu);
-  const gboolean skimmer_bit = j->fpga == 1 || (j->fpga == 0 && had);
-  if (skimmer_bit && !rp->bit) {
+  const gboolean ionospotter_bit = j->fpga == 1 || (j->fpga == 0 && had);
+  if (ionospotter_bit && !rp->bit) {
     g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
-                "this build carries no skimmer bitstream (skimmer_rp_122_88.bit)");
+                "this build carries no IonoSpotter bitstream (ionospotter_rp_122_88.bit)");
     return FALSE;
   }
   set_step(rp, "copying the agent");
-  if (!copy_checked(rp, j->host, rp->agent, "skimmer-rp.new", "the agent", error)) { return FALSE; }
-  if (skimmer_bit) {
+  if (!copy_checked(rp, j->host, rp->agent, "ionospotter-rp.new", "the agent", error)) { return FALSE; }
+  if (ionospotter_bit) {
     set_step(rp, "copying the decoder bitstream");
-    if (!copy_checked(rp, j->host, rp->bit, "skimmer_rp_122_88.bit.new", "the bitstream", error)) {
+    if (!copy_checked(rp, j->host, rp->bit, "ionospotter_rp_122_88.bit.new", "the bitstream", error)) {
       return FALSE;
     }
   }
 
   set_step(rp, "writing the card");
-  char *ss = start_sh(j->sel_a, j->sel_b, skimmer_bit);
+  char *ss = start_sh(j->sel_a, j->sel_b, ionospotter_bit);
   char *script = g_strdup_printf(
       "set -e\n"
       "ro() { mount -o remount,ro $C 2>/dev/null || true; }\n"
       "mount -o remount,rw $C\n"
       "trap ro EXIT\n"
       "mkdir -p $D\n"
-      "if [ -f $R/tmp/skimmer_rp_122_88.bit.new ]; then\n"
-      "  cp $R/tmp/skimmer_rp_122_88.bit.new $D/skimmer_rp_122_88.bit.new\n"
-      "  mv $D/skimmer_rp_122_88.bit.new $D/skimmer_rp_122_88.bit\n"
-      "  rm -f $R/tmp/skimmer_rp_122_88.bit.new\n"
+      "if [ -f $R/tmp/ionospotter_rp_122_88.bit.new ]; then\n"
+      "  cp $R/tmp/ionospotter_rp_122_88.bit.new $D/ionospotter_rp_122_88.bit.new\n"
+      "  mv $D/ionospotter_rp_122_88.bit.new $D/ionospotter_rp_122_88.bit\n"
+      "  rm -f $R/tmp/ionospotter_rp_122_88.bit.new\n"
       "fi\n"
-      "cp $R/tmp/skimmer-rp.new $D/skimmer-rp.new\n"
-      "chmod 755 $D/skimmer-rp.new 2>/dev/null || true\n"
-      "mv $D/skimmer-rp.new $D/skimmer-rp\n"
-      "printf '#! /bin/sh\\nkillall skimmer-rp 2>/dev/null\\nexit 0\\n' > $D/stop.sh\n"
+      "cp $R/tmp/ionospotter-rp.new $D/ionospotter-rp.new\n"
+      "chmod 755 $D/ionospotter-rp.new 2>/dev/null || true\n"
+      "mv $D/ionospotter-rp.new $D/ionospotter-rp\n"
+      "printf '#! /bin/sh\\nkillall ionospotter-rp 2>/dev/null\\nexit 0\\n' > $D/stop.sh\n"
       "chmod 755 $D/stop.sh 2>/dev/null || true\n"
       "[ -f $R/root/.ssh/authorized_keys ] && grep " RP_TAG " $R/root/.ssh/authorized_keys > $D/authorized_keys || true\n"
       "mkdir -p $D/hostkeys && cp $R/etc/ssh/ssh_host_*_key $R/etc/ssh/ssh_host_*_key.pub $D/hostkeys/ 2>/dev/null || true\n"
@@ -849,7 +849,7 @@ static gboolean job_install(Job *j, GError **error) {
       "chmod 755 $C/start.sh.new 2>/dev/null || true\n"
       "mv $C/start.sh.new $C/start.sh\n"
       "sync\n"
-      "rm -f $R/tmp/skimmer-rp.new\n"
+      "rm -f $R/tmp/ionospotter-rp.new\n"
       "echo written\n",
       ss);
   g_free(ss);
@@ -879,7 +879,7 @@ static gboolean job_uninstall(Job *j, GError **error) {
       "cp $C/start.sh.pavel $C/start.sh.new\n"
       "mv $C/start.sh.new $C/start.sh\n"
       "rm -f $C/start.sh.pavel\n"
-      "killall skimmer-rp 2>/dev/null || true\n"
+      "killall ionospotter-rp 2>/dev/null || true\n"
       "rm -rf $D\n"
       "sync\n";
   return ssh_script(rp, j->host, script, 60, NULL, error) && switch_and_wait(j, FALSE, error);
@@ -890,8 +890,8 @@ static gboolean job_sel(Job *j, GError **error) {
   set_step(rp, "setting the inputs");
   char *script = g_strdup_printf(
       "set -e\n"
-      "$D/skimmer-rp ctl --ctl $CTL sel a 0x%02x\n"
-      "$D/skimmer-rp ctl --ctl $CTL sel b 0x%02x\n"
+      "$D/ionospotter-rp ctl --ctl $CTL sel a 0x%02x\n"
+      "$D/ionospotter-rp ctl --ctl $CTL sel b 0x%02x\n"
       "if [ %d = 1 ]; then\n"
       "  ro() { mount -o remount,ro $C 2>/dev/null || true; }\n"
       "  mount -o remount,rw $C\n"
@@ -919,7 +919,7 @@ static void add_delta(double *acc, double cur, double *prev) {
 static gboolean job_status(Job *j, GError **error) {
   SkimHdRp *rp = j->rp;
   char *out = NULL;
-  if (!ssh_script(rp, j->host, "$D/skimmer-rp ctl --ctl $CTL status", 15, &out, error)) { return FALSE; }
+  if (!ssh_script(rp, j->host, "$D/ionospotter-rp ctl --ctl $CTL status", 15, &out, error)) { return FALSE; }
   g_strstrip(out);
   if (out[0] != '{') {
     g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "the agent's status is not JSON");
@@ -1036,7 +1036,7 @@ char *skim_hd_rp_status_block(SkimHdRp *rp) {
   GString *o = g_string_new("{");
   kv_str(o, "board", board(rp, "hw"), FALSE);
   const char *ag = board(rp, "agent");
-  const gboolean agent = board(rp, "installed") && ag && g_str_has_prefix(ag, "skimmer-rp ");
+  const gboolean agent = board(rp, "installed") && ag && g_str_has_prefix(ag, "ionospotter-rp ");
   kv_str(o, "firmware", agent ? ag : board(rp, "stock") ? "Pavel Demin's servers" : "none running", TRUE);
   kv_bool(o, "managed", agent, TRUE);
   const gboolean fresh = rp->status && g_get_monotonic_time() - rp->status_t < 30 * G_USEC_PER_SEC;
@@ -1229,7 +1229,7 @@ gboolean skim_hd_rp_start(SkimHdRp *rp, SkimHdRpJob job, const SkimHdRpArgs *arg
 gboolean skim_hd_rp_managed(SkimHdRp *rp) {
   g_mutex_lock(&rp->mu);
   const char *ag = board(rp, "agent");
-  const gboolean m = board(rp, "installed") && ag && g_str_has_prefix(ag, "skimmer-rp ");
+  const gboolean m = board(rp, "installed") && ag && g_str_has_prefix(ag, "ionospotter-rp ");
   g_mutex_unlock(&rp->mu);
   return m;
 }
@@ -1290,8 +1290,8 @@ char *skim_hd_rp_json(SkimHdRp *rp) {
 }
 
 /* A private dir for ssh's master socket ("cm-" + 40 hex) and the askpass's:
- * <runtime>/skimmer-rp, or — a socket path has 108 bytes at most — a
- * /tmp/skimmer-rp-<uid> of our own (0700, ours, no symlink); NULL: none
+ * <runtime>/ionospotter-rp, or — a socket path has 108 bytes at most — a
+ * /tmp/ionospotter-rp-<uid> of our own (0700, ours, no symlink); NULL: none
  * fits, ssh then runs without a kept master. */
 static gboolean private_dir(const char *d) {
   g_mkdir_with_parents(d, 0700);
@@ -1301,10 +1301,10 @@ static gboolean private_dir(const char *d) {
 }
 
 static char *run_dir(void) {
-  char *d = g_build_filename(g_get_user_runtime_dir(), "skimmer-rp", NULL);
+  char *d = g_build_filename(g_get_user_runtime_dir(), "ionospotter-rp", NULL);
   if (strlen(d) + 45 < sizeof(((struct sockaddr_un *)0)->sun_path) && private_dir(d)) { return d; }
   g_free(d);
-  d = g_strdup_printf("/tmp/skimmer-rp-%u", (unsigned)getuid());
+  d = g_strdup_printf("/tmp/ionospotter-rp-%u", (unsigned)getuid());
   if (private_dir(d)) { return d; }
   g_free(d);
   return NULL;

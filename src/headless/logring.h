@@ -4,7 +4,7 @@
  * level, text) and passes every message on to the default writer, so the
  * console and the journal see exactly what they saw before.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

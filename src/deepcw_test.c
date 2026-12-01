@@ -1,5 +1,5 @@
 /*
- * skimmer-deepcw-test — offline gate for the DeepCW backend.
+ * ionospotter-deepcw-test — offline gate for the DeepCW backend.
  *
  * Sections: (A) the pure commit rule on synthetic CTC matrices; (B) the
  * tile builder through the public vtable on synthetic complex baseband —
@@ -8,7 +8,7 @@
  * and on noise — ONLY when SKIM_ORT_LIB / SKIM_DEEPCW_MODEL resolve
  * (exit 77 = meson SKIP otherwise, reason printed).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>
@@ -163,7 +163,7 @@ static void hold_station_cb(const SkimStation *st, gpointer user) {
 
 int main(void) {
   const double RATE = 250.0;
-  printf("=== skimmer-deepcw-test ===\n");
+  printf("=== ionospotter-deepcw-test ===\n");
   /* The model sections run the RAW tail as draft (no distance/posterior
    * bar) so that a draft-only hit deterministically precedes the first
    * final text — the pipeline routing trap this gate guards. The shipped

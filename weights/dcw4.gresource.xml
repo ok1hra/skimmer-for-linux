@@ -5,7 +5,7 @@
        fc80c4ba…, MIT) in the fused kernel's layout, written by
        tools/deepcw_narrow_extract.py. A new model = a new blob here and a
        new SKIM_DCW4_BLOB_SHA256. Its licence: deepcw-v4-narrow.NOTICE. -->
-  <gresource prefix="/skimmer-for-linux/dcw4">
+  <gresource prefix="/ionospotter/dcw4">
     <file>deepcw-v4-narrow.bin</file>
   </gresource>
 </gresources>

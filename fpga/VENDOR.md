@@ -17,7 +17,7 @@ exists, after the run strategies (2026-11-27: power_opt_design for ours;
 his projects have none, so they build as before).
 
 Ours: `Makefile` (the bitstream targets of his, nothing else),
-`build.sh`, `scripts/report.tcl`, `projects/skimmer_rp_122_88/`, the
+`build.sh`, `scripts/report.tcl`, `projects/ionospotter_rp_122_88/`, the
 blocks named in `docs/FPGA.md`.
 
 A newer upstream: copy the same paths again, note the commit here, and

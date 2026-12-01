@@ -3,11 +3,11 @@
 Status: a design for work still ahead (Dan, 2026-11-25). Built so far
 (2026-11-25): the combiner and its meters in the engine
 (`src/engine/combiner.c`, `phase_meter.c`, gate `phase`) and P0's tool
-(`skimmer-phase-bench`, gate `phase-bench`); the pipeline phases a band
+(`ionospotter-phase-bench`, gate `phase-bench`); the pipeline phases a band
 when its config says so and is fed both antennas (`skim_pipeline_feed2`,
-`skimmer-replay` with `SKIM_REPLAY_B`). The agent pairs two streams and
+`ionospotter-replay` with `SKIM_REPLAY_B`). The agent pairs two streams and
 stamps them with an epoch and a sample index (P1, agent 0.4, not on the
-board yet). skimmer-headless runs a band from both inputs with `ip=ab`
+board yet). ionospotter runs a band from both inputs with `ip=ab`
 (P2): `[phase]`, the client's stamps, a pairer per band, status.json's
 `phase`; the band's own IQ (waterfall, FT8/JS8/WSPR) is the band-level
 combination (P4), and the waterfall's Φ switches phasing on and off live
@@ -331,7 +331,7 @@ The decoders see one stream, and the weights must not modulate it:
 Per channel and sample: 2 complex MACs for y, about 3 complex
 accumulations for R_s and R_n (gated), and a 2×2 eigen solve plus inverse
 a few times a second, not every sample. Measured on hra2 with
-`skimmer-phase-bench` (a 48 kHz synthetic pair, 30 s): the second
+`ionospotter-phase-bench` (a 48 kHz synthetic pair, 30 s): the second
 channelizer costs 0.3 % of one core, the combiner with its three SNR
 meters 0.8 %. Both scale with the rate (×4 at 192 kHz). The channelizer
 is not what limits the number of phased bands; the board's DDCs are (8).
@@ -422,7 +422,7 @@ Where they show:
 - The spots: SNR_A, SNR_B and G with each spot (the station table, the
   archive's extra columns, a tooltip in the DX cluster).
 
-`skimmer-phase-bench A.cf32 B.cf32` prints the same numbers for a recorded
+`ionospotter-phase-bench A.cf32 B.cf32` prints the same numbers for a recorded
 pair (rp-spike pair or `[record]`): summary lines in time for MVDR and MRC
 side by side, the groups, the stations, the measured lag and the CPU.
 
@@ -473,7 +473,7 @@ side by side, the groups, the stations, the measured lag and the CPU.
 
 ## What changes where
 
-### The board (agent, `rp/agent/skimmer-rp.c`)
+### The board (agent, `rp/agent/ionospotter-rp.c`)
 
 1. **Paired streams.** When one marked (SKRP) client asks for the same
    frequencies on both instances (A on IN1, B on IN2), the agent resets
@@ -573,7 +573,7 @@ stream, equal frequency and rate for a pair, ADC overload per input
 
 | | what | gate (offline) |
 |---|---|---|
-| P0 | **Measure first.** Record pairs on real air with `rp-spike pair` (longer, 96 kHz, two real antennas, or the antenna and its interference); `skimmer-phase-bench` (built) computes MRC and MVDR per channel, the groups' coherence and the measured lag | numbers: the SNR gain and null depth on real air (if both are small for the station's antennas, stop here) |
+| P0 | **Measure first.** Record pairs on real air with `rp-spike pair` (longer, 96 kHz, two real antennas, or the antenna and its interference); `ionospotter-phase-bench` (built) computes MRC and MVDR per channel, the groups' coherence and the measured lag | numbers: the SNR gain and null depth on real air (if both are small for the station's antennas, stop here) |
 | P1 | agent: paired start, sample index, epoch — **built** (agent 0.4, `docs/REDPITAYA.md`; not on the board yet) | `rp-agent`: both sim streams carry one epoch and a contiguous index, the same index is the same instant (phase 0.000°, a sample off = 3.75°); an overflow on A starts a new epoch on both, aligned again; an unmarked stream keeps Pavel's C&C; a paired start beside it resets nothing |
 | P2 | config `ip=ab`, `[phase]`, `phase=`; the client's paired start and stamps (`set_rx_iq_ix_cb`: blocks with epoch + index, loss filled by the index); a pairer per band in `source_hpsdr_p1.c` (same epoch, same index → `iq2_cb`; A's unmatched front and A while B is missing, late past 0.25 s or unstamped go alone); status.json `phase` — **built**. `[record]` writes the pair (`-b.cf32`, each .meta naming the other: replay and bench find B from A's file) | `rp-two-ip`: a phased band streams paired from both IPs (one epoch, IN1 at A, IN2 at B); the agent sim's noise (a function of the sample number, on both inputs) stays coherent end to end (\|γ\|² 0.99, nulled 47 dB — a pairer off by 4096 samples reads 0.00); IP B taken → IN1 alone, said so; B back → phased again; two rates refused. `config`: ip=ab and its refusals |
 | P3 | `SkimCombiner` (MVDR/MRC/fixed, gating, phase reference, noise normalisation), `SkimPhaseMeter`, and the pipeline (`SkimPipelineConfig.phased`: B's channelizer, the combiner in the drain, the Y meter as the band's shadow SNR, B missing → A, `push2`/`feed2`, a snapshot for the page, the spots' SNR_A/SNR_B/gain) — **built** | gate `phase`: MRC ≥ 2.5 dB, one interferer nulled ≥ 20 dB, two in two halves each where it is, B a copy of A, empty IN2, mode A bit for bit, Fixed, the meters against the truth; the whole pipeline spots a CW station 8 dB under a common interferer on each antenna (neither alone does), B missing decodes A, mode A shows the estimates. **Golden byte-identical** |
@@ -585,7 +585,7 @@ stream, equal frequency and rate for a pair, ADC overload per input
 
 IN1 = the station's antenna, IN2 = a wideband receive antenna (Dan,
 2026-11-26). Eight segments 160–10 m phased at once for 3 min (agent 0.4,
-[record] pairs in `/var/tmp/skimmer-iq/phase-p0/`), skimmer-phase-bench on
+[record] pairs in `/var/tmp/skimmer-iq/phase-p0/`), ionospotter-phase-bench on
 each pair; the medians of 5-s snapshots (SNR_2500, the stations' gain):
 
 | band | over IN1 alone | over the better antenna | B carries | MVDR: the drop in the worst groups |

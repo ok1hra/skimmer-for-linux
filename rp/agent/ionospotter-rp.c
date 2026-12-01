@@ -1,4 +1,4 @@
-/* skimmer-rp — the skimmer's agent on a Red Pitaya STEMlab 122.88-16
+/* ionospotter-rp — the skimmer's agent on a Red Pitaya STEMlab 122.88-16
  * (docs/REDPITAYA.md). It replaces the two sdr-receiver-hpsdr processes of
  * Pavel Demin's sdr_receiver_hpsdr_122_88 app (red-pitaya-notes, MIT) on the
  * same bitstream:
@@ -37,7 +37,7 @@
  * IN1 than on IN2, and a noise both inputs hear, a function of the sample
  * number) so the rp-agent and rp-two-ip gates run it on the build machine.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -74,7 +74,7 @@
 #include <unistd.h>
 
 #define AGENT_MAJOR 0
-#define AGENT_MINOR 6
+#define AGENT_MINOR 7     /* 0.7: renamed ionospotter-rp (its files on the card); else 0.6 */
 #define ADC_HZ      122.88e6
 #define NRX         8
 #define MODE_P1     0
@@ -150,7 +150,7 @@ struct Inst {
 static Inst inst[2];
 static int  ninst = 2;
 static int  orphan_s = 10;
-static const char *ctl_path = "/run/skimmer-rp.sock";
+static const char *ctl_path = "/run/ionospotter-rp.sock";
 
 static int64_t mono_ns(void) {
   struct timespec t;
@@ -161,7 +161,7 @@ static int64_t mono_ns(void) {
 static void logf_(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  fprintf(stderr, "skimmer-rp: ");
+  fprintf(stderr, "ionospotter-rp: ");
   vfprintf(stderr, fmt, ap);
   fputc('\n', stderr);
   va_end(ap);
@@ -422,7 +422,7 @@ static uint32_t phase_word(uint32_t hz) { return (uint32_t)floor(hz / ADC_HZ * (
 
 /* ---- the skimmer's own bitstream (docs/FPGA.md): slots and the ring ------------- */
 
-/* With fpga/projects/skimmer_rp_122_88 loaded, the same two P1 instances run
+/* With fpga/projects/ionospotter_rp_122_88 loaded, the same two P1 instances run
  * on its slots: instance k on slots 8k … 8k+7, all at the instance's rate,
  * each receiver's frequency and input its slot's. The FPGA writes every
  * sample as a tagged 64-bit word into a ring in DDR; one reader thread
@@ -1660,7 +1660,7 @@ static void ctl_handle(int c) {
   if (strcmp(line, "status") == 0) {
     status_json(f);
   } else if (strcmp(line, "version") == 0) {
-    fprintf(f, "skimmer-rp %d.%d\n", AGENT_MAJOR, AGENT_MINOR);
+    fprintf(f, "ionospotter-rp %d.%d\n", AGENT_MAJOR, AGENT_MINOR);
   } else if (sscanf(line, "sel %c %i", &which, &mask) == 2 && (which == 'a' || which == 'b') &&
              mask <= 0xff && (which == 'a' || ninst > 1)) {
     Inst *in = &inst[which == 'b'];
@@ -1710,7 +1710,7 @@ static int ctl_client(const char *path, int argc, char **argv) {
   struct sockaddr_un a = { .sun_family = AF_UNIX };
   snprintf(a.sun_path, sizeof(a.sun_path), "%s", path);
   if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof(a)) < 0) {
-    fprintf(stderr, "skimmer-rp: %s: %s (is the agent running?)\n", path, strerror(errno));
+    fprintf(stderr, "ionospotter-rp: %s: %s (is the agent running?)\n", path, strerror(errno));
     return 1;
   }
   if (write(s, line, strlen(line)) < 0) { return 1; }
@@ -1749,13 +1749,13 @@ static void parse_bind(Inst *in, const char *spec) {
 
 static void usage(void) {
   fprintf(stderr,
-          "skimmer-rp serve [--sim | --sim-skrf] [--fpga auto|stock|skrf] [--bind A[,B]] [--sel A,B]\n"
+          "ionospotter-rp serve [--sim | --sim-skrf] [--fpga auto|stock|skrf] [--bind A[,B]] [--sel A,B]\n"
           "                 [--ctl PATH] [--orphan-s N] [--read 0|2] [--gso 0|1]\n"
-          "   --fpga: the bitstream start.sh loaded (auto: SKRF in its status word = the skimmer's)\n"
+          "   --fpga: the bitstream start.sh loaded (auto: SKRF in its status word = IonoSpotter's)\n"
           "   --read 0: one 64-bit load a sample (default 2: NEON, 4 a load); --gso 0: no UDP GSO\n"
           "   A, B: an interface (eth0, mvl0 — port 1024) or addr:port (--sim)\n"
           "   --sel: each instance's input mask (bit r set = receiver r on IN2)\n"
-          "skimmer-rp ctl [--ctl PATH] status | version | sel a|b MASK\n");
+          "ionospotter-rp ctl [--ctl PATH] status | version | sel a|b MASK\n");
   exit(2);
 }
 
@@ -1827,7 +1827,7 @@ int main(int argc, char **argv) {
   }
   logf_("%d.%d serving %s%s%s (%s), orphan stop after %d s", AGENT_MAJOR, AGENT_MINOR,
         inst[0].name, ninst > 1 ? ", " : "", ninst > 1 ? inst[1].name : "",
-        skrf ? (sk.sim ? "the skimmer's bitstream, simulated" : "the skimmer's bitstream (SKRF)")
+        skrf ? (sk.sim ? "IonoSpotter's bitstream, simulated" : "IonoSpotter's bitstream (SKRF)")
              : hw.sim ? "simulated FIFOs" : "/dev/mem, the stock bitstream", orphan_s);
   server_thread(&inst[0]);
   return 0;

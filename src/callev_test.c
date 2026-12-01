@@ -13,10 +13,10 @@
  *   - a call MASTER.SCP knows, read once with a rival as likely, waits for
  *     a second reading; read once clearly, it goes out at once.
  * Fixture (/var/tmp/skimmer-iq/callev/<hour>/: words.wtap, words.wtap.map,
- * master.scp, spots.jsonl): skimmer-callev-replay's decisions, byte for byte
+ * master.scp, spots.jsonl): ionospotter-callev-replay's decisions, byte for byte
  * — skipped (exit 77) without it.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <glib/gstdio.h>
@@ -188,7 +188,7 @@ static void synthetic(const char *dir) {
   g_ptr_array_unref(got.calls);
 }
 
-/* the fixture: skimmer-callev-replay's lines, byte for byte */
+/* the fixture: ionospotter-callev-replay's lines, byte for byte */
 static int fixture(const char *tool) {
   const char *root = g_getenv("SKIM_CALLEV_FIXTURE");
   if (!root) { root = "/var/tmp/skimmer-iq/callev"; }

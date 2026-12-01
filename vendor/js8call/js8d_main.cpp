@@ -1,14 +1,14 @@
-// skimmer-js8d — the JS8 decoder helper of skimmer-headless (ours, GPL-3).
+// ionospotter-js8d — the JS8 decoder helper of ionospotter (ours, GPL-3).
 //
 // JS8Call-improved's decoder core (JS8.cpp, pinned, through WIFILT's
 // decoder_shim C API) over 12 kHz mono PCM16 WAV files, one TX period each:
 //
-//   skimmer-js8d -m SUBMODE [-L HZ] [-H HZ] [-f HZ] FILE.wav ...
-//   skimmer-js8d --serve
+//   ionospotter-js8d -m SUBMODE [-L HZ] [-H HZ] [-f HZ] FILE.wav ...
+//   ionospotter-js8d --serve
 //
 // SUBMODE is JS8's own number: 0 normal (15 s), 1 fast (10 s), 2 turbo
 // (6 s), 4 slow (30 s), 8 ultra (4 s). A file's UTC comes from its name
-// (…YYMMDD_HHMMSS.wav), as skimmer-ft8d takes it.
+// (…YYMMDD_HHMMSS.wav), as ionospotter-ft8d takes it.
 //
 // --serve keeps one process (and with it each submode's decoder state, so
 // upstream's soft combining sees the earlier periods of the same dial) and
@@ -152,8 +152,8 @@ bool decode_file(int submode, int lo, int hi, int fq, std::string const &path,
 
 int usage() {
     std::fprintf(stderr,
-                 "Usage: skimmer-js8d -m SUBMODE [-L HZ] [-H HZ] [-f HZ] FILE.wav ...\n"
-                 "       skimmer-js8d --serve   (stdin: \"SUBMODE LO HI FILE.wav\" a line)\n"
+                 "Usage: ionospotter-js8d -m SUBMODE [-L HZ] [-H HZ] [-f HZ] FILE.wav ...\n"
+                 "       ionospotter-js8d --serve   (stdin: \"SUBMODE LO HI FILE.wav\" a line)\n"
                  "SUBMODE: 0 normal, 1 fast, 2 turbo, 4 slow, 8 ultra\n");
     return 2;
 }
@@ -206,7 +206,7 @@ int main(int argc, char **argv) {
     for (; i < argc; ++i) {
         std::string error;
         if (!decode_file(submode, lo, hi, fq, argv[i], error)) {
-            std::fprintf(stderr, "skimmer-js8d: %s\n", error.c_str());
+            std::fprintf(stderr, "ionospotter-js8d: %s\n", error.c_str());
             return 2;
         }
     }

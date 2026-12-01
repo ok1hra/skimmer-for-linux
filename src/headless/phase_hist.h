@@ -17,7 +17,7 @@
  *
  * Threading: the owner's main loop only.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

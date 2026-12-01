@@ -1,13 +1,13 @@
 /*
- * skimmer-replay — offline decode of a recorded IQ sample (M3 A/B harness).
+ * ionospotter-replay — offline decode of a recorded IQ sample (M3 A/B harness).
  *
- *   skimmer-replay <file.cf32> [rate_hz] [center_hz]
- *   skimmer-replay <file.wav | -> [rate_hz] [center_hz]
+ *   ionospotter-replay <file.cf32> [rate_hz] [center_hz]
+ *   ionospotter-replay <file.wav | -> [rate_hz] [center_hz]
  *
  * A .wav is a 16-bit stereo I/Q recording as SDR software writes it (CW
  * Skimmer, SpectraVue): rate from the fmt chunk, start time and centre from
  * the SpectraVue `auxi` chunk. "-" reads WAV from stdin, and WAVs concatenated
- * there (`ssh host cat a.wav b.wav | skimmer-replay -`) play as one stream —
+ * there (`ssh host cat a.wav b.wav | ionospotter-replay -`) play as one stream —
  * a gap or overlap between their auxi start times is reported, not filled.
  * SKIM_REPLAY_CONJ=1 conjugates on input (an RF-inverted recording).
  * SKIM_REPLAY_IQ_SKEW=<samples> moves Q that far ahead of I (windowed-sinc
@@ -17,7 +17,7 @@
  * recordings: +0.46 sample, image only 11 dB down at 35 kHz without it).
  *
  * Feeds a cf32 recording (float32 interleaved I/Q, true orientation — what
- * skimmer-tci-probe dumps) through the full engine pipeline offline:
+ * ionospotter-tci-probe dumps) through the full engine pipeline offline:
  * channelizer → CW decoders → callsign extractors → station tracker. Rate and
  * centre default from the <file>.meta sidecar the probe writes. Decodes land
  * in <file>.decodes.log stamped with STREAM time, so two runs of different
@@ -53,7 +53,7 @@
  * recording's start time (WAV auxi chunk or the .meta start_unix).
  *
  * SKIM_REPLAY_RTTY_PAIRS=1 (CW) runs an RTTY pipeline beside the CW one on
- * the same IQ, as skimmer-headless does on a "cw,rtty" band, and the CW
+ * the same IQ, as ionospotter does on a "cw,rtty" band, and the CW
  * pipeline drops the decodes on the pairs it copies (rtty_pairs.h — the
  * [decode] suppress_cw_on_rtty switch). Its output is the CW pipeline's,
  * plus how many decodes were dropped.
@@ -61,7 +61,7 @@
  * SKIM_REPLAY_B=<file> replays a two-antenna pair (docs/PHASING.md): the
  * file is antenna A, this one antenna B (a [record] pair is found by itself:
  * A's .meta names B, pair_b:) (cf32 or WAV, the same rate and
- * centre, aligned to the sample — skimmer-phase-bench measures the lag);
+ * centre, aligned to the sample — ionospotter-phase-bench measures the lag);
  * the band is phased, SKIM_REPLAY_PHASE=mvdr|mrc|fixed|a|b picks the mode
  * (default mvdr; a and b = one antenna, with the meters running). The
  * station table gains each station's SNR_2500 on A and B and its gain, the
@@ -71,10 +71,10 @@
  * learning logs (a decode tap and the gate's rows, gatelog.h) — with
  * SKIM_REPLAY_FEED set the rows carry the feed's events too.
  *
- * The same MASTER.SCP the app uses (~/.config/skimmer-for-linux/master.scp)
+ * The same MASTER.SCP the app uses (~/.config/ionospotter/master.scp)
  * is loaded when present — keep it that way for honest A/B against the app.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>
@@ -399,7 +399,7 @@ static int by_freq(gconstpointer a, gconstpointer b) {
 
 int main(int argc, char **argv) {
   if (argc < 2) {
-    fprintf(stderr, "usage: skimmer-replay <file.cf32 | file.wav | -> "
+    fprintf(stderr, "usage: ionospotter-replay <file.cf32 | file.wav | -> "
             "[rate_hz] [center_hz]\n");
     return 2;
   }
@@ -427,7 +427,7 @@ int main(int argc, char **argv) {
     return 2;
   }
 
-  char *dict = g_build_filename(g_get_user_config_dir(), "skimmer-for-linux",
+  char *dict = g_build_filename(g_get_user_config_dir(), "ionospotter",
                                 "master.scp", NULL);
   /* stdin: the log goes beside SKIM_REPLAY_SPOTS, so parallel runs part */
   const char *spots_path = g_getenv("SKIM_REPLAY_SPOTS");
@@ -450,8 +450,8 @@ int main(int argc, char **argv) {
     .dict_path = g_file_test(dict, G_FILE_TEST_EXISTS) ? dict : NULL,
     .decode_log_path = dlog,
     /* SKIM_REPLAY_TAP / SKIM_REPLAY_ROWS: the feed-gate learning logs
-     * (gatelog.h) of this replay — a decode tap for skimmer-tap-replay and
-     * the gate's rows, as skimmer-headless writes them with [feed] learn. */
+     * (gatelog.h) of this replay — a decode tap for ionospotter-tap-replay and
+     * the gate's rows, as ionospotter writes them with [feed] learn. */
     .tap_path = g_getenv("SKIM_REPLAY_TAP"),
     .gatelog_path = g_getenv("SKIM_REPLAY_ROWS"),
   };
@@ -544,7 +544,7 @@ int main(int argc, char **argv) {
   if (phased) {
     printf("phased: antenna B %s, mode %s\n", bpath, skim_phase_mode_name(pcfg.mode));
   }
-  printf("=== skimmer-replay %s — %.0f Hz, centre %.0f Hz, %s%s, engine %s, "
+  printf("=== ionospotter-replay %s — %.0f Hz, centre %.0f Hz, %s%s, engine %s, "
          "dict %s ===\n",
          path, rate, center, rtty ? "RTTY" : "CW",
          rp ? " (off the RTTY pairs an RTTY pipeline copies)" : "",

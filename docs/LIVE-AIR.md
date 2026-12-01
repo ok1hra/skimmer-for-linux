@@ -10,17 +10,17 @@ live signals and are off since 2026-10-13.
 
 ## The bench
 
-- `skimmer-headless [record]` writes each band's IQ beside the decoding
+- `ionospotter [record]` writes each band's IQ beside the decoding
   (cf32 + .meta). The directory must be under `$HOME`: `/var/tmp` inside
   the flatpak sandbox is RAM.
-- `skimmer-replay` (`SKIM_REPLAY_TAP`) → `skimmer-tap-replay` (live
+- `ionospotter-replay` (`SKIM_REPLAY_TAP`) → `ionospotter-tap-replay` (live
   policy) → `skimmer-compare/tap-score.py`: the same analysis compare-web
   runs, on the replay's spot rows. A replay lands on the live numbers —
   session 2026-10-13, 50 h: recall 69.9 / bust 7.2 % against live 69.7 /
   7.5 %; recording 2: 68.5 against live 68.6 — so the recordings decide,
   live only confirms.
 - Changes after the decoder (extractor, station table, feed) replay from
-  the decode taps alone (`skimmer-tap-replay`), minutes for days of air.
+  the decode taps alone (`ionospotter-tap-replay`), minutes for days of air.
 - `skimmer-compare/live-breakdown.py` and `reads.py`-style sorting: for
   each station R spotted and L did not, what L's decode text held there.
 - Recall in compare is over the union of real stations; "L of R" (the
@@ -83,7 +83,7 @@ frequency) dragged it the same way.
 `SKIM_ST_SNAP` (Hz, station.h): beyond it a stronger report of the
 station calling (cq, not addressed) moves the record at once; any other
 report changes neither position nor SNR. Live v3.1 taps through
-skimmer-tap-replay, off-frequency share / spots / calls spotted on RBN's
+ionospotter-tap-replay, off-frequency share / spots / calls spotted on RBN's
 frequency at least once:
 
 | tap | off | 100 Hz |

@@ -12,7 +12,7 @@
  * offset = a higher ppm, as config.c's note says: 53 Hz low at 14 045 kHz =
  * +3.77).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

@@ -9,7 +9,7 @@
  * first three datagrams, a call once an hour a band and mode, a locator
  * heard before filled in, the status.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <gio/gio.h>
 #include <stdio.h>

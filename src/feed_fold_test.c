@@ -1,5 +1,5 @@
 /*
- * skimmer-feed-fold-test — the RBN feed's twin fold (engine/feed_fold.h).
+ * ionospotter-feed-fold-test — the RBN feed's twin fold (engine/feed_fold.h).
  *
  *   a glued or cut twin of a call sent lately on the frequency is folded
  *     when the sent call is better attested (dictionary, then hearings)
@@ -7,7 +7,7 @@
  *   not folded: another frequency, past the window, an unlike call,
  *     a call whose own run of lines goes on
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <stdio.h>

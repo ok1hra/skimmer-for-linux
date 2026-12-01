@@ -1,4 +1,4 @@
-/* rp_stream.c — the SKRS client (rp_stream.h; the wire: rp/agent/skimmer-rp.c,
+/* rp_stream.c — the SKRS client (rp_stream.h; the wire: rp/agent/ionospotter-rp.c,
  * "SKRS"). Part of skimmer-for-linux. GPL-3.0-or-later.
  *
  * Threads: the receive thread only takes datagrams off the socket (recvmmsg)

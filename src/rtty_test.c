@@ -1,5 +1,5 @@
 /*
- * skimmer-rtty-test — offline gate for the RTTY decode backend (M7).
+ * ionospotter-rtty-test — offline gate for the RTTY decode backend (M7).
  *
  * Synthesizes 45.45 Bd / 170 Hz-shift Baudot FSK at complex baseband
  * (500 Hz, like the RTTY channelizer output) and checks the decoder:
@@ -18,7 +18,7 @@
  *     two 250 Hz channels) through the real wide-passband channelizer
  *     decodes exactly in a straddling channel; far channels stay mute.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>

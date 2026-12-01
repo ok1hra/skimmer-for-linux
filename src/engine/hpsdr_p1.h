@@ -42,7 +42,7 @@ typedef struct {
   guint8   board_id;
   guint    nrx;
   char     name[9];              /* "R_PITAYA" (bytes 0x0B..0x12), NUL-ended  */
-  /* The skimmer's agent (rp/agent/skimmer-rp.c) runs the board: */
+  /* The skimmer's agent (rp/agent/ionospotter-rp.c) runs the board: */
   gboolean agent;
   guint8   agent_major, agent_minor;
   guint8   agent_mode;           /* 0 = Protocol 1                            */

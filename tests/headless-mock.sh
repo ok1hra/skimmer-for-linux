@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless gate — the whole skimmer-headless with no radio: [radio] type=mock
+# Headless gate — the whole ionospotter with no radio: [radio] type=mock
 # keys "CQ CQ DE OK1MCK OK1MCK K" on two bands in real time, and sends "CQ CQ
 # DE OK1RTY OK1RTY K" in RTTY on the band that decodes RTTY. The gate checks
 # that the config is read (band modes, per-band engine), the source streams,
@@ -14,11 +14,11 @@
 # pinned one, and installs the real one from a local mirror when this
 # machine has it.
 #
-#   headless-mock.sh <skimmer-headless>
+#   headless-mock.sh <ionospotter>
 set -uo pipefail
 
 HL=$1
-T=$(mktemp -d "${TMPDIR:-/tmp}/skimmer-headless-mock.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/ionospotter-mock.XXXXXX")
 PID=
 cleanup() { [[ -n $PID ]] && kill "$PID" 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT
@@ -62,7 +62,7 @@ EOF
 # the pinned DeepCW model, if this machine has one: the mirror for the
 # fetch's good path (looked up before XDG_DATA_HOME moves)
 C=8e264d243bbd4467bd19f3f28292219405b47e0e
-REAL=${SKIM_DEEPCW_MODEL:-${XDG_DATA_HOME:-$HOME/.local/share}/skimmer-for-linux/models/deepcw/model.onnx}
+REAL=${SKIM_DEEPCW_MODEL:-${XDG_DATA_HOME:-$HOME/.local/share}/ionospotter/models/deepcw/model.onnx}
 mkdir -p "$T/bad/$C" "$T/good/$C"
 have_model=
 if [[ -f $REAL && -f $REAL.json && -f $(dirname "$REAL")/LICENSE ]] &&
@@ -136,7 +136,7 @@ py() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print($1)" "$json
 [[ $(py '",".join(b["band"] + ":" + b["engine"] + ":" + b["engine_wanted"] for b in d["bands"])') == "20m:cw-v3.1:deepcw,40m:cw-v2:v2" ]]
 check "status: both bands, each with its engine (20m asks for DeepCW, runs v3; 40m names v2)" $?
 [[ $(py 'd["deepcw"]["wanted"], d["deepcw"]["model_ok"], d["deepcw"]["fetch"]["state"], d["deepcw"]["runtime"]') == "True False idle None" &&
-   $(py 'd["deepcw"]["fallback"]') == "no model at $T/data/skimmer-for-linux/models/deepcw/model.onnx"* ]]
+   $(py 'd["deepcw"]["fallback"]') == "no model at $T/data/ionospotter/models/deepcw/model.onnx"* ]]
 check "status: DeepCW not available — no model, the reason given" $?
 [[ $(py 'd["bands"][0]["rtty"], d["bands"][1]["rtty"]["engine"], d["bands"][1]["rtty"]["spots"] > 0, d["feed_rtty"]') == "None rtty True True" ]]
 check "status: RTTY on 40m only, with its spots" $?
@@ -179,21 +179,21 @@ check "log: the JS8 dials taken" $?
 jf=$(curl -s "http://127.0.0.1:$HTTP/api/js8?dial=14078000")
 [[ $jf == '{"now":'*',"frames":[]}' ]]; check "web: /api/js8 — the frames of a dial (none in the mock's noise)" $?
 page=$(curl -s "http://127.0.0.1:$HTTP/")
-[[ $page == *"<title>Skimmer for Linux</title>"* ]]; check "web: the page" $?
+[[ $page == *"<title>IonoSpotter</title>"* ]]; check "web: the page" $?
 [[ $(curl -s -o /dev/null -w '%{http_code} %{content_type}' "http://127.0.0.1:$HTTP/app.js") == "200 text/javascript"* ]]
 check "web: app.js" $?
 stj=$(curl -s "http://127.0.0.1:$HTTP/stats.json?hours=6")
 # (rtty: null until a minute with RTTY was recorded, and then never on 20m)
 [[ $(python3 -c "import json,sys; d=json.loads(sys.argv[1]); r=d['rtty']; print(d['bands'], d['n'], d['step_min'], r is None or all(v is None for v in r['spots']['20m']), len(d['cw']['spots']['20m']), sorted(d['global']), d['ft8'] is None or len(d['ft8']['active']['40m']), 'js8' in d and (d['js8'] is None or len(d['js8']['active']['40m'])))" "$stj" 2>&1) == "['20m', '40m'] 360 1 True 360 ['clients', 'cpu', 'cpu_cw', 'cpu_helpers', 'cpu_rtty', 'cpu_temp', 'digi_drop', 'ft8_skip', 'js8_skip', 'lost', 'pipe_drop', 'radio', 'rp_clip1', 'rp_clip2', 'rp_load', 'rp_mbps_a', 'rp_mbps_b', 'rp_ovf', 'rp_peak1', 'rp_peak2', 'rp_temp', 'streaming', 'v4_late'] "*" "* ]]
 check "web: stats.json (6 h, both bands, the global series, the helpers' CPU, FT8, JS8, the losses)" $?
-[[ $(curl -s "http://127.0.0.1:$HTTP/api/log") == '[{"t":'*'"text":"skimmer-headless '* ]]; check "web: the log" $?
+[[ $(curl -s "http://127.0.0.1:$HTTP/api/log") == '[{"t":'*'"text":"ionospotter '* ]]; check "web: the log" $?
 [[ $(curl -s -o /dev/null -w '%{http_code}' --path-as-is "http://127.0.0.1:$HTTP/../headless.ini") == 404 ]]
 check "web: no path out of the page" $?
 spj=$(curl -s "http://127.0.0.1:$HTTP/api/spots?minutes=10")
 [[ $(python3 -c "import json,sys; d=json.loads(sys.argv[1]); s=[x for x in d['spots'] if x['call']=='OK1MCK']; print(d['minutes'], bool(s) and s[0]['band'] in ('20m','40m') and s[0]['mode']=='CW' and s[0]['src']=='')" "$spj" 2>&1) == "10 True" ]]
 check "web: /api/spots — the feed's spots, each with its band, made here" $?
-out=$("$HL" --find-skimmers 2>&1)
-[[ $out == *" solo "*"TEST"*"web :$HTTP"*"feed $FEED"* ]]; check "--find-skimmers: this instance, its call and ports" $?
+out=$("$HL" --find-spotters 2>&1)
+[[ $out == *" solo "*"TEST"*"web :$HTTP"*"feed $FEED"* ]]; check "--find-spotters: this instance, its call and ports" $?
 grep -q "decode: 40m CW, engine cw-v2 + RTTY$" "$T/log" && grep -q "decode: 20m CW, engine cw-v3.1$" "$T/log" &&
   grep -q "decode: 40m CW stays off the RTTY stations RTTY copies" "$T/log"
 check "log: what each band decodes" $?
@@ -211,7 +211,7 @@ for _ in $(seq 50); do                       # (the snapshot is 1 Hz)
   st=$(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; f=json.load(sys.stdin)['deepcw']['fetch']; print(f['state'], f['error'])" 2>/dev/null)
   [[ $st == running* || $st == idle* ]] || break; sleep 0.2
 done
-[[ $st == "failed model.onnx.json: sha256 "*"not installed" && ! -e $T/data/skimmer-for-linux/models ]]
+[[ $st == "failed model.onnx.json: sha256 "*"not installed" && ! -e $T/data/ionospotter/models ]]
 check "web: a file that is not the pinned one is refused, nothing installed ($st)" $?
 
 # ---- settings: read, refuse, save + restart, restore -----------------------------
@@ -280,7 +280,7 @@ INVOCATION_ID=gate "$HL" --config "$T/ro.ini" > "$T/ro.log" 2>&1 &
 P2=$!
 for _ in $(seq 20); do curl -s -o /dev/null "http://127.0.0.1:$H2/status.json" && break; sleep 0.2; done
 code=$(curl -s -o "$T/r.json" -w '%{http_code}' -d 'feed.call=X' "http://127.0.0.1:$H2/api/config")
-gets=$(for e in api/config api/log api/skimmers; do curl -s -o /dev/null -w '%{http_code} ' "http://127.0.0.1:$H2/$e"; done)
+gets=$(for e in api/config api/log api/spotters; do curl -s -o /dev/null -w '%{http_code} ' "http://127.0.0.1:$H2/$e"; done)
 page=$(curl -s "http://127.0.0.1:$H2/")
 pub=$(curl -s "http://127.0.0.1:$H2/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['host'] == '' and d['switches'] == {})")
 sup=$(curl -s "http://127.0.0.1:$H2/status.json" | python3 -c "import json,sys; print(json.load(sys.stdin)['supervisor'])")
@@ -318,7 +318,7 @@ out=$("$HL" --check-config --config "$T/dcw.ini" 2>&1); rc=$?
 check "--check-config: a DeepCW band without the model starts on v3, says why" $?
 
 # ---- --fetch-deepcw-model ------------------------------------------------------------
-M=$T/data/skimmer-for-linux/models/deepcw
+M=$T/data/ionospotter/models/deepcw
 rc=0; "$HL" --fetch-deepcw-model > "$T/f.log" 2>&1 || rc=$?
 [[ $rc == 1 && ! -e $M ]] && grep -q "sha256 .*not installed" "$T/f.log"
 check "--fetch-deepcw-model: the bad mirror refused (exit 1), nothing installed" $?
@@ -337,26 +337,26 @@ fi
 mkdir -p "$T/bin"
 printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$T" > "$T/bin/systemctl"
 chmod +x "$T/bin/systemctl"
-UNIT=$T/cfg/systemd/user/skimmer-headless.service
+UNIT=$T/cfg/systemd/user/ionospotter.service
 out=$(PATH=$T/bin:$PATH "$HL" --install-service --config "$T/headless.ini"); rc=$?
-[[ $rc == 0 && -f $UNIT && -f $T/cfg/skimmer-for-linux/headless.env ]] &&
+[[ $rc == 0 && -f $UNIT && -f $T/cfg/ionospotter/headless.env ]] &&
   grep -qx "ExecStart=\"$(readlink -f "$HL")\" --config \"$T/headless.ini\"" "$UNIT" &&
-  grep -qx "EnvironmentFile=-$T/cfg/skimmer-for-linux/headless.env" "$UNIT" &&
+  grep -qx "EnvironmentFile=-$T/cfg/ionospotter/headless.env" "$UNIT" &&
   grep -qx "Restart=on-failure" "$UNIT" && grep -qx "RestartSec=60" "$UNIT" &&
   grep -qx "RestartPreventExitStatus=2" "$UNIT" && grep -qx "RestartForceExitStatus=75" "$UNIT" &&
   grep -qx "KillMode=process" "$UNIT" &&
   [[ $(cat "$T/calls") == "--user daemon-reload" ]] &&
-  [[ $out == *"systemctl --user enable --now skimmer-headless"* ]]
+  [[ $out == *"systemctl --user enable --now ionospotter"* ]]
 check "--install-service: the unit (this binary, the config, restart policy, KillMode), headless.env, daemon-reload, nothing started" $?
-echo "SKIM_X=1" >> "$T/cfg/skimmer-for-linux/headless.env"
+echo "SKIM_X=1" >> "$T/cfg/ionospotter/headless.env"
 out=$(PATH=$T/bin:$PATH "$HL" --install-service); rc=$?
-[[ $rc == 0 && $out == *updated* && $out == *"(kept)"* ]] && grep -q SKIM_X "$T/cfg/skimmer-for-linux/headless.env" &&
+[[ $rc == 0 && $out == *updated* && $out == *"(kept)"* ]] && grep -q SKIM_X "$T/cfg/ionospotter/headless.env" &&
   grep -qx "ExecStart=\"$(readlink -f "$HL")\"" "$UNIT"
 check "--install-service again: the unit updated (default config), headless.env kept" $?
 : > "$T/calls"
 out=$(PATH=$T/bin:$PATH "$HL" --uninstall-service); rc=$?
-[[ $rc == 0 && ! -e $UNIT && -f $T/cfg/skimmer-for-linux/headless.env ]] &&
-  [[ $(cat "$T/calls") == $'--user disable --now skimmer-headless\n--user daemon-reload' ]]
+[[ $rc == 0 && ! -e $UNIT && -f $T/cfg/ionospotter/headless.env ]] &&
+  [[ $(cat "$T/calls") == $'--user disable --now ionospotter\n--user daemon-reload' ]]
 check "--uninstall-service: stopped, disabled, removed; headless.env stays" $?
 
 # ---- the radios on the LAN: a fake Red Pitaya that answers discovery "busy" -------
@@ -391,7 +391,7 @@ for _ in $(seq 150); do grep -q "no free radio" "$T/fresh.log" && break; kill -0
 off=$(curl -s "http://127.0.0.1:$HF/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); o=d['offline']; print(d['streaming'], o['why'], o['since'] > 0)" 2>/dev/null)
 alive=0; kill -0 $FPID 2>/dev/null && alive=1
 kill -TERM $FPID 2>/dev/null; wait $FPID 2>/dev/null
-F=$T/fresh/skimmer-for-linux/headless.ini
+F=$T/fresh/ionospotter/headless.ini
 [[ $alive == 1 && -f $F ]] && grep -q ": stopped$" "$T/fresh.log" && grep -q "^#   127.0.0.1 .*R_PITAYA, 8 RX, busy" "$F" && grep -qx "host=auto" "$F" &&
   grep -qE "no free radio \(127\.0\.0\.1 busy\) .{1,3} trying again every minute" "$T/fresh.log" && [[ $off == "False busy True" ]]
 check "first start: default ini (radio noted, host=auto), the busy radio found → keeps running, offline: busy ($off)" $?
@@ -447,7 +447,7 @@ for _ in $(seq 30); do
 done
 [[ $(py4 'd["v4"]["bench_state"], d["v4"]["bench_wps"] > 0, d["v4"]["capacity"] > 0, d["v4"]["need"] == 300, d["v4"]["verdict"] in ("ok", "tight", "short")') == "done True True True True" ]]
 check "v4: the compute check measured, a capacity, need 2 × 150 (no history), a verdict" $?
-[[ -f $T/state4/skimmer-for-linux/v4-bench.ini ]]; check "v4: the measurement cached in the state dir" $?
+[[ -f $T/state4/ionospotter/v4-bench.ini ]]; check "v4: the measurement cached in the state dir" $?
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -X POST "http://127.0.0.1:$H4/api/v4bench")
 [[ $code == 403 ]]; check "v4: /api/v4bench refused from another origin" $?
 [[ $(curl -s -X POST "http://127.0.0.1:$H4/api/v4bench") == '{"ok":true,"state":"running","started":'* ]]
@@ -493,8 +493,8 @@ PY
 FAKE=$!
 for _ in $(seq 50); do [[ -s $T/orphan/ports ]] && break; sleep 0.1; done
 read RPP ORPH < "$T/orphan/ports"
-mkdir -p "$T/state/skimmer-for-linux"
-echo "127.0.0.1 $ORPH" > "$T/state/skimmer-for-linux/hpsdr-streams"
+mkdir -p "$T/state/ionospotter"
+echo "127.0.0.1 $ORPH" > "$T/state/ionospotter/hpsdr-streams"
 export SKIM_HPSDR_DISCOVER=127.0.0.1:$RPP
 mkdir -p "$T/orph"
 XDG_CONFIG_HOME=$T/orph timeout -s TERM 12 "$HL" --http-port 0 --status-every 0 > "$T/orph.log" 2>&1 &
@@ -504,22 +504,22 @@ sleep 1
 NEWP=$(sed -n 's/^start from //p' "$T/orphan/events" | head -1)
 grep -q "orphan stream is stopped" "$T/orph.log" && grep -q "radio: streaming" "$T/orph.log" &&
   grep -qx "stop from $ORPH (streaming there)" "$T/orphan/events" && [[ -n $NEWP && $NEWP != "$ORPH" ]] &&
-  [[ $(cat "$T/state/skimmer-for-linux/hpsdr-streams") == "127.0.0.1 $NEWP" ]]
+  [[ $(cat "$T/state/ionospotter/hpsdr-streams") == "127.0.0.1 $NEWP" ]]
 check "our orphan: the stop sent from its port, the radio started anew, the new stream noted" $?
 kill -TERM $OPID 2>/dev/null; wait $OPID 2>/dev/null
-grep -qx "stop from $NEWP (streaming there)" "$T/orphan/events" && [[ ! -e $T/state/skimmer-for-linux/hpsdr-streams ]]
+grep -qx "stop from $NEWP (streaming there)" "$T/orphan/events" && [[ ! -e $T/state/ionospotter/hpsdr-streams ]]
 check "a clean stop: the stop sent, the note gone" $?
 # someone else's stream (it goes to another port, which is free here): never stopped
 python3 -c "import socket,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('127.0.0.1',0)); s.sendto(bytes([0xEF,0xFE,4,1])+bytes(60),('127.0.0.1',$RPP)); print(s.getsockname()[1])" > "$T/orphan/other"
 OTHER=$(cat "$T/orphan/other")
-echo "127.0.0.1 $(( OTHER == 65535 ? 65534 : OTHER + 1 ))" > "$T/state/skimmer-for-linux/hpsdr-streams"
+echo "127.0.0.1 $(( OTHER == 65535 ? 65534 : OTHER + 1 ))" > "$T/state/ionospotter/hpsdr-streams"
 XDG_CONFIG_HOME=$T/orph timeout -s TERM 25 "$HL" --http-port 0 --status-every 0 > "$T/orph2.log" 2>&1 &
 O2PID=$!
 for _ in $(seq 150); do grep -q "no free radio" "$T/orph2.log" && break; kill -0 $O2PID 2>/dev/null || break; sleep 0.1; done
 alive=0; kill -0 $O2PID 2>/dev/null && alive=1
 kill -TERM $O2PID 2>/dev/null; wait $O2PID 2>/dev/null
 [[ $alive == 1 ]] && grep -q ": stopped$" "$T/orph2.log" && grep -q "busy, not our orphan: no stream" "$T/orph2.log" &&
-  ! grep -q "stop from $OTHER" "$T/orphan/events" && [[ ! -e $T/state/skimmer-for-linux/hpsdr-streams ]]
+  ! grep -q "stop from $OTHER" "$T/orphan/events" && [[ ! -e $T/state/ionospotter/hpsdr-streams ]]
 check "someone else's stream (a noted port it does not come to): left alone, the skimmer keeps running, the note gone" $?
 kill $FAKE 2>/dev/null; wait $FAKE 2>/dev/null
 
@@ -564,7 +564,7 @@ PY
 FAKE=$!
 for _ in $(seq 50); do [[ -s $T/stall/port ]] && break; sleep 0.1; done
 export SKIM_HPSDR_DISCOVER=127.0.0.1:$(cat "$T/stall/port")
-rm -f "$T/state/skimmer-for-linux/hpsdr-streams"
+rm -f "$T/state/ionospotter/hpsdr-streams"
 XDG_CONFIG_HOME=$T/orph timeout -s TERM 25 "$HL" --http-port 0 --status-every 0 > "$T/stall.log" 2>&1 &
 SPID=$!
 for _ in $(seq 150); do (( $(grep -c "radio: streaming" "$T/stall.log") >= 2 )) && break; kill -0 $SPID 2>/dev/null || break; sleep 0.1; done

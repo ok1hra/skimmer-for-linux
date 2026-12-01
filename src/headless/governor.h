@@ -1,4 +1,4 @@
-/* governor.h — what decodes when: the decoders skimmer-headless pauses on its
+/* governor.h — what decodes when: the decoders ionospotter pauses on its
  * own, and why.
  *
  * Adaptive RTTY ([decode] rtty_adaptive): the RTTY decoders cost CPU on
@@ -59,7 +59,7 @@
  * engine thread idles, the stations age out); it asks here after each call.
  * Time comes in from outside (unix minutes) — the gate drives it.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

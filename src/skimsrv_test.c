@@ -3,7 +3,7 @@
  * the newest file wins, only the band keys of [Skimmer] leave — never [User]
  * or another key, never a value that is not digits, commas and a dot — and
  * a home without one says where it looked.
- * Part of skimmer-for-linux. GPL-3.0-or-later. */
+ * Part of IonoSpotter. GPL-3.0-or-later. */
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <stdio.h>

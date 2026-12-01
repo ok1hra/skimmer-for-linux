@@ -1,5 +1,5 @@
 /*
- * skimmer-chan-test — offline gate for the polyphase channelizer (M2).
+ * ionospotter-chan-test — offline gate for the polyphase channelizer (M2).
  *
  * Synthetic-tone checks on a 48 k / 125 Hz bank (M = 384, out 250 Hz):
  *   - geometry: channel count, output rate, offset mapping (±, mirror),
@@ -17,7 +17,7 @@
  * and a CPU benchmark on the real M2 geometry (192 k / 125 Hz, M = 1536):
  * the whole CW segment must channelize well under one core.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>
@@ -286,7 +286,7 @@ int main(void) {
     checks += 3; fails += 3;
   }
 
-  /* Several pipelines build their banks at once (skimmer-headless: one per
+  /* Several pipelines build their banks at once (ionospotter: one per
    * band, all on the first IQ block). FFTW's planner is not thread-safe —
    * without the engine's planner lock this crashed inside fftwf. */
   printf("--- concurrent construction (8 threads × 25 banks)\n");

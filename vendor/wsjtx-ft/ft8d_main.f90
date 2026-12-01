@@ -1,4 +1,4 @@
-! skimmer-ft8d -- decode FT8 or FT4 WAV files with WSJT-X's own decoders.
+! ionospotter-ft8d -- decode FT8 or FT4 WAV files with WSJT-X's own decoders.
 !
 ! OURS, not WSJT-X's (see VENDOR.md): it stands in for jt9 + multimode_decoder,
 ! which would pull in JT65/JT9/Q65/FST4 and Qt's shared memory. It drives
@@ -6,13 +6,13 @@
 ! (jt9.f90: FT8 in three passes, nzhsym 41, 47, 50; FT4 once) and prints
 ! jt9's own lines, so its output can be compared with a stock jt9 run.
 !
-! Usage: skimmer-ft8d -8|-4 [-d DEPTH] [-L HZ] [-H HZ] [-f HZ] FILE.wav ...
+! Usage: ionospotter-ft8d -8|-4 [-d DEPTH] [-L HZ] [-H HZ] [-f HZ] FILE.wav ...
 !   FILE = 12000 Hz mono 16-bit; YYMMDD_HHMMSS.wav gives the UTC like jt9.
 !   Files are decoded in order in one process, so a later cycle sees the
 !   earlier ones (FT8's a7 table, the callsign hash table) as jt9 would.
 ! Output: HHMMSS snr dt freq ~|+  message  [aN]   (jt9's format)
 !
-! Copyright (C) 2026 skimmer-for-linux authors. GPL-3.0-or-later.
+! Copyright (C) 2026 ionospotter authors. GPL-3.0-or-later.
 
 module ft8d_out
   use ft8_decode
@@ -66,7 +66,7 @@ contains
   end subroutine put
 end module ft8d_out
 
-program skimmer_ft8d
+program ionospotter_ft8d
   use ft8d_out
   use readwav
   implicit none
@@ -111,7 +111,7 @@ program skimmer_ft8d
      if(wav%audio_format%sample_rate.ne.12000 .or.                       &
           wav%audio_format%num_channels.ne.1 .or.                        &
           wav%audio_format%bits_per_sample.ne.16) then
-        write(0,*) 'skimmer-ft8d: not 12000 Hz mono 16-bit: ',trim(arg)
+        write(0,*) 'ionospotter-ft8d: not 12000 Hz mono 16-bit: ',trim(arg)
         close(unit=wav%lun)
         stop 2
      endif
@@ -172,8 +172,8 @@ contains
   end subroutine num
 
   subroutine usage()
-    write(0,'(a)') 'Usage: skimmer-ft8d -8|-4 [-d 1..3] [-L HZ] [-H HZ] [-f HZ] FILE.wav ...'
+    write(0,'(a)') 'Usage: ionospotter-ft8d -8|-4 [-d 1..3] [-L HZ] [-H HZ] [-f HZ] FILE.wav ...'
     write(0,'(a)') '  12000 Hz mono 16-bit WAV; YYMMDD_HHMMSS.wav names the UTC (as jt9).'
     stop 2
   end subroutine usage
-end program skimmer_ft8d
+end program ionospotter_ft8d

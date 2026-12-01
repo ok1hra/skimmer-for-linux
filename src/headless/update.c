@@ -1,4 +1,4 @@
-/* update.c — see update.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* update.c — see update.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "update.h"
 
 #include <curl/curl.h>
@@ -187,7 +187,7 @@ gboolean skim_hd_update_parse_release(const char *body, gsize len, SkimHdRelease
   ok = ok && r->tag[0] == 'v' && skim_hd_update_version_ok(r->tag + 1);
   if (ok) {
     g_strlcpy(r->version, r->tag + 1, sizeof(r->version));
-    g_snprintf(r->asset_name, sizeof(r->asset_name), "skimmer-headless-%s-x86_64.AppImage",
+    g_snprintf(r->asset_name, sizeof(r->asset_name), "ionospotter-%s-x86_64.AppImage",
                r->version);
     for (guint i = 0; i < p->n; i++) {
       const Asset *a = &p->assets[i];
@@ -283,7 +283,7 @@ static void kf_set(GKeyFile *kf, const char *k, const char *v) {
 static void st_save(const SkimHdUpdateEnv *e, const St *s) {
   GKeyFile *kf = g_key_file_new();
   g_key_file_set_comment(kf, NULL, NULL,
-                         " skimmer-headless's updates (src/headless/update.c) — kept by the program", NULL);
+                         " ionospotter's updates (src/headless/update.c) — kept by the program", NULL);
   g_key_file_set_int64(kf, GROUP, "last_ok", s->last_ok);
   g_key_file_set_int64(kf, GROUP, "last_try", s->last_try);
   g_key_file_set_int64(kf, GROUP, "fails", s->fails);
@@ -344,7 +344,7 @@ char *skim_hd_update_env_base_url(void) {
 }
 
 char *skim_hd_update_state_path(void) {
-  return g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", "update.state", NULL);
+  return g_build_filename(g_get_user_state_dir(), "ionospotter", "update.state", NULL);
 }
 
 /* <dir>/.<name>.new — beside the running file: the swap is one rename. */
@@ -445,7 +445,7 @@ static gboolean http_get(const SkimHdUpdateEnv *e, const char *url, gboolean api
   }
   const char *base = e->base_url ? e->base_url : SKIM_HD_UPDATE_API;
   char ua[96], cerr[CURL_ERROR_SIZE] = "";
-  g_snprintf(ua, sizeof(ua), "skimmer-for-linux/%s", e->version ? e->version : SKIMMER_VERSION);
+  g_snprintf(ua, sizeof(ua), "ionospotter/%s", e->version ? e->version : SKIMMER_VERSION);
   struct curl_slist *hdr = NULL;
   if (api) {
     hdr = curl_slist_append(hdr, "Accept: application/vnd.github+json");
@@ -577,7 +577,7 @@ static gboolean preflight(const SkimHdUpdateEnv *e, const char *exe, const char 
     g_free(out);
     return FALSE;
   }
-  char *want = g_strdup_printf("skimmer-headless %s", version);
+  char *want = g_strdup_printf("ionospotter %s", version);
   char *first = g_strndup(out, strcspn(out, "\n"));
   g_strstrip(first);
   const gboolean vok = st == 0 && strcmp(first, want) == 0;

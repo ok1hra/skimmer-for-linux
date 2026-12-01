@@ -22,7 +22,7 @@
 const Js8Pal = (() => {
   const KEY = 'skjs8';
   const MIN_W = 420, MIN_H = 220;
-  const KEEP_MS = 15 * 60 * 1000;                    // the skimmer keeps 15 min (js8.h)
+  const KEEP_MS = 15 * 60 * 1000;                    // IonoSpotter keeps 15 min (js8.h)
   const AGAIN_MS = 90 * 1000;                        // each poll asks the last 90 s again:
                                                      // a slow period's frames come after a
                                                      // faster one's of a later start

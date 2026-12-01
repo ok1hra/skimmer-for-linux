@@ -19,7 +19,7 @@
  * Reports wait in memory; an unreachable server keeps them for the next
  * datagram (an hour's worth at most).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -52,7 +52,7 @@ GBytes *skim_pskr_encode(const char *rcall, const char *rgrid, const char *softw
 typedef struct {
   const char *call;                     /* the receiver                       */
   const char *locator;
-  const char *software;                 /* "skimmer-for-linux 0.8.9 …"        */
+  const char *software;                 /* "ionospotter 0.8.9 …"        */
   const char *host;                     /* NULL = SKIM_PSKR_HOST              */
   guint16     port;                     /* 0 = SKIM_PSKR_PORT                 */
   guint       interval_s;               /* 0 = SKIM_PSKR_INTERVAL_S (the gate: 1) */

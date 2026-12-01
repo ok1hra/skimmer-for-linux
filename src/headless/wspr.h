@@ -12,14 +12,14 @@
  *   - each even UTC minute starts a capture of 114 s (the wall clock, the
  *     blocks' arrival smoothed; the start may be up to 0.5 s late — zeros
  *     pad it); the cycle goes to the decoder thread, which writes it as a
- *     .c2 file and runs the vendored wsprd (skimmer-wsprd, vendor/wsprd/:
+ *     .c2 file and runs the vendored wsprd (ionospotter-wsprd, vendor/wsprd/:
  *     "-C 500" as WSJT-X does, nice 10) on it — one band after the other;
  *   - its decodes are the spots: kept 24 h in memory and in
  *     <state>/wspr.tsv, and with upload on, posted to WSPRnet one by one
  *     (function=wspr, as WSJT-X does) from the same thread; a refused or
  *     unreachable server keeps them for the next cycle (24 h at most).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -145,7 +145,7 @@ char *skim_hd_wspr_stations_json(SkimHdWspr *w, guint hours, gint64 now);
 char *skim_hd_wspr_decodes_json(SkimHdWspr *w, double dial_hz, gint64 since, gint64 now);
 
 /* The helper next to this program (or the build tree's), else on PATH
- * (skimmer-wsprd, then WSJT-X's wsprd). NULL = none. */
+ * (ionospotter-wsprd, then WSJT-X's wsprd). NULL = none. */
 char *skim_wspr_find_decoder(void);
 
 /* wsprd's options, as WSJT-X's WSPR menu has them */

@@ -2,9 +2,9 @@
 
 The FT8 and FT4 decoders of K1JT's WSJT-X (Fortran). **We do not
 reimplement the decoders and we do not modify these sources** (warnings are
-silenced in `meson.build`, never patched). `skimmer-headless` writes one
+silenced in `meson.build`, never patched). `ionospotter` writes one
 dial's 15 s (FT8) or 7.5 s (FT4) cycle as a 12 kHz mono 16-bit WAV and runs
-`skimmer-ft8d` on it, as WSJT-X's `jt9` would run from disk.
+`ionospotter-ft8d` on it, as WSJT-X's `jt9` would run from disk.
 
 Why WSJT-X and not ft8_lib (C, MIT): on a busy 20 m band ft8_lib decodes
 about half of what WSJT-X does, and RBN's FT8 nodes run WSJT-X (CWSL_DIGI
@@ -25,7 +25,7 @@ same relative path (`ft8/`, `ft4/`, `ft2/`, `77bit/` kept as subdirectories,
 because the sources `include` each other by those paths). COPYING is the
 tarball's top level. Two files are ours:
 
-- **`ft8d_main.f90`**: the program `skimmer-ft8d`. It stands in for `jt9` +
+- **`ft8d_main.f90`**: the program `ionospotter-ft8d`. It stands in for `jt9` +
   `multimode_decoder` (`lib/jt9.f90`, `lib/decoder.f90`), which would pull
   in JT65/JT9/Q65/FST4/SuperFox and Qt's shared memory. It drives
   `ft8_decode` / `ft4_decode` exactly as `jt9` does from disk (FT8: passes
@@ -38,14 +38,14 @@ tarball's top level. Two files are ours:
 
 The classic single-threaded FT8 decoder is used, not 3.0's multi-threaded
 `ft8var` (JTDX's "ft8md", OpenMP): jt9 also defaults to the classic one
-(`multift8 = .false.`), and skimmer-headless already runs many bands.
+(`multift8 = .false.`), and ionospotter already runs many bands.
 
 ## What we build
 
 - **`wsjtx-ft`** (static): the decoders, `packjt77` and their helpers.
-- **`skimmer-ft8d`** = `ft8d_main.f90` + `wsjtx-ft`, linked with fftw3f;
-  installed and put in the AppImage beside `skimmer-wsprd`.
-- **`skimmer-ft8code`**, **`skimmer-ft4code`** (upstream `ft8/ft8code.f90`,
+- **`ionospotter-ft8d`** = `ft8d_main.f90` + `wsjtx-ft`, linked with fftw3f;
+  installed and put in the AppImage beside `ionospotter-wsprd`.
+- **`ionospotter-ft8code`**, **`ionospotter-ft4code`** (upstream `ft8/ft8code.f90`,
   `ft4/ft4code.f90`): test-only, they print a message's channel tones, so the
   `ft8` gates synthesize signals without an encoder of our own.
 

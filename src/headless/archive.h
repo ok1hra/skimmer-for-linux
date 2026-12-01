@@ -12,7 +12,7 @@
  * files may be concatenated, `zcat` / `zless` read them whole, and a crash
  * loses at most the last minute, never the day.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

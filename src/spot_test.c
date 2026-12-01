@@ -1,5 +1,5 @@
 /*
- * skimmer-spot-test — offline gate for M5: tracker, spot policy, and the
+ * ionospotter-spot-test — offline gate for M5: tracker, spot policy, and the
  * WHOLE PIPELINE end to end.
  *
  * Units:
@@ -15,7 +15,7 @@
  * per-channel tone-offset estimate at work), and not one other call ever
  * emitted (the RBN precision rule, end to end).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <glib/gstdio.h>

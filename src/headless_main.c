@@ -1,12 +1,12 @@
 /*
- * skimmer-headless — multi-band skimmer without a GUI.
+ * ionospotter — multi-band skimmer without a GUI.
  *
- *   skimmer-headless [--config FILE] [--take-over] [--status-every S]
+ *   ionospotter [--config FILE] [--take-over] [--status-every S]
  *                    [--http-port N] [--feed-gate FILE]
  *                    [--feed-gate-mode off|shadow|on] [--check-config]
  *                    [--list-switches] [--fetch-deepcw-model]
  *                    [--install-service] [--uninstall-service] [--find-radios]
- *                    [--find-skimmers]
+ *                    [--find-spotters]
  *                    [--redpitaya connect|probe|status|install|install-fpga|install-stock|uninstall [HOST]]
  *
  * An IQ source (headless/source.h — a Red Pitaya running sdr_receiver_hpsdr,
@@ -17,7 +17,7 @@
  * Server model); [feed] rtty=false keeps RTTY off it. Status: a
  * table on stdout every few seconds and a small web page (+ /status.json).
  *
- * Config: ~/.config/skimmer-for-linux/headless.ini by default, written with
+ * Config: ~/.config/ionospotter/headless.ini by default, written with
  * defaults when missing — headless/config.h has the keys. A config that
  * does not parse stops the start (exit 2).
  *
@@ -50,7 +50,7 @@
  * for exit 75. Under systemd the console table is off (the journal is no
  * place for it; the web page and /status.json have it).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <gio/gio.h>
 #include <glib-unix.h>
@@ -306,7 +306,7 @@ typedef struct {
 
 /* ---- the learned feed gate ------------------------------------------------------- */
 
-#define GATE_BUILTIN "/skimmer-for-linux/weights/feed-gate.ini"
+#define GATE_BUILTIN "/ionospotter/weights/feed-gate.ini"
 
 static gboolean gate_on(const Hd *h) { return g_strcmp0(h->feed_gate_mode, "on") == 0; }
 
@@ -981,7 +981,7 @@ static void dcw_json(Hd *h, GString *o) {
 /* ---- CW v4's compute check --------------------------------------------------- */
 
 static char *v4_bench_path(void) {
-  return g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", "v4-bench.ini", NULL);
+  return g_build_filename(g_get_user_state_dir(), "ionospotter", "v4-bench.ini", NULL);
 }
 
 /* what a measurement holds for: this CPU, encoder, thread count, build */
@@ -1790,9 +1790,9 @@ static void stats_minute(Hd *h) {
           (float)(100.0 * (double)(mode_ns[k] - h->min_mode_prev[k]) / 1e9 / wall);
     }
   }
-  /* the helper programs (skimmer-ft8d, skimmer-js8d, skimmer-wsprd): their
+  /* the helper programs (ionospotter-ft8d, ionospotter-js8d, ionospotter-wsprd): their
    * CPU is not in this process's; NaN until one ran. A kept-running
-   * skimmer-js8d reaches the children's times only once it ends: its CPU
+   * ionospotter-js8d reaches the children's times only once it ends: its CPU
    * so far is read from /proc */
   const guint64 child = cpu_ticks_of(TRUE) + (h->js8 ? skim_hd_js8_helper_ticks(h->js8) : 0);
   m.glob[SKIM_SG_CPU_HELPERS] = wall > 0 && h->min_cpu_us && (h->ft8 || h->js8 || h->wspr) &&
@@ -1889,7 +1889,7 @@ static void phase_hist_tick(Hd *h) {
     if (!p || !skim_pipeline_phase_snapshot(p, &ph, rows, rows + 16384, NULL, 16384) || !ph.updates)
       continue;
     if (!b->phist) {
-      char *dir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
+      char *dir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
       b->phist = skim_phase_hist_open(dir, b->name, ph.nchan, ph.first_hz, ph.spacing_hz);
       g_free(dir);
       if (!b->phist)
@@ -2573,7 +2573,7 @@ static void rp_tick(Hd *h) {
   if (!h->rp) { return; }
   if (!h->rp_probed) {
     h->rp_probed = TRUE;
-    char *key = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", "rp", "id_ed25519", NULL);
+    char *key = g_build_filename(g_get_user_state_dir(), "ionospotter", "rp", "id_ed25519", NULL);
     if (g_file_test(key, G_FILE_TEST_EXISTS)) {
       skim_hd_rp_start(h->rp, SKIM_HD_RP_PROBE, NULL, NULL, NULL, NULL);
     }
@@ -2586,7 +2586,7 @@ static void rp_tick(Hd *h) {
   } else if (h->rp_tick % 60 == 0 && !skim_hd_rp_managed(h->rp)) {
     /* not (yet) the agent's: a probe a minute while the key is there (an
      * install from elsewhere, a board that was rebooting) */
-    char *key = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", "rp", "id_ed25519", NULL);
+    char *key = g_build_filename(g_get_user_state_dir(), "ionospotter", "rp", "id_ed25519", NULL);
     if (g_file_test(key, G_FILE_TEST_EXISTS)) {
       skim_hd_rp_start(h->rp, SKIM_HD_RP_PROBE, NULL, NULL, NULL, NULL);
     }
@@ -2677,8 +2677,8 @@ static char *web_redpitaya_post(GHashTable *form, guint *st, gpointer user) {
     .sel_a = form_mask(form, "sel_a"),
     .sel_b = form_mask(form, "sel_b"),
     .sel_given = g_hash_table_contains(form, "sel_a") || g_hash_table_contains(form, "sel_b"),
-    /* fpga=skimmer | stock: the bitstream to install; none = the card's */
-    .fpga = !g_strcmp0(g_hash_table_lookup(form, "fpga"), "skimmer") ? 1
+    /* fpga=ionospotter | stock: the bitstream to install; none = the card's */
+    .fpga = !g_strcmp0(g_hash_table_lookup(form, "fpga"), "ionospotter") ? 1
             : !g_strcmp0(g_hash_table_lookup(form, "fpga"), "stock") ? 2 : 0,
     .ours = ours,
   };
@@ -2766,7 +2766,7 @@ static int redpitaya_cli(const char *cmd, const char *host, const SkimHdConfig *
     g_printerr("--redpitaya: which board? (HOST after the options, or [radio] host)\n");
     return EXIT_CONFIG;
   }
-  char *state = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
+  char *state = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
   SkimHdRp *rp = skim_hd_rp_new(state, NULL, host);
   g_free(state);
   SkimHdRpArgs a = { .host = host, .take_over = take_over };
@@ -2906,8 +2906,8 @@ static char *web_skimsrv(GHashTable *q, SkimHdWebWho who, guint *st, const char 
   return skim_hd_skimsrv_json(g_get_home_dir(), g_getenv("WINEPREFIX"));
 }
 
-/* GET /api/skimmers: a search (0.8 s — the main loop waits it out) */
-static char *web_skimmers(GHashTable *q, SkimHdWebWho who, guint *st, const char **type,
+/* GET /api/spotters: a search (0.8 s — the main loop waits it out) */
+static char *web_spotters(GHashTable *q, SkimHdWebWho who, guint *st, const char **type,
                           gpointer user) {
   (void)q; (void)who; (void)st; (void)type;
   Hd *h = user;
@@ -2937,8 +2937,8 @@ static char *disco_field(const char *obj, const char *key) {
   return v ? v : g_strdup("");
 }
 
-/* --find-skimmers */
-static int find_skimmers_cli(void) {
+/* --find-spotters */
+static int find_spotters_cli(void) {
   char *found = skim_hd_discovery_find(1000);
   /* the answers are flat objects but for "bands": split at each "addr" */
   char **objs = g_strsplit(found, "{\"addr\":", -1);
@@ -2956,7 +2956,7 @@ static int find_skimmers_cli(void) {
     g_free(feed); g_free(obj);
   }
   if (!n) {
-    printf("No skimmer answered a discovery broadcast (UDP port %u) within 1 s.\n",
+    printf("No spotter answered a discovery broadcast (UDP port %u) within 1 s.\n",
            skim_hd_discovery_port());
   }
   g_strfreev(objs);
@@ -3499,11 +3499,11 @@ int main(int argc, char **argv) {
   char *cfg = NULL;
   gboolean list_switches = FALSE, check_config = FALSE, fetch_model = FALSE;
   gboolean install_service = FALSE, uninstall_service = FALSE, find_radios = FALSE;
-  gboolean find_skimmers = FALSE, version = FALSE;
+  gboolean find_spotters = FALSE, version = FALSE;
   char *rp_cmd = NULL;
   GOptionEntry opts[] = {
     { "config", 'c', 0, G_OPTION_ARG_FILENAME, &cfg,
-      "Config file (default ~/.config/skimmer-for-linux/headless.ini)", "FILE" },
+      "Config file (default ~/.config/ionospotter/headless.ini)", "FILE" },
     { "take-over", 0, 0, G_OPTION_ARG_NONE, &h->take_over,
       "Start even if another client streams from the radio — the first busy one "
       "of [radio] host, when none is idle (first start only)", NULL },
@@ -3527,8 +3527,8 @@ int main(int argc, char **argv) {
     { "find-radios", 0, 0, G_OPTION_ARG_NONE, &find_radios,
       "List the Red Pitayas on this LAN (address, receivers, idle or busy) and exit",
       NULL },
-    { "find-skimmers", 0, 0, G_OPTION_ARG_NONE, &find_skimmers,
-      "List the skimmer-headless instances on this LAN (address, name, role, call, "
+    { "find-spotters", 0, 0, G_OPTION_ARG_NONE, &find_spotters,
+      "List the ionospotter instances on this LAN (address, name, role, call, "
       "ports) and exit", NULL },
     { "redpitaya", 0, 0, G_OPTION_ARG_STRING, &rp_cmd,
       "The decoder's own Red Pitaya over SSH, then exit: connect (the root password "
@@ -3544,7 +3544,7 @@ int main(int argc, char **argv) {
     { "list-switches", 0, 0, G_OPTION_ARG_NONE, &list_switches,
       "Print the SKIM_* environment switches the engine reads, and exit", NULL },
     { "version", 'V', 0, G_OPTION_ARG_NONE, &version,
-      "Print \"skimmer-headless <version>\" (a development build: with its commit) and exit",
+      "Print \"ionospotter <version>\" (a development build: with its commit) and exit",
       NULL },
     { NULL, 0, 0, 0, NULL, NULL, NULL },
   };
@@ -3556,7 +3556,7 @@ int main(int argc, char **argv) {
   }
   g_ptr_array_add(av, NULL);
   h->argv = (char **)g_ptr_array_free(av, FALSE);
-  GOptionContext *oc = g_option_context_new("— multi-band CW and RTTY skimmer on a Red Pitaya, no GUI");
+  GOptionContext *oc = g_option_context_new("— multi-band CW and RTTY spotter on a Red Pitaya, no GUI");
   g_option_context_add_main_entries(oc, opts, NULL);
   GError *err = NULL;
   if (!g_option_context_parse(oc, &argc, &argv, &err)) {
@@ -3565,7 +3565,7 @@ int main(int argc, char **argv) {
   }
   g_option_context_free(oc);
   if (version) {
-    printf("skimmer-headless %s%s\n", SKIMMER_VERSION, SKIMMER_BUILD);
+    printf("ionospotter %s%s\n", SKIMMER_VERSION, SKIMMER_BUILD);
     return 0;
   }
   if (list_switches) {
@@ -3574,7 +3574,7 @@ int main(int argc, char **argv) {
   }
   if (fetch_model) { return fetch_model_cli(); }
   if (find_radios) { return find_radios_cli(); }
-  if (find_skimmers) { return find_skimmers_cli(); }
+  if (find_spotters) { return find_spotters_cli(); }
   if (install_service || uninstall_service) {
     gboolean ok;
     if (install_service) {
@@ -3589,7 +3589,7 @@ int main(int argc, char **argv) {
     if (!ok) { g_printerr("service: %s\n", err->message); }
     return ok ? 0 : 1;
   }
-  h->cfg_path = cfg ? cfg : g_build_filename(g_get_user_config_dir(), "skimmer-for-linux",
+  h->cfg_path = cfg ? cfg : g_build_filename(g_get_user_config_dir(), "ionospotter",
                                              "headless.ini", NULL);
   if (!g_file_test(h->cfg_path, G_FILE_TEST_EXISTS) && !check_config) {
     /* the radios on the LAN go into it as a comment: where the addresses are */
@@ -3754,7 +3754,7 @@ int main(int argc, char **argv) {
   h->temp_paths = temp_sensors();
   h->temp_c = NAN;
   h->temp_peak = NAN;
-  g_message("skimmer-headless %s — %s %s, %u band%s × %u kHz, config %s", SKIMMER_VERSION,
+  g_message("ionospotter %s — %s %s, %u band%s × %u kHz, config %s", SKIMMER_VERSION,
             c->source == SKIM_HD_SOURCE_MOCK ? "mock source" : "HPSDR P1",
             c->source == SKIM_HD_SOURCE_MOCK ? "(no radio)" : c->hosts_text, c->nb,
             c->nb == 1 ? "" : "s", c->rate / 1000, h->cfg_path);
@@ -3771,7 +3771,7 @@ int main(int argc, char **argv) {
   /* Callsign dictionary: loaded once for every pipeline, kept current; the
    * own call's filter lets the calls it knows through */
   skim_hd_config_set_known(skim_callsign_dict_has);
-  char *scp = g_build_filename(g_get_user_config_dir(), "skimmer-for-linux", "master.scp", NULL);
+  char *scp = g_build_filename(g_get_user_config_dir(), "ionospotter", "master.scp", NULL);
   if (g_file_test(scp, G_FILE_TEST_EXISTS) && !skim_callsign_dict_load(scp, &err)) {
     g_warning("MASTER.SCP %s not loaded: %s", scp, err->message);
     g_clear_error(&err);
@@ -3821,7 +3821,7 @@ int main(int argc, char **argv) {
                 cs.max_khz / 1000, cs.driver[0] ? cs.driver : "no cpufreq");
     } else {
       char *cmd = skim_hd_cpu_grant_command();
-      g_warning("cpu: %s — the skimmer may not set the CPU yet; once, as root: %s", ce->message,
+      g_warning("cpu: %s — IonoSpotter may not set the CPU yet; once, as root: %s", ce->message,
                 cmd ? cmd : "(no switch)");
       g_free(cmd);
       g_clear_error(&ce);
@@ -3874,7 +3874,7 @@ int main(int argc, char **argv) {
   /* every spot that goes out, whatever made it: the page's map and DXC */
   h->spot_log = skim_hd_spotlog_new(SPOT_KEEP_S, SPOT_MAX);
   h->ppm = skim_ppm_rbn_new();                  /* the clock against the RBN, on request */
-  h->spot_path = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", "spots.tsv", NULL);
+  h->spot_path = g_build_filename(g_get_user_state_dir(), "ionospotter", "spots.tsv", NULL);
   {
     const guint n = skim_hd_spotlog_load(h->spot_log, h->spot_path,
                                          g_get_real_time() / G_USEC_PER_SEC);
@@ -3901,7 +3901,7 @@ int main(int argc, char **argv) {
     }
   }
 
-  char *logdir = g_build_filename(g_get_user_data_dir(), "skimmer-for-linux", "headless", NULL);
+  char *logdir = g_build_filename(g_get_user_data_dir(), "ionospotter", "headless", NULL);
   GDateTime *now = g_date_time_new_now_local();
   char *day = g_date_time_format(now, "%Y-%m-%d");
   g_date_time_unref(now);
@@ -3909,7 +3909,7 @@ int main(int argc, char **argv) {
   /* Learning log: a decode tap per band and START (UTC) — a restart begins
    * a fresh tap, as the extractors and the station table begin fresh. Only
    * the tap: the gate rows are four times its size live (2026-10-03, 20 m:
-   * 16 MB in 32 min), and skimmer-tap-replay writes them byte for byte from
+   * 16 MB in 32 min), and ionospotter-tap-replay writes them byte for byte from
    * the tap — under any policy, with any features added since. */
   char *learndir = g_build_filename(logdir, "learn", NULL);
   GDateTime *utc = g_date_time_new_now_utc();
@@ -4054,7 +4054,7 @@ int main(int argc, char **argv) {
 
   const char *names[SKIM_HD_MAX_BANDS];
   for (guint i = 0; i < h->nb; i++) { names[i] = h->band[i].name; }
-  char *stats_path = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux",
+  char *stats_path = g_build_filename(g_get_user_state_dir(), "ionospotter",
                                       "stats.bin", NULL);
   h->stats = skim_stats_open(stats_path, names, h->nb);
   g_message("stats: %s (a record a minute for 7 days, per 15 min for 90 days, per hour for "
@@ -4156,7 +4156,7 @@ int main(int argc, char **argv) {
       centres[i] = h->band[i].centre_hz;
       rates[i] = c->band[i].rate;
     }
-    char *wdir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
+    char *wdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
     const SkimHdWsprConfig wc = {
       .call = c->feed_call,
       .locator = loc4,
@@ -4178,7 +4178,7 @@ int main(int argc, char **argv) {
                 "of the rate around a centre) — nothing to decode");
     } else {
       g_message("wspr: decoding %s every even minute%s", dials,
-                !strstr(wj, "\"decoder\":true") ? " — but no decoder (skimmer-wsprd) found"
+                !strstr(wj, "\"decoder\":true") ? " — but no decoder (ionospotter-wsprd) found"
                 : c->wspr_upload ? "; spots to WSPRnet" : "");
     }
     g_free(wj);
@@ -4195,14 +4195,14 @@ int main(int argc, char **argv) {
   }
   if ((up8 || upj || upm) && c->source != SKIM_HD_SOURCE_HUB) {
     GPtrArray *what = g_ptr_array_new();
-    if (upm & (SKIM_HD_R_CW | SKIM_HD_R_RTTY)) { g_ptr_array_add(what, (gpointer) "CW/RTTY skimmer"); }
+    if (upm & (SKIM_HD_R_CW | SKIM_HD_R_RTTY)) { g_ptr_array_add(what, (gpointer) "CW/RTTY spotter"); }
     if (up8) { g_ptr_array_add(what, (gpointer) "WSJT-X 3.0.2 FT8/FT4"); }
     if (upj) { g_ptr_array_add(what, (gpointer) "JS8Call-improved JS8"); }
     if (upm & SKIM_HD_R_WSPR) { g_ptr_array_add(what, (gpointer) "WSJT-X wsprd"); }
     g_ptr_array_add(what, NULL);
     char *list = g_strjoinv(", ", (char **)what->pdata);
     g_ptr_array_free(what, TRUE);
-    char *sw = g_strdup_printf("skimmer-for-linux %s%s (%s)", SKIMMER_VERSION, SKIMMER_BUILD, list);
+    char *sw = g_strdup_printf("ionospotter %s%s (%s)", SKIMMER_VERSION, SKIMMER_BUILD, list);
     char *modes = skim_hd_route_modes(c->route[SKIM_HD_TO_PSKR] & ((up8 ? SKIM_HD_R_FT8 | SKIM_HD_R_FT4 : 0) |
                                                                  (upj ? SKIM_HD_R_JS8 : 0) | upm));
     g_free(list);
@@ -4230,7 +4230,7 @@ int main(int argc, char **argv) {
       centres[i] = h->band[i].centre_hz;
       rates[i] = c->band[i].rate;
     }
-    char *fdir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
+    char *fdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
     const SkimHdFt8Config fc = {
       .ft8 = c->ft8_ft8, .ft4 = c->ft8_ft4, .depth = c->ft8_depth,
       .lo_hz = c->ft8_lo_hz, .hi_hz = c->ft8_hi_hz, .threads = c->ft8_threads,
@@ -4247,7 +4247,7 @@ int main(int argc, char **argv) {
     } else {
       g_message("ft8: decoding %s (depth %u, %u thread%s)%s", dials, c->ft8_depth, c->ft8_threads,
                 c->ft8_threads == 1 ? "" : "s",
-                !strstr(fj, "\"decoder\":true") ? " — but no decoder (skimmer-ft8d) found"
+                !strstr(fj, "\"decoder\":true") ? " — but no decoder (ionospotter-ft8d) found"
                 : !c->ft8_feed ? "; the web page only, not the feed"
                 : !h->feed ? "; no telnet feed — the web page only" : "; senders to the feed");
     }
@@ -4263,7 +4263,7 @@ int main(int argc, char **argv) {
       centres[i] = h->band[i].centre_hz;
       rates[i] = c->band[i].rate;
     }
-    char *jdir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
+    char *jdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
     const SkimHdJs8Config jc = {
       .submodes = c->js8_submodes, .lo_hz = c->js8_lo_hz, .hi_hz = c->js8_hi_hz,
       .threads = c->js8_threads, .serve = c->js8_serve, .clean_quality = c->js8_clean,
@@ -4285,7 +4285,7 @@ int main(int argc, char **argv) {
       g_message("js8: decoding %s (%s, %s, %u thread%s, clean from quality %.2f)%s", dials, subs->str,
                 c->js8_serve ? "one decoder a dial kept running" : "a decoder run a period",
                 c->js8_threads, c->js8_threads == 1 ? "" : "s", c->js8_clean,
-                !strstr(jj, "\"decoder\":true") ? " — but no decoder (skimmer-js8d) found"
+                !strstr(jj, "\"decoder\":true") ? " — but no decoder (ionospotter-js8d) found"
                 : !c->js8_feed ? "; the web page only, not the feed"
                 : !h->feed ? "; no telnet feed — the web page only" : "; confirmed senders to the feed");
       g_string_free(subs, TRUE);
@@ -4309,13 +4309,13 @@ int main(int argc, char **argv) {
     for (guint i = 0; i < h->nb; i++) { nd += skim_hd_jtty_band_used(h->jtty, i); }
     g_message("jtty: %s", !nd ? "no JTTY frequency inside the bands received (dial + 200-2800 Hz within 45 % of "
                                 "the rate around a centre) — nothing to decode"
-                     : !strstr(tj, "\"decoder\":true") ? "its frequencies are received, but no decoder (skimmer-jttyd) found"
+                     : !strstr(tj, "\"decoder\":true") ? "its frequencies are received, but no decoder (ionospotter-jttyd) found"
                      : "WSJT-X's receiver on each JTTY frequency the bands hold (1200-1800 Hz above the dial)");
     g_free(tj);
   }
 
   if (c->source != SKIM_HD_SOURCE_HUB && c->source != SKIM_HD_SOURCE_MOCK) {
-    char *sdir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
+    char *sdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
     h->rp = skim_hd_rp_new(sdir, NULL, rp_default_host(c));
     g_free(sdir);
   }
@@ -4329,7 +4329,7 @@ int main(int argc, char **argv) {
     h->wf = skim_hd_waterfall_new(h->nb, names, centres, rates);
     const SkimHdWebHooks hooks = {
       .status = web_status, .stats = web_stats, .log = web_log, .config = web_config,
-      .skimmers = web_skimmers, .spots = web_spots, .skimsrv = web_skimsrv, .wspr = web_wspr,
+      .spotters = web_spotters, .spots = web_spots, .skimsrv = web_skimsrv, .wspr = web_wspr,
       .ft8 = web_ft8, .js8 = web_js8, .jtty = web_jtty,
       .config_post = web_config_post, .config_import = web_config_import,
       .restart = web_restart, .rollback = web_rollback,
@@ -4353,7 +4353,7 @@ int main(int argc, char **argv) {
                 "from %s", h->http_port, from);
       g_free(from);
       if (c->visitors_login) {
-        char *vdir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
+        char *vdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
         h->vis = skim_hd_visitors_new(vdir, &err);
         g_free(vdir);
         if (!h->vis) {
@@ -4370,7 +4370,7 @@ int main(int argc, char **argv) {
       /* free_from also says who is at home (sees CPU, temperature, lost) */
       skim_hd_web_set_visitors(web, h->vis, (const char *const *)c->visitors_free);
       /* the page's picture (uploaded from Settings) and its text */
-      char *bdir = g_build_filename(g_get_user_state_dir(), "skimmer-for-linux", NULL);
+      char *bdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
       g_mkdir_with_parents(bdir, 0700);
       skim_hd_web_set_banner(web, bdir, c->page_banner_text);
       g_free(bdir);
@@ -4401,7 +4401,7 @@ int main(int argc, char **argv) {
 
   h->disco = skim_hd_discovery_new(disco_info, h, &err);
   if (!h->disco) {
-    g_warning("discovery: %s — this skimmer will not be found on the LAN", err->message);
+    g_warning("discovery: %s — this spotter will not be found on the LAN", err->message);
     g_clear_error(&err);
   }
 

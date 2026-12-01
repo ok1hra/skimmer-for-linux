@@ -1,5 +1,5 @@
 /*
- * skimmer-wdsp-smoke — the vendored WDSP *subset* compiles, links and behaves.
+ * ionospotter-wdsp-smoke — the vendored WDSP *subset* compiles, links and behaves.
  *
  * Counterpart of sdrfl-wdsp-smoke for our subset (vendor/wdsp/VENDOR.md):
  *   - fir_bandpass designs a real lowpass whose DC gain is ~1 and whose
@@ -10,7 +10,7 @@
  * Built with the GNU dialect because it includes WDSP's comm.h directly —
  * engine code must go through wrappers instead (vendor/wdsp/meson.build).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <math.h>
 #include <stdio.h>

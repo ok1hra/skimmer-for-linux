@@ -33,7 +33,7 @@
  * Threading: a thread per worker plus the accept thread; push() from the
  * source's thread, json() and the rest from the main loop.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

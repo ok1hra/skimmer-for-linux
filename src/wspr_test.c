@@ -2,12 +2,12 @@
  * the WSPRnet form, and end to end — two synthetic WSPR signals (wsprsim's
  * encoder, vendor/wsprd) in noise, in IQ at 48 and 192 kHz on its own
  * clock, through the shift and the two resamplers, the capture at the even
- * minute, the .c2 file and skimmer-wsprd (argv[1]): both calls, their
+ * minute, the .c2 file and ionospotter-wsprd (argv[1]): both calls, their
  * locators, powers and frequencies come back. Last, the whole SkimHdWspr:
  * its decoder thread, the stations of 24 h, and the upload to a local
  * stand-in for WSPRnet.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib/gstdio.h>
 #include <libsoup/soup.h>
@@ -278,7 +278,7 @@ static void whole(const char *dir) {
   check("the post: function=wspr, rcall/rgrid ours, the dial, the date and time, the spot, mode=2",
         g_str_has_prefix(body, "function=wspr&rcall=OK1XYZ&rgrid=JO60AA&rqrg=14.095600&") &&
         strstr(body, when) &&
-        strstr(body, "&tqrg=14.097120&tcall=OK1HRA&tgrid=JO70&dbm=37&version=skimmer-") &&
+        strstr(body, "&tqrg=14.097120&tcall=OK1HRA&tgrid=JO70&dbm=37&version=iono-") &&
         g_str_has_suffix(body, "&mode=2"));
   char *js = skim_hd_wspr_stations_json(w, 24, cycle + 600);
   g_print("  stations: %s\n", js);
@@ -318,7 +318,7 @@ static void whole(const char *dir) {
 
 int main(int argc, char **argv) {
   if (argc < 2) {
-    g_printerr("usage: %s SKIMMER-WSPRD\n", argv[0]);
+    g_printerr("usage: %s IONOSPOTTER-WSPRD\n", argv[0]);
     return 2;
   }
   decoder = argv[1];
@@ -351,11 +351,11 @@ int main(int argc, char **argv) {
                      .dt = 0.3, .drift = 0, .dbm = 37 };
   g_strlcpy(p.call, "PJ4/K1ABC", sizeof p.call);
   g_strlcpy(p.grid, "FK52", sizeof p.grid);
-  char *body = skim_wspr_post_body(&p, "OK1HRA", "JO70", "skimmer-0.8.6");
+  char *body = skim_wspr_post_body(&p, "OK1HRA", "JO70", "iono-0.8.6");
   check("the post body (the / escaped)",
         strcmp(body, "function=wspr&rcall=OK1HRA&rgrid=JO70&rqrg=14.095600&date=261118&time=1108"
                      "&sig=-21&dt=0.3&drift=0&tqrg=14.097062&tcall=PJ4%2FK1ABC&tgrid=FK52&dbm=37"
-                     "&version=skimmer-0.8.6&mode=2") == 0);
+                     "&version=iono-0.8.6&mode=2") == 0);
   g_free(body);
 
   char *dir = g_dir_make_tmp("skimmer-wspr-XXXXXX", NULL);

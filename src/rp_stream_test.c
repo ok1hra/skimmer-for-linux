@@ -1,5 +1,5 @@
 /* rp_stream_test.c — gate `rp-stream`: SKRS (src/engine/rp_stream.c) from the
- * skimmer's agent (rp/agent/skimmer-rp.c, built for this machine) on the
+ * skimmer's agent (rp/agent/ionospotter-rp.c, built for this machine) on the
  * skimmer's own bitstream, simulated (--sim-skrf: docs/FPGA.md):
  *   - 16 streams at once, every rate (48/96/192/384 kHz), IN1 and IN2: the
  *     discovery names the slots and the port; each stream at its rate, its
@@ -16,7 +16,7 @@
  *   - the stop frees them; a client that vanishes is stopped after 5 s;
  *   - a second SKRS client is refused while one streams; too many streams
  *     are refused.
- * Part of skimmer-for-linux. GPL-3.0-or-later. */
+ * Part of IonoSpotter. GPL-3.0-or-later. */
 #include <arpa/inet.h>
 #include <glib.h>
 #include <glib/gstdio.h>
@@ -151,7 +151,7 @@ static char *ctl(const char *cmd) {
 
 int main(int argc, char **argv) {
   if (argc < 2) {
-    fprintf(stderr, "usage: skimmer-rp-stream-test PATH/TO/skimmer-rp-host\n");
+    fprintf(stderr, "usage: ionospotter-rp-stream-test PATH/TO/ionospotter-rp-host\n");
     return 2;
   }
   const guint16 port = (guint16)(20000 + getpid() % 20000);

@@ -1,4 +1,4 @@
-/* record.c — see record.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* record.c — see record.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "record.h"
 
 #include <stdio.h>
@@ -50,7 +50,7 @@ static void rec_meta_one(Rec *r, gint64 t1_us, const char *path, const char *pai
   g_date_time_unref(t);
   char *meta = g_strdup_printf(
       "file: %s\nstart: %s\nstart_unix: %.3f\n"
-      "source: skimmer-headless %s\n"
+      "source: ionospotter %s\n"
       "format: cf32 interleaved I,Q — TRUE spectrum orientation\n"
       "center_hz: %.0f\nrate_hz: %.0f\nclock_ppm: %.3f\nframes: %" G_GUINT64_FORMAT "\n"
       "duration_s: %.1f\nwall_s: %.1f\n%s---\n",

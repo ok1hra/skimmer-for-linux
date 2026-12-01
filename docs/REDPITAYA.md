@@ -1,7 +1,7 @@
 # The managed Red Pitaya — the skimmer's own receiver
 
 The skimmer can run its Red Pitaya itself instead of leaving it to whatever
-image the board shipped with: it installs its agent (`rp/agent/skimmer-rp.c`)
+image the board shipped with: it installs its agent (`rp/agent/ionospotter-rp.c`)
 on Pavel Demin's Alpine image, sets the board's mode and each receiver's ADC
 input, and reads the board's state for the Statistics page. This file keeps
 the board facts, the agent's protocol and the measurements behind the
@@ -45,7 +45,7 @@ written from). The input select is a plain register: the stock server
 writes it once from its command line, the agent writes it whenever asked.
 The stock EP6 headers are constant — no ADC overflow bit reaches the client.
 
-## The agent (`rp/agent/skimmer-rp.c`)
+## The agent (`rp/agent/ionospotter-rp.c`)
 
 One process replaces both stock servers on the same bitstream.
 
@@ -59,7 +59,7 @@ One process replaces both stock servers on the same bitstream.
   is part of the command word, and Pavel's server answers only `EF FE 02 00`.
   A plain discovery gets the stock reply byte for byte. The engine's client
   always asks with the marker (`SkimHpsdrInfo.agent`).
-- **Inputs live**, two ways. The manager's: `skimmer-rp ctl sel a|b MASK`
+- **Inputs live**, two ways. The manager's: `ionospotter-rp ctl sel a|b MASK`
   (rp_manage's `sel`, kept in start.sh — what an external client such as
   SkimSrv gets). The skimmer's own, per stream, inside Protocol 1: the ADC
   assignment word of the multi-ADC Hermes boards (C0 = 0x1C, 2 bits a
@@ -91,12 +91,12 @@ One process replaces both stock servers on the same bitstream.
   answers each datagram with ICMP port unreachable; the socket has
   IP_RECVERR, and a stream that hears only those for `--orphan-s` (10 s)
   is stopped. A live client never sends ICMP to its own stream.
-- **`skimmer-rp ctl status`**: one JSON line — board, agent version, mode,
+- **`ionospotter-rp ctl status`**: one JSON line — board, agent version, mode,
   FPGA °C, load, memory, uptime, and per instance: streaming, client
   address/port, since, rate, receivers, input mask, frequencies, packets,
   FIFO overflows, orphan stops, the last FIFO reset (CLOCK_MONOTONIC ns),
   tx bytes/packets and link speed. The control socket is
-  `/run/skimmer-rp.sock` (root only); the skimmer reads it over SSH.
+  `/run/ionospotter-rp.sock` (root only); the skimmer reads it over SSH.
 - **`--sim`** replaces /dev/mem with synthetic FIFOs (receiver r: a tone
   (r+1) kHz above its centre, −12 dBFS on IN1, −26 dBFS on IN2), so the
   `rp-agent` gate runs the real agent against the engine's client on the
@@ -104,7 +104,7 @@ One process replaces both stock servers on the same bitstream.
 
 ## The skimmer's own bitstream (agent 0.6, `docs/FPGA.md`)
 
-`fpga/projects/skimmer_rp_122_88` is a bitstream of our own: 24 slots
+`fpga/projects/ionospotter_rp_122_88` is a bitstream of our own: 24 slots
 (DDCs) at a rate each, written by DMA into a ring in DDR, every sample
 with its hardware index. Agent 0.6 tells it from the stock one by its
 status word (`--fpga auto`), serves both P1 instances on its slots
@@ -118,7 +118,7 @@ the measurements are in `docs/FPGA.md`. On stock the agent behaves as 0.5
 (7.6 MB/s) on one socket; Debian's `net.core.rmem_max` (208 kB) holds
 ~30 ms of them, and hra2 lost 0.1–0.3 % of the IQ with all bands on. The
 client asks for 8 MB (`SO_RCVBUFFORCE` when allowed, else up to
-rmem_max); `/etc/sysctl.d/90-skimmer-for-linux.conf` with
+rmem_max); `/etc/sysctl.d/90-ionospotter.conf` with
 `net.core.rmem_max=16777216` gives it. `--install-service` offers to
 write it (sudo, on a yes), the log and the Status page (local users)
 say when it is under 8 MB (`service.h`: `skim_hd_rmem_max`).
@@ -136,7 +136,7 @@ skimmer; it is taken over only with `--take-over` for that start. Every
 band carries its own IP's rate (`SkimHdBand.rate`): the pipelines, the
 waterfall (`hello.bands[].rate`), FT8/JS8/WSPR's dial coverage. A worker's
 bands share one rate; every band on ip=b is refused (that is a single IP:
-put B's address in `[radio] host`). Gate `rp-two-ip`: skimmer-headless on
+put B's address in `[radio] host`). Gate `rp-two-ip`: ionospotter on
 the real agent in `--sim`.
 
 The statistics (version 9) keep 16 bands and the board's series: FPGA °C
@@ -199,7 +199,7 @@ bands on IP A, SkimSrv on IP B), with its own copy of the state.
 
 ## Managing the board from the skimmer (`src/headless/rp_manage.c`)
 
-Settings (`/api/redpitaya`, managers) or `skimmer-headless --redpitaya
+Settings (`/api/redpitaya`, managers) or `ionospotter --redpitaya
 connect|probe|status|install|uninstall [HOST]` — the system's `ssh`, no SSH
 library:
 
@@ -214,7 +214,7 @@ library:
 - **Why no `lbu commit`.** The board runs from RAM; `lbu commit` would save
   the key, but also every other change pending in its /etc (rp-f08908 had
   some, `lbu status` 2026-11-25). Instead the install keeps the key on the
-  card (`apps/skimmer_rp/authorized_keys`) and the skimmer's start.sh puts
+  card (`apps/ionospotter_rp/authorized_keys`) and the skimmer's start.sh puts
   it back at each boot. Until the install, a reboot forgets the key: the
   password once more.
 - **Probe.** EEPROM `hw_rev`, `uname -m`, Alpine's release, `/dev/xdevcfg`,
@@ -222,7 +222,7 @@ library:
   version, the stock servers, eth0's and mvl0's addresses — and Protocol 1's
   busy byte from each IP.
 - **Install** (STEMlab 122.88-16 on Pavel's image only): the agent to
-  `apps/skimmer_rp/` (sha256 checked after the copy) with a `stop.sh`, so
+  `apps/ionospotter_rp/` (sha256 checked after the copy) with a `stop.sh`, so
   that starting one of Pavel's apps from his web page stops it like any
   other; his start.sh kept once as `start.sh.pavel`; a start.sh that loads
   the same bitstream, makes mvl0 as his does and starts the agent with the
@@ -233,14 +233,14 @@ library:
 - **The board's SSH host keys.** Pavel's image makes new ones at every
   boot (only the RSA key is in its overlay — measured 2026-11-25: ed25519,
   ecdsa, dsa dated the boot), so a pinned host key fails after any reboot.
-  The install copies `/etc/ssh/ssh_host_*` to `apps/skimmer_rp/hostkeys/`
+  The install copies `/etc/ssh/ssh_host_*` to `apps/ionospotter_rp/hostkeys/`
   and the skimmer's start.sh puts them back (and restarts sshd) when they
   differ: once installed, the board keeps one identity. Before the install
   a reboot shows a new key: the skimmer refuses it with the key alone
   (`host_key_changed`) and trusts it only when the root password is typed
   again (its old entry removed from known_hosts first).
 - **Socket paths.** ssh's master socket and the askpass's live in
-  `<runtime>/skimmer-rp`, or `/tmp/skimmer-rp-<uid>` (0700, ours, no
+  `<runtime>/ionospotter-rp`, or `/tmp/ionospotter-rp-<uid>` (0700, ours, no
   symlink) when that path would pass a unix socket's 108 bytes; neither:
   no kept master.
 - **Verified on rp-f08908, 2026-11-25** as a new user would: uninstall,

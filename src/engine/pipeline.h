@@ -65,7 +65,7 @@ typedef enum {
   SKIM_PIPELINE_SOURCE_TCI = 0,
   SKIM_PIPELINE_SOURCE_HPSDR,
   /* Live, but the OWNER feeds the IQ with skim_pipeline_push() — one
-   * multi-receiver radio link serving several pipelines (skimmer-headless:
+   * multi-receiver radio link serving several pipelines (ionospotter:
    * one Red Pitaya, one pipeline per band). No radio state, no panadapter;
    * spots reach the telnet/RBN sinks. cfg.host is only a label. */
   SKIM_PIPELINE_SOURCE_EXTERNAL,
@@ -124,14 +124,14 @@ typedef struct {
    * the gate, so the near-call conflict sees the right call if it is read
    * meanwhile (CQ WW 2012: busts -1 point, recall -0.2). */
   double       rbn_settle_nodict_s;
-  /* Measurement only (skimmer-replay against a reference skimmer that spots
+  /* Measurement only (ionospotter-replay against a reference skimmer that spots
    * S&P answers too): the feed gate drops its CQ requirement, everything
    * else stays. Never set it for a feed that reaches the network. */
   gboolean     rbn_any_caller;
 
   /* Feed-gate learning logs (gatelog.h), appended for the pipeline's whole
    * life; NULL = off. tap: every decode the extractors eat, replayable by
-   * skimmer-tap-replay; gatelog: the gate's view as JSON lines. */
+   * ionospotter-tap-replay; gatelog: the gate's view as JSON lines. */
   const char  *tap_path;
   const char  *gatelog_path;
 
@@ -156,7 +156,7 @@ typedef struct {
    * NULL = neither: the CW pipeline is byte-for-byte what it was. */
   SkimRttyPairs *rtty_pairs;
 
-  /* The operator's callsign filter (skimmer-headless [filter]): a call it
+  /* The operator's callsign filter (ionospotter [filter]): a call it
    * turns down is dropped where the extractor names it — before the station
    * table, so it makes no station, no spot, no feed line and no count, as if
    * it had not been read. Engine thread; must be thread-safe if shared.
@@ -239,7 +239,7 @@ const char *skim_pipeline_cw_engine_name(const SkimPipeline *p);
 
 gboolean skim_pipeline_start_offline(SkimPipeline *p, GError **error);
 
-/* Tap replay (skimmer-tap-replay): drive an OFFLINE pipeline from a decode
+/* Tap replay (ionospotter-tap-replay): drive an OFFLINE pipeline from a decode
  * tap (gatelog.h) instead of IQ — the decodes go through the same
  * extractor → station table → spot/RBN path as live, on the tap's clock.
  * begin sizes the extractors (nchan × nslot as the tap header says); text,

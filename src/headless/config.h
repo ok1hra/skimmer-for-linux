@@ -1,4 +1,4 @@
-/* config.h — skimmer-headless's settings (headless.ini), parsed and checked.
+/* config.h — ionospotter's settings (headless.ini), parsed and checked.
  *
  * One parser for every consumer: the start reads the file with it, and a
  * settings page validates a new ini with the same call before it is written,
@@ -153,7 +153,7 @@
  *            GitHub releases and what a newer one gets (update.h);
  *            hour_utc (0-23, default 3): when auto swaps it in
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

@@ -9,7 +9,7 @@
 # itself and decodes both. Discovery lists the hub and the worker in their
 # roles; SIGTERM stops both cleanly.
 #
-#   hub-mock.sh <skimmer-headless>
+#   hub-mock.sh <ionospotter>
 set -uo pipefail
 
 HL=$1
@@ -126,9 +126,9 @@ v=$(py "$(curl -s "http://127.0.0.1:$HHTTP/api/spots")" '[(x["band"], x["src"]) 
 [[ ( $v == *"('20m', 'pc2')"* || $v == *"('20m', '127.0.0.1:$WFEED')"* ) && $v == *"('40m', '')"* ]]
 check "hub /api/spots: 20m made by pc2 (link or peer), 40m here" $? "$v"
 
-out=$("$HL" --find-skimmers 2>&1)
+out=$("$HL" --find-spotters 2>&1)
 [[ $out == *"central"*" hub "*"OK1HUB"* && $out == *"pc2"*" worker "* ]]
-check "--find-skimmers: the hub and the worker in their roles" $?
+check "--find-spotters: the hub and the worker in their roles" $?
 
 # the hub assigns 40m to pc2 too: the hub restarts, the worker follows
 code=$(curl -s -o "$T/post" -w '%{http_code}' --data-urlencode $'bands=40m=7045500 cw @pc2\n20m=14045500 cw @pc2' \

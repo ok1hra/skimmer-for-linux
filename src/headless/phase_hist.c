@@ -6,7 +6,7 @@
  * never written), flags (bit 0: estimates, bit 1: B was missing), the
  * seconds summed, the summary (8 floats), gain[nchan], drop[nchan].
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "phase_hist.h"
 

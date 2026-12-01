@@ -12,7 +12,7 @@
  *     tone offset, whole words with their spaces, the over break after the
  *     over, a TX hold's final window, nothing from noise.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "engine/callsign.h"
 #include "engine/dcw4_callread.h"

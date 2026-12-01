@@ -1,15 +1,15 @@
 /*
- * skimmer-hpsdr-probe — live gate against an HPSDR Protocol 1 receiver
+ * ionospotter-hpsdr-probe — live gate against an HPSDR Protocol 1 receiver
  * (Red Pitaya sdr_receiver_hpsdr).
  *
- *   skimmer-hpsdr-probe <host> [rate] [center_hz] [seconds] [dump.cf32] [ppm]
+ *   ionospotter-hpsdr-probe <host> [rate] [center_hz] [seconds] [dump.cf32] [ppm]
  *     host       the radio (e.g. 192.168.1.21); port 1024
  *     rate       48/96/192[000] (default 192000)
  *     center_hz  DDC centre (default 14080000)
  *     seconds    capture length (default 10)
  *     dump       optional: append raw IQ (cf32 interleaved, as delivered) to
  *                this file + a <dump>.meta sidecar (center_hz:, rate_hz:) —
- *                skimmer-replay and SKIM_IQ_FILE read it unchanged
+ *                ionospotter-replay and SKIM_IQ_FILE read it unchanged
  *     ppm        sampling-clock correction (default 0)
  *
  * Prints the discovery reply, then streams N seconds and reports packets,
@@ -21,7 +21,7 @@
  * NEVER run this against a radio another client is using: a start takes
  * its stream over (the probe refuses a busy radio).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>
@@ -118,7 +118,7 @@ int main(int argc, char **argv) {
     g_clear_error(&err);
     return 1;
   }
-  printf("=== skimmer-hpsdr-probe — %s:%u ===\n", host, SKIM_HPSDR_DEFAULT_PORT);
+  printf("=== ionospotter-hpsdr-probe — %s:%u ===\n", host, SKIM_HPSDR_DEFAULT_PORT);
   printf("discovery: \"%s\" mac %02x:%02x:%02x:%02x:%02x:%02x code %u board %u, "
          "%u RX, %s\n", info.name, info.mac[0], info.mac[1], info.mac[2],
          info.mac[3], info.mac[4], info.mac[5], info.code_version,

@@ -2,7 +2,7 @@
  * Lifted out of ft8.c unchanged for one period (FT8's output stays byte for
  * byte), so JS8's four periods share one front end.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "digi_rx.h"
 

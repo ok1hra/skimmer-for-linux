@@ -1,4 +1,4 @@
-/* switches.c — see switches.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* switches.c — see switches.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "switches.h"
 
 #include "json.h"

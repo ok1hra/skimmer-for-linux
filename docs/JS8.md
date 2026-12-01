@@ -37,7 +37,7 @@ without compromise**. Code: `src/headless/js8.c`, `js8_unpack.c`,
 - **One front end a dial** (`digi_rx.c`): the shift, WDSP to 12 kHz, the
   sharp window filter, USB audio, cut into each submode's UTC periods.
   FT8 uses the same code with one period; its WAVs are byte-identical to
-  before (`skimmer-ft8-replay --decoder /bin/true --keep` on golden 20 m).
+  before (`ionospotter-ft8-replay --decoder /bin/true --keep` on golden 20 m).
 - **The window:** 200–3500 Hz above the dial (as FT8's).
 - **One decoder process a dial kept running** (`serve=true`): upstream's
   `DecodeMode` keeps its soft combiner between calls, so a repeated frame
@@ -75,7 +75,7 @@ errors/60 (bpdecode's mismatches against the codeword it found, of 174).
 
 ≈ 2.3 % of a core a band for the decoder, ≈ 1.8 % for the front end
 (hra2, Intel, one thread each). Slow (submode 4) was in use on 40 m
-(M0IQF). Synthetic CPFSK through skimmer-js8d alone (normal, two
+(M0IQF). Synthetic CPFSK through ionospotter-js8d alone (normal, two
 heartbeats, white noise, SNR in 2500 Hz by the signal's power): 10/10 at
 −16 dB, 8/10 at −18, 7/10 at −19; the decoder's own SNR reads ~7 dB
 lower than that definition.

@@ -61,7 +61,7 @@ gate) runs `SKIM_DCW4_ISA=generic`.
 
 ## Cost on hra2
 
-`skimmer-dcw4-bench` (i5-1135G7, 2 threads, the live skimmer running), one
+`ionospotter-dcw4-bench` (i5-1135G7, 2 threads, the live skimmer running), one
 6 s window = 375 frames (L1 + G2 + S3), a channel's window every 3 s:
 
 | encoder | ms a window | windows/s a thread | keyed channels a thread | ms CPU per keyed channel-second |

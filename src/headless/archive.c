@@ -1,4 +1,4 @@
-/* archive.c — see archive.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* archive.c — see archive.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "archive.h"
 
 #include <errno.h>

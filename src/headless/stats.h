@@ -1,4 +1,4 @@
-/* stats.h — skimmer-headless's history: a record a minute for seven days,
+/* stats.h — ionospotter's history: a record a minute for seven days,
  * a record per 15 minutes for 90 days, an hourly one for two years.
  *
  * Per band and mode (CW, RTTY): spots sent, stations that appeared, active
@@ -11,12 +11,12 @@
  * submodes, js8.h) the same as FT8: spots (the page's, confirmed or not),
  * senders that appeared, senders heard, median SNR, thermal share.
  * Globally: CPU (this process, the CW and RTTY pipelines' share, and the
- * helper programs it runs: skimmer-ft8d, skimmer-js8d, skimmer-wsprd), the
+ * helper programs it runs: ionospotter-ft8d, ionospotter-js8d, ionospotter-wsprd), the
  * CPU temperature (peak), lost
  * IQ, feed clients, whether the radio streamed and which one.
  *
  * The three rings live in a fixed-size file (~43 MB, held in memory too)
- * under ~/.local/state/skimmer-for-linux/stats.bin; every few minutes and at
+ * under ~/.local/state/ionospotter/stats.bin; every few minutes and at
  * exit the slots changed since are written into it in place (a few kB), so
  * a restart — every settings change is one — keeps the graphs.
  * Bands are matched by name: a band added later starts empty, a band
@@ -26,7 +26,7 @@
  * (no JS8), 7 (8 bands, no Red Pitaya series), 8 (no overflows, peaks,
  * clips) and 9 (no losses) with those empty.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

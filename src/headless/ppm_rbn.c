@@ -1,4 +1,4 @@
-/* ppm_rbn.c — see ppm_rbn.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* ppm_rbn.c — see ppm_rbn.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "ppm_rbn.h"
 
 #include <gio/gio.h>

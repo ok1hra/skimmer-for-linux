@@ -19,7 +19,7 @@ without review, regardless of quality.
 - **Recorded off-air IQ** — a segment that decodes badly is worth more than
   any patch: it goes into the replay corpus and every future decoder change
   is measured against it.
-- **Bug reports** — with your distro, the `skimmer-for-linux` version, the
+- **Bug reports** — with your distro, the `ionospotter` version, the
   TCI server you connect to, and steps to reproduce. Logs from a terminal
   run help a lot.
 - **Feature requests** — especially from real operating experience

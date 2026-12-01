@@ -14,7 +14,7 @@
  *     the model itself — |Δ p| ≤ 1e-4, the same greedy text. Without
  *     them D is skipped and said so (the gate still passes on A–C).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "engine/dcw4_kernel.h"
 #include "engine/ort_shim.h"
@@ -152,7 +152,7 @@ int main(void) {
   CHECK(skim_dcw4_isa_from_name("avx2", &isa) && isa == SKIM_DCW4_ISA_AVX2 &&
         !skim_dcw4_isa_from_name("neon", &isa), "ISA names");
 
-  GBytes *bytes = g_resources_lookup_data("/skimmer-for-linux/dcw4/deepcw-v4-narrow.bin", 0, &err);
+  GBytes *bytes = g_resources_lookup_data("/ionospotter/dcw4/deepcw-v4-narrow.bin", 0, &err);
   CHECK(bytes != NULL, "the blob is a registered resource");
   if (bytes) {
     gsize len = 0;

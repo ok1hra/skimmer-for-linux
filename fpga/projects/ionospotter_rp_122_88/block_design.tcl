@@ -42,7 +42,7 @@ set STS_W 224
 # NG·k … NG·k + NG − 1, in order
 set NG [expr {$CH / 8}]
 
-set dir projects/skimmer_rp_122_88
+set dir projects/ionospotter_rp_122_88
 # our modules: before the block design refers to them (project.tcl adds
 # projects/NAME/*.v only after it, as top-level sources)
 add_files -norecurse [glob $dir/hdl/*.v]
@@ -343,7 +343,7 @@ fir_cell hb_3 $hb_coef 0.096
 foreach {k name} {0 fir_0 1 hb_1 2 hb_2 3 hb_3} {
   set w [get_property CONFIG.OUTPUT_WIDTH [get_bd_cells $name]]
   set DW($k) [expr {8 * (($w + 7) / 8)}]
-  puts "skimmer_rp: $name output $w bits"
+  puts "ionospotter_rp: $name output $w bits"
 }
 
 # Create skr_pack

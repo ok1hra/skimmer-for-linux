@@ -1,12 +1,12 @@
 /*
- * skimmer-feed-gate-test — the learned feed gate (engine/feed_gate.h).
+ * ionospotter-feed-gate-test — the learned feed gate (engine/feed_gate.h).
  *
  *   a known ini gives a known p; every malformed ini is refused
  *   the tracker: own window rows, the newest row's numbers, neighbours
  *     within near_khz, a similar neighbour, call shape, band, night
  *   likeness agrees with skimcmp.match.similar()
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <gio/gio.h>
 #include <glib.h>
@@ -136,9 +136,9 @@ int main(void) {
     g_free(lacks);
     g_string_free(all, TRUE);
 
-    /* the model skimmer-headless runs by default: built in, and it must
+    /* the model ionospotter runs by default: built in, and it must
      * pass the strict load it gets there */
-    GBytes *bi = g_resources_lookup_data("/skimmer-for-linux/weights/feed-gate.ini",
+    GBytes *bi = g_resources_lookup_data("/ionospotter/weights/feed-gate.ini",
                                          G_RESOURCE_LOOKUP_FLAGS_NONE, &err);
     gsize bn = 0;
     const char *bt = bi ? g_bytes_get_data(bi, &bn) : NULL;

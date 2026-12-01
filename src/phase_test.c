@@ -1,5 +1,5 @@
 /*
- * skimmer-phase-test — the two-antenna combiner (engine/combiner.h) and its
+ * ionospotter-phase-test — the two-antenna combiner (engine/combiner.h) and its
  * meters (engine/phase_meter.h) against the truth (docs/PHASING.md, P3).
  *
  * A synthetic pair: stations with their own amplitude and phase on each
@@ -17,7 +17,7 @@
  *   the meters: the per-channel gain G = SNR_Y − max(SNR_A, SNR_B), the
  *     floor drop and the coherence's D_max read what the truth says.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <complex.h>
@@ -903,7 +903,7 @@ static int write_pair(const char *pa, const char *pb, double secs) {
   for (guint k = 0; k < 2; k++) {
     fclose(f[k]);
     char *mp = g_strdup_printf("%s.meta", k ? pb : pa);
-    char *meta = g_strdup_printf("source: skimmer-phase-test --write-pair (%s)\n"
+    char *meta = g_strdup_printf("source: ionospotter-phase-test --write-pair (%s)\n"
                                  "format: cf32 interleaved I,Q — TRUE spectrum orientation\n"
                                  "center_hz: 14000000\nrate_hz: %.0f\nduration_s: %.1f\n---\n",
                                  k ? "antenna B" : "antenna A", FS, secs);

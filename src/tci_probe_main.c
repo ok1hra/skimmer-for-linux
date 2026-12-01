@@ -1,7 +1,7 @@
 /*
- * skimmer-tci-probe — M1 live gate against a running sdr-for-linux TCI server.
+ * ionospotter-tci-probe — M1 live gate against a running sdr-for-linux TCI server.
  *
- *   skimmer-tci-probe [host] [port] [rate] [seconds] [dump.cf32]
+ *   ionospotter-tci-probe [host] [port] [rate] [seconds] [dump.cf32]
  *     host     TCI server (default 127.0.0.1)
  *     port     WebSocket port (default 40001)
  *     rate     IQ rate in Hz or kHz: 48/96/192/384[000] (default 192000)
@@ -21,7 +21,7 @@
  * the M1 orientation gate (we cannot key a reference tone — the skimmer is
  * read-only by design).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>
@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
   const char *dump = argc > 5 ? argv[5] : NULL;
   if (rate < 1000) { rate *= 1000; }              /* 192 → 192000              */
 
-  printf("=== skimmer-tci-probe — ws://%s:%u, %u Hz IQ, %d s ===\n",
+  printf("=== ionospotter-tci-probe — ws://%s:%u, %u Hz IQ, %d s ===\n",
          host, port, rate, secs);
   if (dump) {
     p_dump = fopen(dump, "ab");

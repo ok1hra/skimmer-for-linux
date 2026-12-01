@@ -2,10 +2,10 @@
  *
  * The receiver thread copies each block into a queue; a writer thread puts
  * it on disk — a slow disk never stalls the radio. Exactly the samples the
- * band's pipeline gets, so a replay of the file (skimmer-replay) is the live
+ * band's pipeline gets, so a replay of the file (ionospotter-replay) is the live
  * input. The file is <dir>/hd-<band>-<UTC>.cf32 with a .meta sidecar.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -26,7 +26,7 @@ void skim_rec_push(Rec *r, const float *iq, guint n, double rate, double centre)
 /* A phased band (docs/PHASING.md): before the start, antenna B is recorded
  * beside A — <dir>/hd-<band>-<UTC>-b.cf32, sample for sample (silence while
  * B is missing), each .meta naming the other (pair_b: / pair_a:), so
- * skimmer-replay and skimmer-phase-bench find the pair from A's file. */
+ * ionospotter-replay and ionospotter-phase-bench find the pair from A's file. */
 void skim_rec_set_paired(Rec *r);
 void skim_rec_push2(Rec *r, const float *iq, const float *iq_b, guint n, double rate,
                     double centre);

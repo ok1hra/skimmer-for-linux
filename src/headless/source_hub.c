@@ -14,7 +14,7 @@
  * were none) asks the owner for a restart (status.restart): the pipelines
  * are built from the fragment at the start.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "source.h"
 

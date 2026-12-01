@@ -1,9 +1,9 @@
 /*
- * skimmer-phase-bench — what two-antenna phasing gives on a recorded pair
+ * ionospotter-phase-bench — what two-antenna phasing gives on a recorded pair
  * (docs/PHASING.md, P0): the same channelizer, combiner and meters as the
  * skimmer, run offline on antenna A's and antenna B's IQ.
  *
- *   skimmer-phase-bench A.cf32 [B.cf32] [options]   (B: a [record] pair's
+ *   ionospotter-phase-bench A.cf32 [B.cf32] [options]   (B: a [record] pair's
  *                      own, from A's .meta, when not given)
  *     --rate HZ        the pair's rate (default: the .meta sidecar)
  *     --centre HZ      its centre (default: the .meta; labels only)
@@ -24,7 +24,7 @@
  * the stations at the end (SNR_2500 on A, B and each combination), and the
  * CPU the second channelizer costs (how many bands can be phased).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>
@@ -159,7 +159,7 @@ int main(int argc, char **argv) {
     g_free(mt);
   }
   if (!pa || !pb) {
-    fprintf(stderr, "usage: skimmer-phase-bench A.cf32 [B.cf32] [--rate HZ] [--centre HZ] "
+    fprintf(stderr, "usage: ionospotter-phase-bench A.cf32 [B.cf32] [--rate HZ] [--centre HZ] "
                     "[--conj|--no-conj] [--lag N] [--every S] [--hold S] [--csv FILE]\n");
     return 2;
   }
@@ -208,7 +208,7 @@ int main(int argc, char **argv) {
   }
   if (csv) { fprintf(csv, "t,chan,freq_hz,mode,snr_a,snr_b,snr_y,gain,gain_a,drop,gain_est,drop_est\n"); }
 
-  printf("skimmer-phase-bench: %s + %s\n", pa, pb);
+  printf("ionospotter-phase-bench: %s + %s\n", pa, pb);
   printf("  rate %.0f Hz, centre %.0f Hz, %s, B lag %d samples%s", rate, centre,
          conj ? "conjugated on read" : "as stored", lag, isnan(peak) ? " (given)" : "");
   if (!isnan(peak)) { printf(" (measured, |ρ|² %.3f)", peak); }

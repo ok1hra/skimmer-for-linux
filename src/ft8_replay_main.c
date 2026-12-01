@@ -1,17 +1,17 @@
-/* skimmer-ft8-replay — a recorded IQ file (cf32 + .meta, as skimmer-hpsdr-probe
+/* ionospotter-ft8-replay — a recorded IQ file (cf32 + .meta, as ionospotter-hpsdr-probe
  * and [record] write it) through the whole [ft8] (src/headless/ft8.c): the
- * DSP, the cycles on the recording's own clock, skimmer-ft8d. Prints every
+ * DSP, the cycles on the recording's own clock, ionospotter-ft8d. Prints every
  * decode, the spots it would send, and the decoder's CPU time — the bench on
  * real air, and with --keep DIR the cycles' WAVs to run WSJT-X's own jt9 on.
  * Faster than real time, yet every cycle is decoded (no skips).
  *
- *   skimmer-ft8-replay FILE.cf32 [--depth 1-3] [--threads N] [--no-ft4]
+ *   ionospotter-ft8-replay FILE.cf32 [--depth 1-3] [--threads N] [--no-ft4]
  *                      [--keep DIR] [--decoder PATH] [--start UNIX]
  *
  * The start is the .meta's start_unix (else its "start:" to the second);
  * --start overrides it.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib/gstdio.h>
 #include <math.h>
@@ -95,7 +95,7 @@ int main(int argc, char **argv) {
     perror(file);
     return 2;
   }
-  char *dir = g_dir_make_tmp("skimmer-ft8-replay-XXXXXX", NULL);
+  char *dir = g_dir_make_tmp("ionospotter-ft8-replay-XXXXXX", NULL);
   const char *names[] = { "rx" };
   const SkimHdFt8Config cfg = { .ft8 = TRUE, .ft4 = ft4, .depth = depth, .lo_hz = 200,
                                 .hi_hz = 3500, .threads = threads, .dir = dir,
@@ -141,7 +141,7 @@ int main(int argc, char **argv) {
   getrusage(RUSAGE_CHILDREN, &ru);
   const double child = ru.ru_utime.tv_sec + ru.ru_utime.tv_usec / 1e6 + ru.ru_stime.tv_sec +
                        ru.ru_stime.tv_usec / 1e6;
-  printf("# %.0f s of IQ: the DSP %.1f s, all %.1f s wall; skimmer-ft8d %.1f s CPU; %u spots\n",
+  printf("# %.0f s of IQ: the DSP %.1f s, all %.1f s wall; ionospotter-ft8d %.1f s CPU; %u spots\n",
          frames / rate, feed_s, wall_s, child, nspots);
   printf("# status %s\n", st);
   g_free(all);

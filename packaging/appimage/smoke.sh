@@ -25,7 +25,7 @@ if [[ -n $CONTAINER ]]; then
 fi
 
 export APPIMAGE_EXTRACT_AND_RUN=1             # no FUSE needed (containers, CI)
-T=$(mktemp -d "${TMPDIR:-/tmp}/skimmer-smoke.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/ionospotter-smoke.XXXXXX")
 PID=
 cleanup() { [[ -n $PID ]] && kill "$PID" 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT
@@ -48,30 +48,30 @@ out=$("$AI" --help 2>&1); rc=$?
 
 (cd "$T" && "$AI" --appimage-extract >/dev/null 2>&1)
 R=$T/squashfs-root
-miss=$(ldd "$R/usr/bin/skimmer-headless" "$R/usr/lib/libonnxruntime.so.1" 2>&1 | grep "not found")
-[[ -x $R/usr/bin/skimmer-headless && -z $miss ]]; check "every library found (ldd) ${miss:+— $miss}" $?
-[[ -f $R/usr/share/doc/onnxruntime/LICENSE && -f $R/usr/share/doc/skimmer-for-linux/LICENSE ]]
+miss=$(ldd "$R/usr/bin/ionospotter" "$R/usr/lib/libonnxruntime.so.1" 2>&1 | grep "not found")
+[[ -x $R/usr/bin/ionospotter && -z $miss ]]; check "every library found (ldd) ${miss:+— $miss}" $?
+[[ -f $R/usr/share/doc/onnxruntime/LICENSE && -f $R/usr/share/doc/ionospotter/LICENSE ]]
 check "licences inside" $?
 # WSJT-X's FT8/FT4 decoder: its own libgfortran found, and it runs (usage = exit 2)
-miss=$(ldd "$R/usr/bin/skimmer-ft8d" 2>&1 | grep "not found")
-[[ -x $R/usr/bin/skimmer-ft8d && -z $miss ]]; check "skimmer-ft8d's libraries found ${miss:+— $miss}" $?
-out=$("$R/usr/bin/skimmer-ft8d" 2>&1); rc=$?
-[[ $rc == 2 && $out == *Usage:\ skimmer-ft8d* ]]; check "skimmer-ft8d runs" $?
+miss=$(ldd "$R/usr/bin/ionospotter-ft8d" 2>&1 | grep "not found")
+[[ -x $R/usr/bin/ionospotter-ft8d && -z $miss ]]; check "ionospotter-ft8d's libraries found ${miss:+— $miss}" $?
+out=$("$R/usr/bin/ionospotter-ft8d" 2>&1); rc=$?
+[[ $rc == 2 && $out == *Usage:\ ionospotter-ft8d* ]]; check "ionospotter-ft8d runs" $?
 # JS8Call-improved's JS8 decoder: its libraries found, and it runs (usage = exit 2)
-miss=$(ldd "$R/usr/bin/skimmer-js8d" 2>&1 | grep "not found")
-[[ -x $R/usr/bin/skimmer-js8d && -z $miss ]]; check "skimmer-js8d's libraries found ${miss:+— $miss}" $?
-out=$("$R/usr/bin/skimmer-js8d" 2>&1); rc=$?
-[[ $rc == 2 && $out == *Usage:\ skimmer-js8d* ]]; check "skimmer-js8d runs" $?
+miss=$(ldd "$R/usr/bin/ionospotter-js8d" 2>&1 | grep "not found")
+[[ -x $R/usr/bin/ionospotter-js8d && -z $miss ]]; check "ionospotter-js8d's libraries found ${miss:+— $miss}" $?
+out=$("$R/usr/bin/ionospotter-js8d" 2>&1); rc=$?
+[[ $rc == 2 && $out == *Usage:\ ionospotter-js8d* ]]; check "ionospotter-js8d runs" $?
 # WSJT-X's JTTY receiver: its libraries found, and it runs (silence in, nothing out, exit 0; a bad F0: usage, 2)
-miss=$(ldd "$R/usr/bin/skimmer-jttyd" 2>&1 | grep "not found")
-[[ -x $R/usr/bin/skimmer-jttyd && -z $miss ]]; check "skimmer-jttyd's libraries found ${miss:+— $miss}" $?
-out=$("$R/usr/bin/skimmer-jttyd" 99999 1 2>&1); rc=$?
-[[ $rc == 2 && $out == *usage:\ skimmer-jttyd* ]] && head -c 96000 /dev/zero | "$R/usr/bin/skimmer-jttyd" >/dev/null
-check "skimmer-jttyd runs" $?
+miss=$(ldd "$R/usr/bin/ionospotter-jttyd" 2>&1 | grep "not found")
+[[ -x $R/usr/bin/ionospotter-jttyd && -z $miss ]]; check "ionospotter-jttyd's libraries found ${miss:+— $miss}" $?
+out=$("$R/usr/bin/ionospotter-jttyd" 99999 1 2>&1); rc=$?
+[[ $rc == 2 && $out == *usage:\ ionospotter-jttyd* ]] && head -c 96000 /dev/zero | "$R/usr/bin/ionospotter-jttyd" >/dev/null
+check "ionospotter-jttyd runs" $?
 
 # the whole skimmer on the mock source: streaming, the web page answers
 HTTP=$((30000 + RANDOM % 5000))
-mkdir -p "$T/cfg/skimmer-for-linux"
+mkdir -p "$T/cfg/ionospotter"
 printf '[radio]\ntype=mock\n[bands]\n20m=14045500\n40m=7045500 cw,rtty\n[feed]\nport=0\n[status]\nconsole_s=0\nhttp_port=%s\n' \
   "$HTTP" > "$T/h.ini"
 # from the extracted tree (what the runtime runs): without FUSE the runtime
@@ -88,14 +88,14 @@ done
 [[ $st == *'"streaming":true'* && $st == *'"engine":"cw-v3.1"'* && $st == *'"engine":"rtty"'* ]]
 check "mock source: streaming, CW and RTTY, /status.json" $?
 page=$(get "$HTTP" / 2>/dev/null)
-[[ $page == *"<title>Skimmer for Linux</title>"* ]]; check "the web page (built in)" $?
+[[ $page == *"<title>IonoSpotter</title>"* ]]; check "the web page (built in)" $?
 kill -TERM "$PID"; rc=0; wait "$PID" || rc=$?; PID=
 [[ $rc == 0 ]] && grep -q "stopped$" "$T/log"; check "SIGTERM: a clean stop (exit 0)" $?
 
 # the service unit names the AppImage itself
 mkdir -p "$T/bin"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/systemctl"; chmod +x "$T/bin/systemctl"
 PATH=$T/bin:$PATH "$AI" --install-service > /dev/null 2>&1
-grep -qx "ExecStart=\"$AI\"" "$T/cfg/systemd/user/skimmer-headless.service"
+grep -qx "ExecStart=\"$AI\"" "$T/cfg/systemd/user/ionospotter.service"
 check "--install-service: ExecStart is the AppImage" $?
 
 printf '[bands]\n20m=14045500 cw:deepcw\n' > "$T/d.ini"

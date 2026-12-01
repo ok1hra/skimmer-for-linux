@@ -1,6 +1,6 @@
 /* ft8.c — FT8 and FT4 beside the skimmer (ft8.h).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "ft8.h"
 #include "digi_rx.h"
@@ -205,8 +205,8 @@ char *skim_ft8_find_decoder(void) {
   char *self = g_file_read_link("/proc/self/exe", NULL);
   if (self) {
     char *dir = g_path_get_dirname(self);
-    const char *const tries[] = { "skimmer-ft8d", "vendor/wsjtx-ft/skimmer-ft8d",
-                                  "../vendor/wsjtx-ft/skimmer-ft8d", NULL };
+    const char *const tries[] = { "ionospotter-ft8d", "vendor/wsjtx-ft/ionospotter-ft8d",
+                                  "../vendor/wsjtx-ft/ionospotter-ft8d", NULL };
     for (const char *const *t = tries; *t; t++) {
       char *p = g_build_filename(dir, *t, NULL);
       if (g_file_test(p, G_FILE_TEST_IS_EXECUTABLE) && !g_file_test(p, G_FILE_TEST_IS_DIR)) {
@@ -219,7 +219,7 @@ char *skim_ft8_find_decoder(void) {
     g_free(dir);
     g_free(self);
   }
-  return g_find_program_in_path("skimmer-ft8d");
+  return g_find_program_in_path("ionospotter-ft8d");
 }
 
 gboolean skim_ft8_decode_file(const char *decoder, const char *dir, const char *wav,
@@ -392,7 +392,7 @@ static void decode_job(gpointer data, gpointer user) {
   gboolean ok = FALSE;
   char *wav = NULL;
   if (!f->decoder) {
-    set_error(f, "no decoder (skimmer-ft8d) found — nothing is decoded");
+    set_error(f, "no decoder (ionospotter-ft8d) found — nothing is decoded");
   } else if (!(wav = skim_ft8_write_wav(s->keep ? s->keep : s->work, j->start_ms, j->pcm, j->n,
                                         &e))) {
     set_error(f, "%s", e->message);
@@ -557,7 +557,7 @@ SkimHdFt8 *skim_hd_ft8_new(const SkimHdFt8Config *cfg, guint nb, const char *con
       f->nslots++;
     }
   }
-  if (!f->decoder) { set_error(f, "no decoder (skimmer-ft8d) found — nothing is decoded"); }
+  if (!f->decoder) { set_error(f, "no decoder (ionospotter-ft8d) found — nothing is decoded"); }
   f->pool = g_thread_pool_new(decode_job, f, (gint)MAX(cfg->threads, 1u), FALSE, NULL);
   return f;
 }

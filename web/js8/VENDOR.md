@@ -2,7 +2,7 @@
 
 A copy (not a submodule) of WIFILT's browser JS8 protocol module and its
 JSC dictionary, used unchanged by the waterfall's JS8 palette
-(`web/js8-palette.js`): the skimmer sends the raw frames it decodes
+(`web/js8-palette.js`): IonoSpotter sends the raw frames it decodes
 (`/api/js8`), these turn them into what JS8Call shows.
 
 | file            | what                                                          |
@@ -18,6 +18,6 @@ JSC dictionary, used unchanged by the waterfall's JS8 palette
 
 Do not edit these files here: a fix goes to WIFILT first and is copied back
 (as `web/rtty/`). The palette — polling, the list, the waterfall stamps —
-is the skimmer's own, in `web/js8-palette.js`. The server's own reading of
+is IonoSpotter's own, in `web/js8-palette.js`. The server's own reading of
 a frame (the sender for a spot) is `src/headless/js8_unpack.c`, checked
 against this module's output in the `js8` gate.

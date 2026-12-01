@@ -9,7 +9,7 @@
  *  tap   what the post-decode path EATS: every decode that survived ghost
  *        arbitration (its extractor slot, the locked frequency, speed, SNR,
  *        confidence, the contested flag and the text) and every extractor
- *        reset. skimmer-tap-replay feeds it back through the same
+ *        reset. ionospotter-tap-replay feeds it back through the same
  *        extractor + station table + feed gate offline, so features can be
  *        redefined and recomputed over the whole history.
  *

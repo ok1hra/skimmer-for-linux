@@ -1,6 +1,6 @@
 /* js8.c — JS8 beside the skimmer (js8.h).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "js8.h"
 #include "digi_rx.h"
@@ -25,7 +25,7 @@ static void jstr(GString *s, const char *v) {   /* a quoted JSON string */
 /* ---- submodes, dials ------------------------------------------------------------- */
 
 static const struct {
-  int number;                         /* JS8's own (skimmer-js8d -m)          */
+  int number;                         /* JS8's own (ionospotter-js8d -m)          */
   const char *name;
   guint period_ms;
   double tone_hz;                     /* tone spacing                         */
@@ -118,8 +118,8 @@ char *skim_js8_find_decoder(void) {
   char *self = g_file_read_link("/proc/self/exe", NULL);
   if (self) {
     char *dir = g_path_get_dirname(self);
-    const char *const tries[] = { "skimmer-js8d", "vendor/js8call/skimmer-js8d",
-                                  "../vendor/js8call/skimmer-js8d", NULL };
+    const char *const tries[] = { "ionospotter-js8d", "vendor/js8call/ionospotter-js8d",
+                                  "../vendor/js8call/ionospotter-js8d", NULL };
     for (const char *const *t = tries; *t; t++) {
       char *p = g_build_filename(dir, *t, NULL);
       if (g_file_test(p, G_FILE_TEST_IS_EXECUTABLE) && !g_file_test(p, G_FILE_TEST_IS_DIR)) {
@@ -132,7 +132,7 @@ char *skim_js8_find_decoder(void) {
     g_free(dir);
     g_free(self);
   }
-  return g_find_program_in_path("skimmer-js8d");
+  return g_find_program_in_path("ionospotter-js8d");
 }
 
 /* ---- the whole ------------------------------------------------------------------- */
@@ -248,7 +248,7 @@ static void known_load(SkimHdJs8 *j) {
 
 static char *known_text(SkimHdJs8 *j) {           /* lock held */
   const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
-  GString *s = g_string_new("# calls confirmed on JS8 (skimmer-headless), call<TAB>unix time\n");
+  GString *s = g_string_new("# calls confirmed on JS8 (ionospotter), call<TAB>unix time\n");
   GHashTableIter it;
   gpointer k, v;
   g_hash_table_iter_init(&it, j->known);
@@ -499,7 +499,7 @@ static void decode_job(gpointer data, gpointer user) {
   char *wav = NULL, *text = NULL;
   const char *wdir = s->keep[b->sub] ? s->keep[b->sub] : s->wdir[b->sub];
   if (!j->decoder) {
-    set_error(j, "no decoder (skimmer-js8d) found — nothing is decoded");
+    set_error(j, "no decoder (ionospotter-js8d) found — nothing is decoded");
   } else if (!(wav = skim_digi_write_wav(wdir, b->start_ms, b->pcm, b->n, &e))) {
     set_error(j, "%s", e->message);
     g_clear_error(&e);
@@ -651,7 +651,7 @@ SkimHdJs8 *skim_hd_js8_new(const SkimHdJs8Config *cfg, guint nb, const char *con
       j->nslots++;
     }
   }
-  if (!j->decoder) { set_error(j, "no decoder (skimmer-js8d) found — nothing is decoded"); }
+  if (!j->decoder) { set_error(j, "no decoder (ionospotter-js8d) found — nothing is decoded"); }
   j->pool = g_thread_pool_new(decode_job, j, (gint)MAX(cfg->threads, 1u), FALSE, NULL);
   return j;
 }

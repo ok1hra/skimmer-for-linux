@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """docs/block-diagram.py [OUT.svg] — writes docs/block-diagram.svg: the whole
 receiver as blocks, from the two antennas through the Red Pitaya (its target
-state: the skimmer's own FPGA, being built) and one Ethernet cable into
-skimmer-headless — phasing, the decoders, the spot path, the band-level
+state: IonoSpotter's own FPGA, being built) and one Ethernet cable into
+ionospotter — phasing, the decoders, the spot path, the band-level
 consumers and the product layer, each block named after the code it runs in.
 Edit here, run, commit both. Fonts: web/fonts (Roboto Condensed), embedded."""
 import base64
@@ -84,7 +84,7 @@ def antenna(x, y, name):
 # ---- canvas ---------------------------------------------------------------------------------
 A(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
   'font-family="RC, Roboto Condensed, Arial Narrow, sans-serif">')
-A('<title>Skimmer for Linux — block diagram: two antennas, the Red Pitaya, skimmer-headless</title>')
+A('<title>IonoSpotter — block diagram: two antennas, the Red Pitaya, ionospotter</title>')
 A('<defs>')
 for col in (C['mut'], C['a'], C['b'], C['y'], C['digi'], C['warn'], C['faint'], C['pcbln']):
     A(f'<marker id="h_{col.lstrip("#")}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
@@ -100,8 +100,8 @@ A('<style>' + font_face() +
   f'.k{{font-size:13px;fill:{C["faint"]}}}'
   '</style>')
 A(f'<rect width="{W}" height="{H}" fill="{C["bg"]}"/>')
-text(40, 34, 'SKIMMER FOR LINUX — BLOCK DIAGRAM', 'h')
-text(40, 54, 'two antennas, one Red Pitaya, one PC. The board is drawn in its target state (the skimmer\'s own '
+text(40, 34, 'IONOSPOTTER — BLOCK DIAGRAM', 'h')
+text(40, 54, 'two antennas, one Red Pitaya, one PC. The board is drawn in its target state (IonoSpotter\'s own '
      'FPGA, being built); everything right of the cable is the code as it runs (docs/PHASING.md, '
      'docs/REDPITAYA.md).', 'k')
 
@@ -183,7 +183,7 @@ PX0, PX1 = RX + 44, RX + RW - 44
 PLY0, PLY1 = RY + 194, RY + 404
 PSY0, PSY1 = RY + 414, RY + 552
 for y0, y1, t0, s0 in ((PLY0, PLY1, 'FPGA (PL) — own bitstream', 'Zynq-7020 · base: Pavel Demin (MIT)'),
-                       (PSY0, PSY1, 'ARM (PS) · skimmer-rp agent', 'Protocol 1 for CW Skimmer, Quisk; ctl')):
+                       (PSY0, PSY1, 'ARM (PS) · ionospotter-rp agent', 'Protocol 1 for CW Skimmer, Quisk; ctl')):
     rect(PX0, y0, PX1 - PX0, y1 - y0, stroke=C['y'], fill='none', dash=True)
     text(PX0 + 22, y0 + 18, t0, 't', color=C['y'])
     label(PX0 + 22, y0 + 32, s0)
@@ -247,7 +247,7 @@ box(RX, RY + RH + 44, RW, 150, 'Target (Vivado 2025.2, being built)', (
     '!   agent 0.5 counts samples since a paired FIFO reset'), stroke=PCBLN, fill='#1d0c0e')
 
 # ---- the cable ------------------------------------------------------------------------------
-BX, BY, BW, BH = 570, 90, 1290, 1070            # skimmer-headless
+BX, BY, BW, BH = 570, 90, 1290, 1070            # ionospotter
 C1, W1 = 590, 222          # IQ in
 C2, W2 = 850, 310          # phasing
 C3, W3 = 1252, 290         # decoders, calls, stations
@@ -269,9 +269,9 @@ for s, col in ((-2.5, C['a']), (2.5, C['b'])):
 A(f'<text x="{CV - 12}" y="{(CY + CBOT) / 2}" class="l" text-anchor="middle" '
   f'transform="rotate(-90 {CV - 12} {(CY + CBOT) / 2})">one Ethernet cable, two IPs</text>')
 
-# ---- skimmer-headless -----------------------------------------------------------------------
+# ---- ionospotter -----------------------------------------------------------------------
 rect(BX, BY, BW, BH, stroke=C['mut'], fill='#0d1826', rx=12, sw=2)
-text(BX + 20, BY + 28, 'skimmer-headless — the PC', 'big')
+text(BX + 20, BY + 28, 'ionospotter — the PC', 'big')
 text(BX + 270, BY + 28, 'src/headless_main.c · engine in src/engine/ (GLib only) · product layer in '
      'src/headless/ · one pipeline per band and mode, up to 16 bands', 'k')
 
@@ -412,9 +412,9 @@ box(X2, R2 + 50, BW2, 150, 'Dial audio', (
     'JS8 6–30 s; WSPR its own way:',
     '375 Hz, 114 s each even minute'), 'digi_rx.c · wspr.c', stroke=C['digi'])
 box(X3, R2 + 50, BW3, 150, 'Helpers (own processes)', (
-    '!skimmer-ft8d: WSJT-X FT8 / FT4',
-    '!skimmer-js8d: JS8Call, kept running',
-    '!skimmer-wsprd: WSJT-X wsprd',
+    '!ionospotter-ft8d: WSJT-X FT8 / FT4',
+    '!ionospotter-js8d: JS8Call, kept running',
+    '!ionospotter-wsprd: WSJT-X wsprd',
     'JS8 deep frames: only confirmed',
     'nice 10, a pool of threads'), 'ft8.c · js8.c · wspr.c', stroke=C['digi'])
 box(X4, R2 + 50, BW4, 150, 'Digital spots out', (
@@ -443,7 +443,7 @@ prod = [
      'governor.c', C['mut']),
     ('Archive, spot log', ('every spot, a gzip file', 'a UTC day'),
      'archive.c · spotlog.c', C['mut']),
-    ('Peers, discovery', ('other skimmers\' feeds,', 'workers; UDP 8075'),
+    ('Peers, discovery', ('other spotters\' feeds,', 'workers; UDP 8075'),
      'peers.c · discovery.c', C['mut']),
     ('Config, updates', ('headless.ini, one parser;', 'visitors\' sign-in;', 'self-update, service'),
      'config.c · update.c', C['mut']),

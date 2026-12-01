@@ -1,4 +1,4 @@
-/* discovery.c — see discovery.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* discovery.c — see discovery.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "discovery.h"
 
 #include <arpa/inet.h>
@@ -11,8 +11,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#define REQUEST  "SKIMMER? 1"
-#define ANSWER   "SKIMMER 1 "
+#define REQUEST  "IONOSPOTTER? 1"
+#define ANSWER   "IONOSPOTTER 1 "
 #define MAX_JSON 8000
 
 struct _SkimHdDiscovery {

@@ -1,4 +1,4 @@
-/* jttyd_main.c — skimmer-jttyd: WSJT-X's JTTY receiver on a stream.
+/* jttyd_main.c — ionospotter-jttyd: WSJT-X's JTTY receiver on a stream.
  *
  * Ours (not WSJT-X's): it drives the GUI's own receive path — the receive
  * context of lib/jtty/jtty_receive_context.f90 (jtty_rx_*, C entry points
@@ -8,7 +8,7 @@
  * the end), without the rest of wsjt-codec (every other mode, the control
  * frames, the encoder).
  *
- *   skimmer-jttyd [F0 FTOL [NFA NFB]]
+ *   ionospotter-jttyd [F0 FTOL [NFA NFB]]
  *
  * stdin: the audio, 16-bit little-endian mono at 12 kHz, as long as it
  * comes (a dial's USB audio, the dial at 0 Hz). F0 ± FTOL is the decoder's
@@ -25,7 +25,7 @@
  * start, latest: the first and latest frame's sync, s from the first
  * sample; text: as the GUI shows it (filler removed, ≤ 80 characters).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <errno.h>
 #include <stdint.h>
@@ -92,7 +92,7 @@ static void append(const int16_t *s, size_t n, int h) {
     if (pcm_count + n > pcm_size) {
       size_t want = pcm_size * 2 > pcm_count + n ? pcm_size * 2 : pcm_count + n;
       int16_t *g = realloc(pcm, want * sizeof *pcm);
-      if (!g) { fprintf(stderr, "skimmer-jttyd: out of memory\n"); exit(1); }
+      if (!g) { fprintf(stderr, "ionospotter-jttyd: out of memory\n"); exit(1); }
       pcm = g;
       pcm_size = want;
     }
@@ -107,11 +107,11 @@ static void decode(int h, int nfa, int nfb, float f0, float ftol) {
     const int64_t end = pcm_base + (int64_t)pcm_count;
     if (jtty_rx_next_search_sample(h) + WINDOW > end) { return; }
     const int64_t req = jtty_rx_next_required_sample(h);
-    if (req < pcm_base) { fprintf(stderr, "skimmer-jttyd: the audio needed is gone\n"); exit(1); }
+    if (req < pcm_base) { fprintf(stderr, "ionospotter-jttyd: the audio needed is gone\n"); exit(1); }
     const size_t first = (size_t)(req - pcm_base);
     const int done = jtty_rx_process(h, pcm + first, (int)(pcm_count - first), req, end, 1, nfa, nfb, f0, ftol);
     emit(h);
-    if (done < 0) { fprintf(stderr, "skimmer-jttyd: the decoder refused the audio (%d)\n", done); exit(1); }
+    if (done < 0) { fprintf(stderr, "ionospotter-jttyd: the decoder refused the audio (%d)\n", done); exit(1); }
     if (done == 0) { return; }
   }
 }
@@ -121,11 +121,11 @@ int main(int argc, char **argv) {
   const float ftol = argc > 2 ? (float)atof(argv[2]) : 300.0f;
   const int nfa = argc > 4 ? atoi(argv[3]) : 200, nfb = argc > 4 ? atoi(argv[4]) : 2800;
   if (f0 < 0 || f0 > 6000 || ftol < 0 || ftol > 6000 || nfa < 0 || nfa > 6000 || nfb < 0 || nfb > 6000) {
-    fprintf(stderr, "usage: skimmer-jttyd [F0 FTOL [NFA NFB]]  (Hz, 0 to 6000; 16-bit 12 kHz audio on stdin)\n");
+    fprintf(stderr, "usage: ionospotter-jttyd [F0 FTOL [NFA NFB]]  (Hz, 0 to 6000; 16-bit 12 kHz audio on stdin)\n");
     return 2;
   }
   const int h = jtty_rx_create();
-  if (!h) { fprintf(stderr, "skimmer-jttyd: no receive context\n"); return 1; }
+  if (!h) { fprintf(stderr, "ionospotter-jttyd: no receive context\n"); return 1; }
   pcm_size = 1u << 17;
   pcm = malloc(pcm_size * sizeof *pcm);
   jtty_rx_begin(h, 1, 0, 0, NSPS);

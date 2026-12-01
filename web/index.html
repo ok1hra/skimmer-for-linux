@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Skimmer for Linux</title>
+<title>IonoSpotter</title>
 <link rel="stylesheet" href="app.css">
 <script src="charts.js" defer></script>
 <script src="map/map50.js" defer></script>
@@ -32,8 +32,8 @@
   <span class="brand" tabindex="0" aria-describedby="brand-tip"><img src="logo/ionospotter-icon-dark.svg" alt="IonoSpotter"
     width="30" height="30"><span id="brand-tip" class="brand-tip" role="tooltip"><b>IonoSpotter</b> — multi-mode,
     multi-band phased SDR spotter with neural decoders and a web receiver, for Linux</span></span>
-  <div class="title" title="Skimmer for Linux">
-    <h1 id="call">SKIMMER</h1><span id="version"></span>
+  <div class="title" title="IonoSpotter">
+    <h1 id="call">IONOSPOTTER</h1><span id="version"></span>
     <a id="feed-address" class="feed-address" hidden title="the spot feed: connect with telnet"></a>
     <span id="visitor" class="visitor" hidden></span>
     <button type="button" id="banner-open" class="banner-open" hidden title="unfold the page's top: its picture and its words" aria-label="unfold the picture">▾</button>
@@ -51,8 +51,8 @@
       title="a guided tour of this page: its parts and controls, one by one">?</button>
     <!--admin--><button data-tab="settings">Settings</button>
     <button data-tab="log">Log</button><!--/admin-->
-    <button type="button" id="about-open" title="who made this skimmer, and on whose decoders">About</button>
-    <a class="navlink" href="https://github.com/ok1hra/skimmer-for-linux" target="_blank" rel="noopener"
+    <button type="button" id="about-open" title="who made this spotter, and on whose decoders">About</button>
+    <a class="navlink" href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener"
        title="the project on GitHub: sources, releases, issues (a new tab)">Git ↗</a>
   </nav>
   <!--admin--><div id="unsaved" class="unsaved" hidden role="alert">
@@ -73,19 +73,19 @@
   <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
   <p class="signin-words" id="signin-words" hidden></p>
   <h2>Who is watching?</h2>
-  <p class="mut">This skimmer's page is for radio amateurs. Enter your callsign to see it.</p>
+  <p class="mut">This spotter's page is for radio amateurs. Enter your callsign to see it.</p>
   <div class="signin-row"><input name="call" id="signin-call" class="upper" placeholder="YOURCALL" maxlength="15"
     autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="your callsign">
   <button type="submit" class="primary">Enter</button></div>
   <p class="bad" id="signin-err" role="alert" hidden></p>
-  <p class="mut small">The skimmer keeps a log of its visitors: the callsign, the address, the time and the
+  <p class="mut small">IonoSpotter keeps a log of its visitors: the callsign, the address, the time and the
     frequencies watched on the waterfall. The browser remembers the callsign for 30 days.</p>
 </form></div>
 <div id="offline" hidden role="alertdialog" aria-labelledby="offline-head"><div class="offline-card">
   <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
   <h2 id="offline-head">The receiver is offline</h2>
   <p id="offline-why"></p>
-  <p>We are sorry — the skimmer cannot hear the bands right now, so there are no new spots. It keeps trying by
+  <p>We are sorry — IonoSpotter cannot hear the bands right now, so there are no new spots. It keeps trying by
     itself, and this page comes back as soon as the receiver does.</p>
   <p class="mut small" id="offline-since"></p>
   <button type="button" id="offline-dismiss">show the page anyway</button>
@@ -110,7 +110,7 @@
           <div class="wrap"><table id="workers" class="grid"></table></div>
         </div>
         <div id="peers-box" hidden>
-          <h2 class="sect">Peers <span class="mut">other skimmers' feeds</span></h2>
+          <h2 class="sect">Peers <span class="mut">other spotters' feeds</span></h2>
           <div class="wrap"><table id="peers" class="grid"></table></div>
         </div>
       </div>
@@ -223,17 +223,17 @@
       <button type="button" class="wf-auto" id="wf-auto" title="range and floor back where they start: 50 dB, the floor on the noise">auto</button>
       <label class="chk"><input type="checkbox" id="wf-spec"> spectrum</label>
       <label class="chk" title="the calls spotted on the band while the picture below was drawn (15 min at most)"><input type="checkbox" id="wf-calls"> calls</label>
-      <label class="chk" title="the newest rows drawn taller (as Quisk does): a new signal shows at once, then slows to the normal speed over about the spectrum's height — the skimmer then sends up to 4 times the rows for it (20 rows/s at most), so the link carries that much more"><input type="checkbox" id="wf-fast"> fast top</label>
+      <label class="chk" title="the newest rows drawn taller (as Quisk does): a new signal shows at once, then slows to the normal speed over about the spectrum's height — IonoSpotter then sends up to 4 times the rows for it (20 rows/s at most), so the link carries that much more"><input type="checkbox" id="wf-fast"> fast top</label>
       <span class="wf-listen"><button type="button" id="wf-audio" class="wf-spk" aria-label="listen"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 7.5h3.2L10.5 4v12L6.2 12.5H3z" fill="currentColor"/><path d="M13 6.5l5 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M13 13.5l5-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         <input id="wf-freq" class="wf-freq" inputmode="decimal" placeholder="kHz" autocomplete="off" spellcheck="false"
           aria-label="the frequency heard, kHz" title="the frequency heard (kHz; Enter tunes there, on any band shown here) — or the wheel over the spectrum"><span class="wf-unit">kHz</span>
         <select id="wf-bw" title="the audio's passband"></select>
         <canvas id="wf-smeter" class="wf-smeter" width="232" height="34" aria-label="S-meter"></canvas></span>
       <button type="button" class="wf-auto wf-rtty" id="wf-rtty" title="the RTTY palette: decodes the frequency heard">RTTY</button>
-      <button type="button" class="wf-auto wf-ft8" id="wf-ft8" hidden title="the FT8 palette: what the skimmer decodes on this band's FT8/FT4 dial (the view narrows to it)">FT8</button>
-      <button type="button" class="wf-auto wf-js8" id="wf-js8" hidden title="the JS8 palette: what the skimmer decodes on this band's JS8 dial, every submode, the frames put back into messages (the dial's window in the left half, the palette in the right)">JS8</button>
-      <button type="button" class="wf-auto wf-wsprp" id="wf-wsprp" hidden title="the WSPR palette: what the skimmer decodes on this band's WSPR dial, as WSJT-X lists it (the dial's window in the left half, the palette in the right)">WSPR</button>
-      <button type="button" class="wf-auto wf-jtty" id="wf-jtty" hidden title="the JTTY palette: what the skimmer decodes on this band's JTTY dial (WSJT-X 3.3's receiver), its messages growing as they arrive (the dial's window in the left half, the palette in the right)">JTTY</button>
+      <button type="button" class="wf-auto wf-ft8" id="wf-ft8" hidden title="the FT8 palette: what IonoSpotter decodes on this band's FT8/FT4 dial (the view narrows to it)">FT8</button>
+      <button type="button" class="wf-auto wf-js8" id="wf-js8" hidden title="the JS8 palette: what IonoSpotter decodes on this band's JS8 dial, every submode, the frames put back into messages (the dial's window in the left half, the palette in the right)">JS8</button>
+      <button type="button" class="wf-auto wf-wsprp" id="wf-wsprp" hidden title="the WSPR palette: what IonoSpotter decodes on this band's WSPR dial, as WSJT-X lists it (the dial's window in the left half, the palette in the right)">WSPR</button>
+      <button type="button" class="wf-auto wf-jtty" id="wf-jtty" hidden title="the JTTY palette: what IonoSpotter decodes on this band's JTTY dial (WSJT-X 3.3's receiver), its messages growing as they arrive (the dial's window in the left half, the palette in the right)">JTTY</button>
       <span class="wf-phase-ctl" id="wf-phase-ctl" hidden><button type="button" class="wf-auto wf-phase" id="wf-phase" title="phasing: this band from both antennas (IN1 + IN2), combined">Φ</button><span class="wf-phase-ant" id="wf-phase-ant"></span><select id="wf-phase-line" title="the line over the spectrum: what phasing gives, channel by channel"><option value="">no line</option><option value="gain">gain</option><option value="drop">interference</option><option value="dmax">coherence</option></select><button type="button" class="wf-auto wf-phase-set" id="wf-phase-set" title="the phasing panel: the mode, a fixed weight, memories, Save">⚙</button></span>
       <span class="wf-net mut" id="wf-net"></span>
     </div>
@@ -251,7 +251,7 @@
     <canvas id="wf-scale" class="wf-scale"></canvas>
     <div id="wf-box" class="wf-box"><canvas id="wf-cv"></canvas><div id="wf-wspr" class="wf-wspr"></div><div id="wf-pass" class="wf-pass" hidden></div><div id="wf-tip" class="wf-tip" hidden></div></div>
     <p class="mut note">click: listen there (CW, the passband chosen beside the speaker; RTTY: the palette decodes it) · wheel: zoom around the cursor —
-      over the spectrum it tunes (Shift: 10 Hz) · the frequency field: type it, Enter · drag: move · double click: centre · computed by the skimmer
+      over the spectrum it tunes (Shift: 10 Hz) · the frequency field: type it, Enter · drag: move · double click: centre · computed by IonoSpotter
       only while this tab is open, and sent at the speed chosen</p>
   </section>
 
@@ -281,9 +281,9 @@
             <label>Source <select name="radio.type">
               <option value="hpsdr-p1">Red Pitaya (HPSDR P1)</option>
               <option value="mock">mock — synthetic CW, no radio</option>
-              <option value="hub">a hub — decode bands another skimmer passes on (worker)</option></select>
+              <option value="hub">a hub — decode bands another spotter passes on (worker)</option></select>
               <small>worker: the hub assigns the bands (its Settings → Bands → decoded by) and the decoding policy;
-              this skimmer's bands below are then not used</small></label>
+              this spotter's bands below are then not used</small></label>
             <div class="find-r"><button type="button" class="small" id="radio-find" title="a broadcast on this network: every Red Pitaya that answers (one on another subnet does not — type its address)">Find Red Pitayas</button>
               <span class="mut" id="radio-find-msg"></span><div id="radio-list" class="radio-list"></div></div>
             <label class="wide">Hosts <input name="radio.host" placeholder="auto">
@@ -296,7 +296,7 @@
             <div class="set-grid">
               <label>Bands <input name="record.bands" placeholder="20m, 40m"><small>empty = off</small></label>
               <label>Minutes <input name="record.minutes" inputmode="decimal" placeholder="10"></label>
-              <label>Directory <input name="record.dir" placeholder="/var/tmp/skimmer-iq"></label>
+              <label>Directory <input name="record.dir" placeholder="/var/tmp/ionospotter-iq"></label>
               <label>Start (UTC) <input name="record.start_utc" placeholder="HH:MM"><small>empty = at once</small></label>
             </div>
           </fieldset>
@@ -310,7 +310,7 @@
               <option value="p1">Original from Pavel Demin (Protocol 1) — 8 receivers an IP, one rate an IP</option>
               <option value="skrs">Decoder bitstream (SKRS) — 24 slots, each band its own input and rate</option></select>
               <small>what the board runs and sends: <b>Original</b> = Pavel Demin's receiver, 16 receivers on two IPs, the stream
-              CW Skimmer Server and other SDR programs read too; <b>Decoder bitstream</b> = this skimmer's own FPGA: 24 slots, each
+              CW Skimmer Server and other SDR programs read too; <b>Decoder bitstream</b> = this spotter's own FPGA: 24 slots, each
               with its own input (IN1 or IN2), frequency and rate, all of them in one stream from IP A (Radio → Hosts); a phased
               band takes two slots, one on each input. <i>Install the agent</i> below puts the bitstream this choice needs on the
               board.</small></label>
@@ -324,7 +324,7 @@
               Hosts without their own <code>address@ppm</code>).</small>
               <details class="more"><summary>how to measure it</summary><small>Against the RBN: compare this skimmer's spots with
               other skimmers' spots of the same calls on <a href="https://www.reversebeacon.net" target="_blank" rel="noopener">reversebeacon.net</a>
-              (a few dozen calls, one band). If this skimmer's are on average D Hz <i>low</i> at F kHz, add D / F × 1000 to the
+              (a few dozen calls, one band). If this spotter's are on average D Hz <i>low</i> at F kHz, add D / F × 1000 to the
               value here (53 Hz low at 14 045 kHz = +3.77); D Hz high: subtract it. Or with a carrier of a known exact frequency:
               (true − shown) / true × 10⁶. Check again after a change of season: the crystal drifts with temperature by a
               fraction of a ppm.</small></details></label>
@@ -426,7 +426,7 @@
               <option value="v3">v3.1 (classical, weak-signal, precision rules)</option><option value="v4">v4.0 DeepCW (neural, on the CPU)</option><option class="adv" value="v2">v2 (classical, v0.7)</option><option class="adv" value="deepcw">DeepCW v1 (neural) — not tested</option></select>
               <small>for the bands that do not name one</small>
               <small class="warn" id="v4-warn">v4.0 DeepCW reads 3–5 dB deeper than v3 and far better in fading, at about three times its CPU on a busy band — see its compute check below</small>
-              <small class="warn adv">DeepCW v1 has not been tested with this skimmer — no live or replay verdict</small></label>
+              <small class="warn adv">DeepCW v1 has not been tested with this spotter — no live or replay verdict</small></label>
             <label>CW v4 extractor <select name="decode.extractor" data-default="balanced">
               <option value="fast">Fast · q13 · held 1.6 %</option><option value="balanced">Balanced · q12 · held 1.2 %</option><option value="strict">Strict · q10 · held 1.2 %</option><option value="current">Current · text · held 28 %</option></select>
               <small>who decides a v4 band's spots. The evidence extractor follows each station's voice (its own frequency
@@ -537,7 +537,7 @@
               <small>the centre of the map on Status, the distances and bearings; the public pages show its first four characters only (JN18) — empty: the centre is your call's DXCC. Its first four characters are also what PSK Reporter and WSPRnet get, and where the schedules' sun rises and sets</small></label>
             <label>Port <input name="feed.port" inputmode="numeric" placeholder="7300">
               <small>0 = off</small></label>
-            <label>Telnet address <input name="feed.address" placeholder="skimmer.example.net:7300" spellcheck="false" autocomplete="off">
+            <label>Telnet address <input name="feed.address" placeholder="ionospotter.example.net:7300" spellcheck="false" autocomplete="off">
               <small>how the world reaches the feed — host:port, or a telnet:// or http(s):// URL; shown in the header of the page to everyone (empty: not shown)</small></label>
           </fieldset>
           <fieldset class="routes-fs">
@@ -548,7 +548,7 @@
             <small class="note-s">Each mode to each destination that takes it (— : it cannot go there): the telnet feed above
               (FT8, FT4, JS8 and WSPR as "FT8 -12 dB CQ", DE for a station not calling CQ); the RBN Aggregator's port below — CW and
               RTTY, the RBN takes the digital modes its own way; PSK Reporter (pskreporter.info) — FT8, FT4 and JS8 by default (a deep JS8 frame's
-              call once confirmed), CW, RTTY and WSPR too when ticked (the CW and RTTY spots this skimmer and its workers
+              call once confirmed), CW, RTTY and WSPR too when ticked (the CW and RTTY spots this spotter and its workers
               send, never a peer's), each station once an hour a band and mode, with its locator when it sent one, in a datagram every
               5 minutes, as WSJT-X reports; WSPRnet (wsprnet.org) — WSPR, each spot; the spot archive below. A click on a
               destination's name ticks or clears its column. The web page — map, DX cluster — shows every spot whatever is ticked here.
@@ -572,11 +572,11 @@
           </fieldset>
           <fieldset class="adv">
             <legend>Spot archive</legend>
-            <label>Directory <input name="archive.dir" placeholder="off — e.g. ~/skimmer-spots" spellcheck="false" autocomplete="off">
+            <label>Directory <input name="archive.dir" placeholder="off — e.g. ~/ionospotter-spots" spellcheck="false" autocomplete="off">
               <small>every spot the feed sends is kept here, a gzip file a UTC day: <code>YYYYMMDD-spots.gz</code>
               (<code>zcat</code> or <code>zless</code> reads it), a tab-separated line a spot — time, kHz, call,
               mode, dB, WPM/baud, band, source. Written once a minute. Empty = off; <code>~/</code> = the home of
-              the user the skimmer runs as</small></label>
+              the user IonoSpotter runs as</small></label>
             <div class="arch" id="archive-state"></div>
           </fieldset>
         </div>
@@ -601,7 +601,7 @@
             </div>
             <small class="note-s">Compared place by place: a letter other, or missing at the end (a cut call),
               counts one change; the letters keep their places, so a call read backwards differs in all of them.
-              These are the busts the skimmer makes of this station's own signal. A call MASTER.SCP knows passes
+              These are the busts IonoSpotter makes of this station's own signal. A call MASTER.SCP knows passes
               all the same (a real neighbour), only my call itself never: for OK1HRA, two changes drop OK1HRB,
               OK1HR, OK1H, OK2HRB, while OK1BR and OK1RR (known) pass; 0 = the call itself. My call = Station and
               feed → Call.</small>
@@ -624,13 +624,13 @@
       <div class="set-pane" data-pane="network" role="tabpanel" hidden>
         <div class="set-grid">
           <fieldset class="adv">
-            <legend>Other skimmers: workers and peers</legend>
+            <legend>Other spotters: workers and peers</legend>
             <label>Name on the LAN <input name="hub.name" placeholder="host name">
-              <small>how other skimmers list this one (Skimmers on the LAN, below); a worker asks its hub for bands under it</small></label>
+              <small>how other spotters list this one (Spotters on the LAN, below); a worker asks its hub for bands under it</small></label>
             <label>Hub port <input name="hub.port" inputmode="numeric" placeholder="7380">
               <small>workers connect here for the bands Bands → decoded by names after them; 0 = no hub</small></label>
             <label class="wide">Their feeds <input name="peers.hosts" placeholder="192.168.1.30, pc2:7300">
-              <small>telnet feeds of other skimmers (ours or CW Skimmer Server), host or host:port; their CQ spots go out
+              <small>telnet feeds of other spotters (ours or CW Skimmer Server), host or host:port; their CQ spots go out
               on this feed and to the RBN under this call, duplicates dropped — fine for skimmers on this station's antennas,
               not for someone else's</small></label>
           </fieldset>
@@ -649,8 +649,8 @@
                 <button type="button" class="small" id="bn-del" hidden>Remove it</button>
                 <p class="mut small" id="bn-msg"></p></div></div>
             <small>over the top of the page (unfolded, the visitor can fold it away) and behind the sign-in: PNG, JPEG, WebP or
-              GIF, 4 MB at most — it takes effect at once; without one, the skimmer's block diagram</small>
-            <label class="wide">Words over it <textarea name="page.banner_text" rows="3" maxlength="600" placeholder="e.g. OK1HRA's skimmer — a 40 m vertical and a loop, JO70"></textarea>
+              GIF, 4 MB at most — it takes effect at once; without one, IonoSpotter's block diagram</small>
+            <label class="wide">Words over it <textarea name="page.banner_text" rows="3" maxlength="600" placeholder="e.g. OK1HRA's spotter — a 40 m vertical and a loop, JO70"></textarea>
               <small>for everyone, the sign-in too; 600 characters at most, lines kept</small></label>
           </fieldset>
           <fieldset>
@@ -661,8 +661,8 @@
           </fieldset>
         </div>
         <details class="adv more" id="lan">
-          <summary>Skimmers on the LAN</summary>
-          <p class="mut note">Other skimmer-headless instances answer a broadcast (UDP 8075). This one is
+          <summary>Spotters on the LAN</summary>
+          <p class="mut note">Other ionospotter instances answer a broadcast (UDP 8075). This one is
             <b id="lan-self"></b>. <button type="button" class="small" id="lan-find">Search</button> <span id="lan-msg" class="mut"></span></p>
           <div class="wrap"><table class="grid" id="lan-list"></table></div>
         </details>
@@ -677,7 +677,7 @@
             <label>Top frequency <input name="cpu.max_mhz" inputmode="numeric" placeholder="left as it is" size="8">
               <small id="cpu-range">MHz; 0 = the CPU's own top; empty = left as it is</small></label>
             <div class="cpu-state" id="cpu-state"></div>
-            <small class="note-s">The skimmer sets them at its start (so: Save) and leaves them so when it stops — they are
+            <small class="note-s">IonoSpotter sets them at its start (so: Save) and leaves them so when it stops — they are
               the machine's settings. The switches are the kernel's (intel_pstate's no_turbo, else cpufreq's boost; each
               cpufreq policy's scaling_max_freq) and belong to root: once, as root, a systemd-tmpfiles rule lets this
               user write them at every boot — the command is below when it is still needed (--install-service offers it
@@ -717,7 +717,7 @@
               <option value="auto">automatic — install a newer release by itself</option>
               <option value="notify">notify — only show that one is out</option>
               <option value="off">off — never look</option></select>
-              <small>once a day the skimmer looks at its releases on GitHub (ok1hra/skimmer-for-linux)</small></label>
+              <small>once a day IonoSpotter looks at its releases on GitHub (ok1hra/ionospotter)</small></label>
             <label>Install at UTC hour <input name="update.hour_utc" inputmode="numeric" placeholder="3" data-max="23">
               <small>0–23: a newer release is downloaded and checked at once, swapped in and restarted into at this hour — a few seconds without spots</small></label>
             <div id="upd" class="upd"></div>
@@ -726,7 +726,7 @@
               (<i>Back to</i> puts it back). A version that crashes three times right after the update goes back by
               itself (under the systemd service). Only a release AppImage replaces itself — a development build, or a
               program from a build tree, only reports. Name the file without a version
-              (<code>skimmer-headless-x86_64.AppImage</code>): it keeps its name across updates.</small>
+              (<code>ionospotter-x86_64.AppImage</code>): it keeps its name across updates.</small>
           </fieldset>
         </div>
         <details class="more adv">
@@ -776,12 +776,12 @@
     <section class="wz-step" data-step="radio">
       <h3>Where does the signal come from?</h3>
       <label class="wz-opt"><input type="radio" name="wz-src" value="hpsdr-p1" checked> <b>A Red Pitaya</b> on this network
-        <small>the SDR this skimmer runs on (STEMlab 122.88-16 SDR with Pavel Demin's image)</small></label>
-      <label class="wz-opt"><input type="radio" name="wz-src" value="hub"> <b>Another skimmer</b> passes me its bands
+        <small>the SDR this spotter runs on (STEMlab 122.88-16 SDR with Pavel Demin's image)</small></label>
+      <label class="wz-opt"><input type="radio" name="wz-src" value="hub"> <b>Another spotter</b> passes me its bands
         <small>this PC only decodes; the other one (the hub) owns the radio and says which bands</small></label>
       <label class="wz-opt"><input type="radio" name="wz-src" value="mock"> <b>No radio</b> — a test with a synthetic signal</label>
       <label class="wz-f" id="wz-host-l">The Red Pitaya's address <input id="wz-host" placeholder="auto" spellcheck="false">
-        <small>auto = the first free Red Pitaya the skimmer finds on the network; or its IP address, e.g. 192.168.1.21</small></label>
+        <small>auto = the first free Red Pitaya IonoSpotter finds on the network; or its IP address, e.g. 192.168.1.21</small></label>
       <div id="wz-find-b"><button type="button" class="small" id="wz-find">Find Red Pitayas</button> <span class="mut" id="wz-find-msg"></span>
         <div id="wz-radios" class="radio-list"></div></div>
     </section>
@@ -801,9 +801,9 @@
     <section class="wz-step" data-step="share" hidden>
       <h3>Does another program use this Red Pitaya too?</h3>
       <label class="wz-opt"><input type="radio" name="wz-share" value="1"> <b>Yes</b> — e.g. CW Skimmer Server or an SDR program
-        <small>this skimmer then keeps to the board's first IP (8 receivers) and leaves the second one to it</small></label>
-      <label class="wz-opt"><input type="radio" name="wz-share" value="0" checked> <b>No</b> — the board is this skimmer's
-        <small>both IPs, 16 receivers; with more bands than that, the skimmer's own bitstream (24, each its own width)</small></label>
+        <small>this spotter then keeps to the board's first IP (8 receivers) and leaves the second one to it</small></label>
+      <label class="wz-opt"><input type="radio" name="wz-share" value="0" checked> <b>No</b> — the board is this spotter's
+        <small>both IPs, 16 receivers; with more bands than that, IonoSpotter's own bitstream (24, each its own width)</small></label>
     </section>
     <section class="wz-step" data-step="stream" hidden>
       <h3>Which receiver on the Red Pitaya?</h3>
@@ -811,7 +811,7 @@
         <small>nothing to install — the Red Pitaya as it comes; 8 receivers on each of its two IPs (16; at 384 kHz 4 each), one width for
           every band; another program can take the second IP</small></label>
       <label class="wz-opt" id="wz-skrs-l"><input type="radio" name="wz-stream" value="skrs"> <b>The decoder's own bitstream</b> (SKRS)
-        <small>24 receivers ("slots"), each band its own width (48–384 kHz) and either antenna; a band the skimmer does not use now
+        <small>24 receivers ("slots"), each band its own width (48–384 kHz) and either antenna; a band IonoSpotter does not use now
           costs the board nothing; the ADC's levels and clipping in Statistics. It has to be installed on the board once: after saving,
           Settings → Red Pitaya → <i>Install the agent</i> (the root password once, never kept); <i>Uninstall</i> puts Pavel Demin's back</small></label>
       <p class="mut small" id="wz-stream-note"></p>
@@ -860,11 +860,11 @@
     <button type="button" id="wz-next" class="small primary">Next</button></div>
 </dialog>
 <dialog id="about" class="about" aria-labelledby="about-title">
-  <div class="ab-head"><span id="about-title" class="ab-title">About Skimmer for Linux</span>
+  <div class="ab-head"><span id="about-title" class="ab-title">About IonoSpotter</span>
     <span class="ab-ver mut" id="about-ver"></span>
     <button type="button" class="ab-close" id="about-close" title="close" aria-label="close">×</button></div>
   <div class="ab-body">
-    <p>A CW, RTTY, FT8/FT4, JS8, WSPR and JTTY skimmer for the Red Pitaya, without a GUI: it decodes up to sixteen bands at once, from one antenna or two phased
+    <p>A CW, RTTY, FT8/FT4, JS8, WSPR and JTTY spotter for the Red Pitaya, without a GUI: it decodes up to sixteen bands at once, from one antenna or two phased
       and sends what it hears to a telnet DX cluster feed, the RBN and this page.</p>
     <p>Based on the original <a href="https://github.com/OK1BR/skimmer-for-linux" target="_blank" rel="noopener">Skimmer
       for Linux</a> by <b>Richard Fakenberg, OK1BR</b>, and running on the decoders of many authors:</p>
@@ -907,8 +907,8 @@
     </dl>
     <p class="ab-dev">Developed by <b>Dan OK1HRA</b> with the generous support of <b>Vojta OK1IAK</b>.</p>
     <p class="mut">GPL-3.0-or-later ·
-      <a href="https://github.com/ok1hra/skimmer-for-linux" target="_blank" rel="noopener">the sources</a> ·
-      <a href="https://github.com/ok1hra/skimmer-for-linux#credits" target="_blank" rel="noopener">every credit and licence</a></p>
+      <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">the sources</a> ·
+      <a href="https://github.com/ok1hra/ionospotter#credits" target="_blank" rel="noopener">every credit and licence</a></p>
   </div>
 </dialog>
 <script src="app.js"></script>

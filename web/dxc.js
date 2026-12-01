@@ -37,15 +37,6 @@ const Dxc = (() => {
   const load = () => { try { return JSON.parse(localStorage.getItem('skdxc') || '{}'); } catch (e) { return {}; } };
   const F = { ...JSON.parse(JSON.stringify(DEF)), ...load() };
   if (!(F.age > 0 && F.age <= 30)) F.age = 30;            // the status page keeps half an hour
-  // v3: the band ladder's eyes are this band filter — the bands they hid
-  // from the map alone (skimmer-map-hidden, until v0.8.12) are out of it
-  if (!(F.v >= 3)) {
-    try {
-      const h = JSON.parse(localStorage.getItem('skimmer-map-hidden') || '[]');
-      if (Array.isArray(h)) for (const b of h) F.bands[b] = false;
-      localStorage.removeItem('skimmer-map-hidden');
-    } catch (e) { /* private window */ }
-  }
   // v2: FT8/FT4 (WSJT-X's SNR goes down to −24 dB) — the old floor of −10 dB
   // was the default, not a choice: it moves down with it
   if (!(F.v >= 2)) {
@@ -156,7 +147,7 @@ const Dxc = (() => {
         `<div class="fm-t">Continents</div><div class="fm-grid">${checks('conts', CONTS.map(([c]) => c), (c) => CONTS.find(([k]) => k === c)[1])}</div>` +
         '<div class="fm-note">The same switches as the eyes over the Bands\' heat map: a continent left out is out of the ' +
         'bands\' counts, the heat map, the map and this table.</div>';
-      case 'src': return `<div class="fm-t">Made by</div>${checks('src', ['here', 'worker', 'peer'], (k) => ({ here: 'this skimmer', worker: 'a worker', peer: 'a peer' }[k]))}`;
+      case 'src': return `<div class="fm-t">Made by</div>${checks('src', ['here', 'worker', 'peer'], (k) => ({ here: 'this spotter', worker: 'a worker', peer: 'a peer' }[k]))}`;
       case 'time': return `<div class="fm-t">Age</div><div class="fm-act">${[5, 10, 15, 30].map((a) => `<button type="button" data-age="${a}" class="${F.age === a ? 'on' : ''}">${a} min</button>`).join('')}</div>`;
       default: return '';
     }
@@ -271,7 +262,7 @@ const Dxc = (() => {
     el = container;
     onChange = cb || onChange;
     el.innerHTML = `
-      <div class="dxc-bar"><h2>DX cluster <span class="mut">this skimmer's spots · ▾ in a column filters it</span></h2>
+      <div class="dxc-bar"><h2>DX cluster <span class="mut">this spotter's spots · ▾ in a column filters it</span></h2>
         <span class="dxc-count mut"></span>
         <button type="button" class="small dxc-clear">clear filters</button>
         <details class="dxc-colmenu"><summary class="small">columns</summary><div class="dxc-cols"></div></details></div>

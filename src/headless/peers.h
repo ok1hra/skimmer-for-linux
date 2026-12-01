@@ -14,7 +14,7 @@
  * Threading: the sockets live on the module's own thread; the spot callback
  * fires there. new/free/json from any one thread.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

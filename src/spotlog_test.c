@@ -1,12 +1,12 @@
 /*
- * skimmer-spotlog-test — the page's spots across a restart (src/headless/spotlog.h).
+ * ionospotter-spotlog-test — the page's spots across a restart (src/headless/spotlog.h).
  *
  * Saved and read back the same, newest first; a spot older than keep_s or
  * ahead of the clock is not taken back, nor a line that does not read; a
  * tab in a peer's name does not split its line; the log keeps max spots;
  * a save with nothing new writes nothing; a missing file is no spots.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <glib/gstdio.h>
@@ -93,7 +93,7 @@ int main(void) {
   check("spots ahead of the clock left out", skim_hd_spotlog_load(b, path, now - 3600) == 0);
   skim_hd_spotlog_free(b);
   {
-    char *text = g_strdup_printf("# skimmer-headless spots 1\n"
+    char *text = g_strdup_printf("# ionospotter spots 1\n"
                                  "%" G_GINT64_FORMAT "\t7030000.0\tG3XYZ\tCW\t20.0\t22.0\t\n"
                                  "garbage\n"
                                  "%" G_GINT64_FORMAT "\tx\tG4AAA\tCW\t20.0\t22.0\t\n"

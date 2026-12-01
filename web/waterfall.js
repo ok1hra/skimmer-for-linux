@@ -98,7 +98,7 @@ const Wf = (() => {
   // the picture's rows the view leaves out at the bottom (the ramp shows K−1 rows in FAST_T px)
   const rowsLost = () => (opt.fast ? FAST_T - (FAST_K - 1) : 0);
   const fineM = () => (opt.fast ? Math.max(1, Math.min(4, Math.floor(20 / (opt.rate || 5)))) : 1);
-  const askRate = () => (opt.rate || 5) * fineM();       // rows/s asked of the skimmer
+  const askRate = () => (opt.rate || 5) * fineM();       // rows/s asked of IonoSpotter
   // the fine rows (the newest first, a row a pixel) and the M−1 at most
   // still waiting to become a row of the picture
   const fine = { cv: null, g: null, n: 0, M: 1, acc: null, k: 0, lo: 0, hi: 0, w: 0, t: 0 };
@@ -902,7 +902,7 @@ const Wf = (() => {
     const s = old ? now - old : n / (opt.rate || 5);
     return Math.min(CALL_KEEP_S, Math.max(60, s));
   }
-  let skew = 0;                                      // the skimmer's clock − ours (s)
+  let skew = 0;                                      // IonoSpotter's clock − ours (s)
   async function fetchSpots(force) {
     if (!force && Date.now() - spotsAt < 5000) return;
     spotsAt = Date.now();
@@ -1022,7 +1022,7 @@ const Wf = (() => {
       reframe(!same);
       if (same) { g.fillStyle = 'rgba(125,143,166,.6)'; g.fillRect(0, 0, W, 1); rowTimes.unshift(0); show(); }
       shownBand = opt.band;
-      send(true);                                        // whatever the skimmer still keeps
+      send(true);                                        // whatever IonoSpotter still keeps
       if (au.on) audioSend();                           // back: listening again
       if (pending) applyPending();                      // a row of the DX cluster sent us here
     };

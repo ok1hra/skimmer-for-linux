@@ -1,6 +1,6 @@
 /* pskreporter.c — the FT8/FT4 stations heard, to PSK Reporter (pskreporter.h).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "pskreporter.h"
 
@@ -263,7 +263,7 @@ SkimPskr *skim_pskr_new(const SkimPskrConfig *cfg) {
   g_cond_init(&p->cond);
   p->call = g_strdup(cfg->call ? cfg->call : "");
   p->locator = g_strdup(cfg->locator ? cfg->locator : "");
-  p->software = g_strdup(cfg->software ? cfg->software : "skimmer-for-linux");
+  p->software = g_strdup(cfg->software ? cfg->software : "ionospotter");
   p->host = g_strdup(cfg->host && *cfg->host ? cfg->host : SKIM_PSKR_HOST);
   p->port = cfg->port ? cfg->port : SKIM_PSKR_PORT;
   p->interval_s = cfg->interval_s ? cfg->interval_s : SKIM_PSKR_INTERVAL_S;

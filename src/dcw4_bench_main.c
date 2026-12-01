@@ -1,4 +1,4 @@
-/* dcw4_bench_main.c — skimmer-dcw4-bench: what CW v4's network costs on
+/* dcw4_bench_main.c — ionospotter-dcw4-bench: what CW v4's network costs on
  * this machine. Runs windows of a keyed tile (W s, default 6: CW v4's
  * left context 1 s + freeze guard 2 s + step 3 s) through the built-in net
  * on every encoder this CPU has, on 1 and on N threads at once, and says
@@ -10,9 +10,9 @@
  * The network only — the channel's DSP and the stitcher add a few per cent
  * (SDRIAK: inference is ~97 % of a keyed channel's cost).
  *
- *   skimmer-dcw4-bench [--secs 3] [--threads N] [--win 6] [--step 3] [--isa auto|avx2|sse|generic]
+ *   ionospotter-dcw4-bench [--secs 3] [--threads N] [--win 6] [--step 3] [--isa auto|avx2|sse|generic]
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "engine/dcw4_kernel.h"
 

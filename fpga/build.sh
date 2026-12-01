@@ -3,7 +3,7 @@
 # it costs (utilisation, timing, power) into tmp/NAME.summary.
 set -e
 cd "$(dirname "$0")"
-NAME=${1:-skimmer_rp_122_88}
+NAME=${1:-ionospotter_rp_122_88}
 : "${XILINX_DIR:=/opt/Xilinx/2025.2}"
 . "$XILINX_DIR/Vivado/settings64.sh"
 rm -rf "tmp/$NAME.xpr" "tmp/$NAME.runs" "tmp/$NAME.bit"

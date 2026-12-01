@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=IonoSpotter
+Comment=Multi-mode, multi-band phased SDR spotter with neural decoders and a web receiver, for a Red Pitaya
+Exec=ionospotter
+Icon=ionospotter
+Terminal=true
+NoDisplay=true
+Categories=Network;HamRadio;

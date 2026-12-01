@@ -1,4 +1,4 @@
-# Skimmer for Linux — project context
+# IonoSpotter — project context
 
 Instructions and context for Claude Code working in this repo. (Richard's global
 `~/.claude/CLAUDE.md` rules also apply — consent before major/irreversible
@@ -6,15 +6,29 @@ changes, work in Czech with Richard, etc.)
 
 ## What this is
 
-**This is Dan OK1HRA's fork** (ok1hra/skimmer-for-linux) of Richard OK1BR's
+**This is Dan OK1HRA's fork** (ok1hra/ionospotter) of Richard OK1BR's
 GTK4 skimmer. The fork has **dropped the GUI** (2026-10-22): it is
-`skimmer-headless`, a multi-band skimmer without a GUI — a Red Pitaya (HPSDR
+`ionospotter`, a multi-band skimmer without a GUI — a Red Pitaya (HPSDR
 Protocol 1) streams up to 8 receivers, one pipeline per band decodes CW (v2,
 or DeepCW) and feeds one telnet cluster feed; status on the console and a web
 page. The plan for turning it into the product (web settings and statistics,
 RTTY beside CW, AppImage, systemd service) is
 `~/.claude/plans/headless-product.md` on hra2. The engine is still Richard's
 and still has its TCI client.
+
+**The name is IonoSpotter since v0.10.0** (2026-12, Dan; was "Skimmer for
+Linux" / `skimmer-headless`, repo ok1hra/skimmer-for-linux): "Skimmer" left
+the product's name out of respect for CW Skimmer (VE3NEA). Every binary,
+path, unit, file on the Red Pitaya (agent `ionospotter-rp`, bitstream file
+`ionospotter_rp_122_88.bit` — the same bytes) and UI text was renamed; no
+compatibility with 0.9.x (a 0.9.x does not update itself to it — reinstall).
+The word stays where it is not ours or not this program: RBN's
+`SKIMMER/SETT`, CW Skimmer / SkimSrv / `[Skimmer]`, the Aggregator's "Skimmer
+IP/Port/Call", the tap files' `# skimmer tap` header, Richard's upstream
+(OK1BR/skimmer-for-linux, `src/engine/` headers), released release notes,
+`skimmer-compare/`, C macros (`SKIMMER_VERSION`), `/var/tmp/skimmer-iq`
+fixtures, and comments/docs about RBN skimmers in general. A new UI text says
+IonoSpotter (the program) or spotter (a kind of program), never skimmer.
 
 ## Ground rules
 
@@ -149,11 +163,11 @@ here; what was done and why is in git.
   the feed without the RBN gate. Presets fast / balanced / strict (how long a
   call read once waits), `current` = the text extractor; `SKIM_EXTRACT`
   overrides. CQWW 2026, 160 band-hours: held 1.2 % (W 1.1, text 28.1), recall
-  86.8 (W 81.1), bust 0.2 (W 3.0). `skimmer-callev-replay DIR` = the pipeline's
+  86.8 (W 81.1), bust 0.2 (W 3.0). `ionospotter-callev-replay DIR` = the pipeline's
   decisions on a word dump (`SKIM_CALLEV_TRACE`); gate `callev`.
 - **IQ sources: TCI, or HPSDR Protocol 1 direct** (Red Pitaya
   `sdr_receiver_hpsdr`, 48/96/192/384 kHz, clock ppm correction; the wire is
-  RF-inverted and ingest conjugates — `docs/HPSDR-P1.md`). `skimmer-headless`
+  RF-inverted and ingest conjugates — `docs/HPSDR-P1.md`). `ionospotter`
   runs up to 16 receivers: 8 an IP of the board, `ip=b` bands from its
   second IP, `in=2` from IN2 (one pipeline per band and mode — CW, and RTTY
   beside it on the same IQ where `[bands]` says `rtty`; one telnet feed,
@@ -170,7 +184,7 @@ here; what was done and why is in git.
   than 2 s behind drops the block, counted (`digi_dropped`). The UDP
   receive buffer asks 16 MB (SO_RCVBUFFORCE, else ≤ rmem_max), P1 and SKRS.
 - **The managed Red Pitaya** (`docs/REDPITAYA.md`, branch redpitaya
-  2026-11-25): the skimmer's agent `rp/agent/skimmer-rp.c` (static armhf,
+  2026-11-25): the skimmer's agent `rp/agent/ionospotter-rp.c` (static armhf,
   `-Drp_agent`, shipped in the AppImage) replaces Pavel Demin's two
   servers on the same bitstream — Protocol 1 as his on both IPs, each
   receiver's input live (the Hermes ADC word from the skimmer's own
@@ -187,7 +201,7 @@ here; what was done and why is in git.
   phasing (`docs/PHASING.md`): the engine's combiner (`combiner.c`: per
   channel MVDR/MRC/Fixed/A/B) and its meters (`phase_meter.c`: gain over
   the better antenna, floor drop, coherence, estimates) are built with
-  gate `phase`, P0's tool `skimmer-phase-bench A.cf32 B.cf32` with gate
+  gate `phase`, P0's tool `ionospotter-phase-bench A.cf32 B.cf32` with gate
   `phase-bench`; the pipeline phases a band with `cfg.phased` and
   `skim_pipeline_feed2/push2` (B NULL = decode A; `SKIM_REPLAY_B` replays a
   pair) — unphased it is byte for byte as before; agent 0.4 pairs two
@@ -220,7 +234,7 @@ here; what was done and why is in git.
   +1.5 dB over IN1 on most bands, +3 dB on 160 m (PHASING.md).
 - **The skimmer's own FPGA** (`docs/FPGA.md`, branch fpga 2026-11-27):
   `fpga/` (red-pitaya-notes' build, pinned; `fpga/build.sh`, Vivado 2025.2
-  on hra2 with the service stopped) builds `skimmer_rp_122_88`: 24 slots,
+  on hra2 with the service stopped) builds `ionospotter_rp_122_88`: 24 slots,
   each its own input, frequency and rate, two CICs + time-shared FIR and
   half-bands at unity gain, a DMA ring, a hardware index in every word,
   ADC peaks/clips (0.5: no DAC, a 16-bit mixer into a 3-stage CIC, an
@@ -280,7 +294,7 @@ here; what was done and why is in git.
 - **Settings → Red Pitaya, the guide, the clock** (2026-11-27, Dan's test
   rounds): Stream = Original from Pavel Demin (P1) | Decoder bitstream
   (SKRS); Inputs = Custom | Split (`rp.mode` p1 | extended); *Install the
-  agent* takes the bitstream Stream asks for (fpga=skimmer|stock) and the tab
+  agent* takes the bitstream Stream asks for (fpga=ionospotter|stock) and the tab
   warns when the board runs another. The board's diagram (`boardSvg` in
   app.js, in Red Pitaya and Bands): antennas in their input's colour, a cell
   a receiver/slot in its band's colour with the input's stripe, Φ joining a
@@ -324,7 +338,7 @@ here; what was done and why is in git.
 - **`meson test` = 54 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
   only with gfortran, `js8` only with C++20 + Boost headers). `headless-mock` runs
-  the whole skimmer-headless on `[radio] type=mock` (no radio).
+  the whole ionospotter on `[radio] type=mock` (no radio).
 - **Hub, workers, peers** (`docs/HUB.md`): the PC with the radio passes the
   IQ of `@name` bands as int24 over TCP :7380 (`src/headless/hub.c`) to
   workers (`[radio] type=hub`, `source_hub.c`) whose bands and policy come
@@ -381,8 +395,8 @@ here; what was done and why is in git.
   clipped 5.3-ms windows — the agent's `clip_n1/2`; version 7 = 8 bands) and four modes, CW, RTTY, FT8 (FT8 + FT4) and JS8 (every
   submode; for both: spots, senders that appeared, as "active" the senders
   heard a minute, SNR), and the helper programs' CPU (`cpu_helpers`:
-  skimmer-ft8d, skimmer-js8d — a kept-running one read from /proc —,
-  skimmer-wsprd — outside the process's own); version 5 added the thermal
+  ionospotter-ft8d, ionospotter-js8d — a kept-running one read from /proc —,
+  ionospotter-wsprd — outside the process's own); version 5 added the thermal
   guard's pauses per band (`thermal`, the share of the bucket off — red in
   "active decoders by band"), 6 FT8; a version 3–6 file is carried over and
   kept as `stats.bin.v3` … `.v9` for an older build; ≈ 84 MB), settings (one parser:
@@ -397,7 +411,7 @@ here; what was done and why is in git.
   field; long notes folded — `showPane` in app.js), log.
   Managers only (settings_from, no proxy headers, a Host that is this
   machine — DNS rebinding): Settings and Log (cut out of index.html for the
-  others), /api/config, /api/log, /api/skimmers, every POST; viewers get a
+  others), /api/config, /api/log, /api/spotters, every POST; viewers get a
   status.json without addresses, paths and switches; the locator leaves
   the skimmer as its square only (4 characters, everyone but a manager);
   the map's centre goes apart as numbers (`/api/spots` `centre`,
@@ -498,20 +512,21 @@ here; what was done and why is in git.
   and runs in shadow; `--feed-gate FILE` / `--feed-gate-mode off|shadow|on`
   override it per start.
 - Dan's live instance on hra2 is the systemd **user service**
-  `skimmer-headless` (since 2026-11-22; `--install-service`, linger on, so it
-  starts at boot; a drop-in `skimmer-headless.service.d/limits.conf` sets
+  `ionospotter` (since 2026-11-22, as `skimmer-headless` until the rename;
+  `--install-service`, linger on, so it
+  starts at boot; a drop-in `ionospotter.service.d/limits.conf` sets
   LimitNOFILE=65536). It runs the released AppImage under a stable name,
-  `~/skimmer-v0.7.0/skimmer-headless-x86_64.AppImage`, with `[update]
+  `~/ionospotter/ionospotter-x86_64.AppImage`, with `[update]
   mode=auto` (03 UTC): a new release swaps itself in, the old file stays as
-  `.prev`. Log: `journalctl --user -u skimmer-headless -f` (tmux main:1 shows
-  it); `systemctl --user restart|stop skimmer-headless` (from a Claude shell
+  `.prev`. Log: `journalctl --user -u ionospotter -f` (tmux main:1 shows
+  it); `systemctl --user restart|stop ionospotter` (from a Claude shell
   export `XDG_RUNTIME_DIR=/run/user/1000` first). A build by hand: stop the
   service, copy it to the stable name, start it — never a second instance
   beside it (`start.sh` refuses while the service runs). Dan's how-to:
-  `~/skimmer-for-linux-navod.txt`. Work on the product goes in a worktree,
+  `~/ionospotter-navod.txt`. Work on the product goes in a worktree,
   never in the main clone's `builddir`. Recorded IQ fixtures live in
   `/var/tmp/skimmer-iq/` (a fresh one takes minutes:
-  `skimmer-tci-probe <host> <port> <rate> <secs> <dump.cf32>`).
+  `ionospotter-tci-probe <host> <port> <rate> <secs> <dump.cf32>`).
 - **Decoder and feed defaults (v0.6.0) come from live air** against CW
   Skimmer Server: 45 Hz carrier envelope, word re-read against MASTER.SCP,
   fused/torn run reading, TU blesses the next call only, min_score 0.90,
@@ -546,7 +561,7 @@ here; what was done and why is in git.
   `cpu-ctl`): set at the start (`skim_hd_cpu_apply`), nothing put back —
   intel_pstate's no_turbo, else cpufreq/boost; every policy's
   scaling_max_freq, clamped to cpuinfo after the turbo. Root's files: a
-  one-time `/etc/tmpfiles.d/skimmer-cpu.conf` (`z … 0664 root <group>`,
+  one-time `/etc/tmpfiles.d/ionospotter-cpu.conf` (`z … 0664 root <group>`,
   `skim_hd_cpu_grant_command`) lets the user's group write them at every
   boot; /api/config `cpu` shows the state and the command, the log warns,
   `--install-service` offers it. `SKIM_CPU_SYSFS` = the gate's stand-in.
@@ -576,7 +591,7 @@ here; what was done and why is in git.
   band's centre (the first receiver once) — at 96 kHz from the low edge
   that leaves out 20/15/10 m. `rx_iq_cb` → shift, WDSP to 12 kHz, then 375 Hz;
   a 114 s capture from each even UTC minute (the wall clock, the arrival
-  smoothed) → a `.c2` file → `skimmer-wsprd` (WSJT-X 3.0.2's wsprd,
+  smoothed) → a `.c2` file → `ionospotter-wsprd` (WSJT-X 3.0.2's wsprd,
   `vendor/wsprd/`, C only: the Fortran OSD is a stub, never called; `-C 500
   -w`, `deep=true` adds -d, `subtract=false` adds -s; nice 10) on one thread, band after band. Spots 24 h in memory +
   `<state>/wspr.tsv`; `/api/wspr` = the stations (Statistics, under the
@@ -598,7 +613,7 @@ here; what was done and why is in git.
   2026-11-22, Dan: one band first, hra2 runs hot). `rx_iq_cb` → shift, WDSP to 12 kHz (240 taps),
   a sharp 12 k → 12 k filter (800 taps: nothing below the dial, or USB's
   mirror hears it), back up and the real part = USB audio, the dial at 0 Hz;
-  each UTC cycle (15 s / 7.5 s) → a WAV → `skimmer-ft8d` (WSJT-X 3.0.2's
+  each UTC cycle (15 s / 7.5 s) → a WAV → `ionospotter-ft8d` (WSJT-X 3.0.2's
   classic ft8_decode / ft4_decode in Fortran, `vendor/wsjtx-ft/`, driven as
   jt9 does from disk; not ft8_lib — half the decodes on a busy band) on a
   pool of `threads` (2), nice 10; a cycle still waiting when its dial's next
@@ -611,7 +626,7 @@ here; what was done and why is in git.
   decodes its IQ), off with the thermal guard's band. Decodes of 15 min for
   the page (`skim_hd_ft8_decodes_json`); status.json `ft8`. Real air
   (golden, depth 2): busy 20m ≈ 41 FT8 decodes a cycle, the decoder ≈ 16 %
-  of a core for 20m FT8+FT4, the DSP ≈ 3 % a band. `skimmer-ft8-replay
+  of a core for 20m FT8+FT4, the DSP ≈ 3 % a band. `ionospotter-ft8-replay
   FILE.cf32 [--keep DIR]` is the bench. The page: Settings → FT8 / FT4
   (the dials the bands take, live), FT8 and FT4 parts in the
   bands' ladder, FT8/FT4 in the heat map (weighed as WSPR) and the DX
@@ -639,7 +654,7 @@ here; what was done and why is in git.
   one front end a dial (`src/headless/digi_rx.c`: ft8.c's DSP lifted out,
   several UTC periods from one dial; FT8 stays byte-identical). Each period
   → a WAV (a subdir per submode: periods start together) →
-  `skimmer-js8d` = JS8Call-improved's decoder core (`vendor/js8call/`:
+  `ionospotter-js8d` = JS8Call-improved's decoder core (`vendor/js8call/`:
   WIFILT's pinned upstream subset + its Qt-free decoder_shim, JS8.cpp
   sha256-pinned and cut by `extract_core.py`; C++20, Boost headers,
   Eigen's Dense part), one process a dial kept running (`--serve`,
@@ -662,16 +677,16 @@ here; what was done and why is in git.
   (`web/js8-palette.js`) puts the frames back into messages with WIFILT's
   `web/js8/js8-protocol.js` + JSC dictionary (copied unchanged —
   `web/js8/VENDOR.md`). Off on a worker and with the thermal guard's band.
-  `skimmer-js8-replay FILE.cf32` is the bench. Needs a live check on air.
+  `ionospotter-js8-replay FILE.cf32` is the bench. Needs a live check on air.
 - **JTTY** (2026-11-30 at Dan's request; a band's `jtty` in [bands], the
   matrix's JTTY column; `src/headless/jtty.c`): WSJT-X 3.3's asynchronous
   keyboard mode (4-GFSK, 31.25 Bd, 1.888 s frames). Every JTTY dial
   (WSJT-X's FrequencyList, `SKIM_JTTY_DIALS`) a band holds (dial + 200…2800
   Hz inside 45 % of the rate) is decoded all the time: digi_rx's stream
   mode (`skim_digi_rx_set_stream`: 100 ms blocks, a slow AGC) → a queue →
-  a writer thread → `skimmer-jttyd`'s stdin (one process a dial, kept
+  a writer thread → `ionospotter-jttyd`'s stdin (one process a dial, kept
   running; an IQ gap becomes silence, over a minute a new helper) → a
-  reader thread. `skimmer-jttyd` = WSJT-X's own receiver
+  reader thread. `ionospotter-jttyd` = WSJT-X's own receiver
   (`vendor/wsjtx-jtty`, v3.3.0-beta5 d89fe30ca — WIFILT's port's pin — 25
   files byte-identical) driven by our `jttyd_main.c` over the receive
   context's C entry points as WSJT-X's stream session does; it searches
@@ -690,7 +705,7 @@ here; what was done and why is in git.
   ~8 % of a core a dial on noise. Needs a live check on air.
 - **Updates** (`[update]`, default `mode=auto`, `hour_utc=3`;
   `src/headless/update.c`, 2026-11-22 at Dan's request): once a day the
-  GitHub API's latest release of ok1hra/skimmer-for-linux; a newer one is
+  GitHub API's latest release of ok1hra/ionospotter; a newer one is
   downloaded beside `$APPIMAGE`, checked against the asset's `digest`
   (none = refused) and run once (`--version`, `--check-config`), then at
   the hour renamed over the running file (old one `.prev`) and exec'd
@@ -707,12 +722,12 @@ here; what was done and why is in git.
 One artifact: the AppImage (`packaging/appimage/`; deb, rpm and the AUR
 package went with the GUI, 2026-10-22). Running skimmers update themselves
 from it (`[update]`): the asset must be named exactly
-`skimmer-headless-X.Y.Z-x86_64.AppImage` and the release must be neither
+`ionospotter-X.Y.Z-x86_64.AppImage` and the release must be neither
 a draft nor a prerelease (a prerelease = testing by hand). Tag first; `gh release create
 --verify-tag --notes-file` right after the tag push, so CI (build.yml) builds
 the AppImage in debian:12, smoke-tests it in a clean debian:12 and attaches
 it to the curated release instead of an empty one. Release titles carry no
-epithet: "Skimmer for Linux 0.7.0", tag message "release: v0.7.0". A new
+epithet: "IonoSpotter 0.7.0", tag message "release: v0.7.0". A new
 pinned download (linuxdeploy, ONNX Runtime) = new URL + sha256 in
 `packaging/appimage/build.sh`.
 
@@ -751,17 +766,17 @@ src/headless/ the product layer: config (headless.ini, one parser), source
               frames confirmed), update ([update]: a
               newer release swapped in), rp_manage (the Red Pitaya
               over ssh: key, install, inputs, status)
-rp/agent/     skimmer-rp: the agent on the Red Pitaya (C, POSIX, static armhf)
+rp/agent/     ionospotter-rp: the agent on the Red Pitaya (C, POSIX, static armhf)
 rp/spike/     rp-spike: measurements on the board (F0), its PC-side scripts
 web/          the web page (HTML, CSS, JS — built in as a GResource)
 logo/         the IonoSpotter logo (SVG); the GResource serves the icon (top
               left, a card on hover) and -logo-dark (the sign-in) as logo/…
-src/headless_main.c  skimmer-headless: multi-band, no GUI (HPSDR P1 → N pipelines)
-weights/      learned weights built into skimmer-headless (feed-gate.ini)
+src/headless_main.c  ionospotter: multi-band, no GUI (HPSDR P1 → N pipelines)
+weights/      learned weights built into ionospotter (feed-gate.ini)
 tests/golden/ the golden gate: real-air replay, byte for byte
 vendor/wdsp/  in-tree WDSP copy (FFT + resampler)
-vendor/wsprd/ WSJT-X's wsprd (the WSPR decoder → skimmer-wsprd, a helper)
-vendor/wsjtx-ft/ WSJT-X's FT8/FT4 decoders (Fortran → skimmer-ft8d, a helper)
-vendor/js8call/  JS8Call-improved's JS8 decoder via WIFILT's shim (C++20 → skimmer-js8d)
+vendor/wsprd/ WSJT-X's wsprd (the WSPR decoder → ionospotter-wsprd, a helper)
+vendor/wsjtx-ft/ WSJT-X's FT8/FT4 decoders (Fortran → ionospotter-ft8d, a helper)
+vendor/js8call/  JS8Call-improved's JS8 decoder via WIFILT's shim (C++20 → ionospotter-js8d)
 vendor/onnxruntime/  ONNX Runtime C API header only (MIT) — dlopen at run time
 ```

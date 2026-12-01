@@ -1,4 +1,4 @@
-/* ft8d_test.c — the ft8d gate: skimmer-ft8d (WSJT-X's FT8/FT4 decoders,
+/* ft8d_test.c — the ft8d gate: ionospotter-ft8d (WSJT-X's FT8/FT4 decoders,
  * vendor/wsjtx-ft) on synthetic air. The channel tones come from upstream's
  * own ft8code / ft4code (so the encoder — and its CRC-14, which is ours in
  * wsjtx_stubs.c — is checked by the decoder's Fortran get_crc14); the
@@ -8,9 +8,9 @@
  * frequency, nothing else does; two files in one run are two cycles; a
  * WAV at the wrong rate is refused.
  *
- * argv: SKIMMER-FT8D SKIMMER-FT8CODE SKIMMER-FT4CODE
+ * argv: IONOSPOTTER-FT8D IONOSPOTTER-FT8CODE IONOSPOTTER-FT4CODE
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib/gstdio.h>
 #include <math.h>
@@ -104,7 +104,7 @@ static gboolean write_wav(const char *path, gboolean ft4, const Sig *sig, guint 
   return fclose(f) == 0 && ok;
 }
 
-/* A line of skimmer-ft8d (jt9's): HHMMSS snr dt freq ~|+  message  [aN] */
+/* A line of ionospotter-ft8d (jt9's): HHMMSS snr dt freq ~|+  message  [aN] */
 typedef struct {
   int hhmmss, snr, freq;
   double dt;
@@ -171,7 +171,7 @@ static void expect(const char *tag, const Dec *d, guint n, const Sig *s, int hhm
 
 int main(int argc, char **argv) {
   if (argc < 4) {
-    g_printerr("usage: %s SKIMMER-FT8D SKIMMER-FT8CODE SKIMMER-FT4CODE\n", argv[0]);
+    g_printerr("usage: %s IONOSPOTTER-FT8D IONOSPOTTER-FT8CODE IONOSPOTTER-FT4CODE\n", argv[0]);
     return 2;
   }
   ft8d = argv[1];
@@ -192,7 +192,7 @@ int main(int argc, char **argv) {
   const guint n4 = tones(ft4code, "CQ OK1HRA JO70", t, 128);
   check("ft4code: 105 tones (103 + the two ramp symbols)", n4 == 105 && t[0] == 0 && t[104] == 0);
 
-  char *dir = g_dir_make_tmp("skimmer-ft8d-XXXXXX", NULL);
+  char *dir = g_dir_make_tmp("ionospotter-ft8d-XXXXXX", NULL);
   Dec d[32];
   guint fin = 0;
   int st = 0;

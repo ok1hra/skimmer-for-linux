@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# SKRS gate: skimmer-headless with [rp] stream=skrs on the skimmer's own
-# bitstream — the real agent (skimmer-rp-host --sim-skrf: docs/FPGA.md) on
+# SKRS gate: ionospotter with [rp] stream=skrs on the skimmer's own
+# bitstream — the real agent (ionospotter-rp-host --sim-skrf: docs/FPGA.md) on
 # 127.0.0.8: every band one stream at its own rate (rate=48…384) and input,
 # a phased band two (IN1, IN2) lined up by the board's hardware index —
 # the common noise coherent and nulled, as on two IPs; the P1 instance whose
 # slots SKRS holds answers busy; SIGTERM stops SKRS (no stream left). A
 # config past the slots is refused, rate= without stream=skrs too.
 #
-#   rp-skrs.sh <skimmer-headless> <skimmer-rp-host>
+#   rp-skrs.sh <ionospotter> <ionospotter-rp-host>
 set -uo pipefail
 
 HL=$1 AG=$2
-T=$(mktemp -d "${TMPDIR:-/tmp}/skimmer-rp-skrs.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/ionospotter-rp-skrs.XXXXXX")
 PID= APID=
 cleanup() { [[ -n $PID ]] && kill "$PID" 2>/dev/null; [[ -n $APID ]] && kill "$APID" 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT

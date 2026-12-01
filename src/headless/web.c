@@ -1,4 +1,4 @@
-/* web.c — see web.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* web.c — see web.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "web.h"
 
 #include <glib/gstdio.h>
@@ -7,7 +7,7 @@
 
 #include "json.h"
 
-#define WEB_RES "/skimmer-for-linux/web"
+#define WEB_RES "/ionospotter/web"
 
 struct _SkimHdWeb {
   SoupServer    *srv;
@@ -450,7 +450,7 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
     /* the config, the log and the LAN search (0.8 s on the main loop) are
      * for those who may manage the skimmer only */
     if (!admin && (strcmp(path, "/api/config") == 0 || strcmp(path, "/api/log") == 0 ||
-                   strcmp(path, "/api/skimmers") == 0 || strcmp(path, "/api/skimsrv") == 0 ||
+                   strcmp(path, "/api/spotters") == 0 || strcmp(path, "/api/skimsrv") == 0 ||
                    strcmp(path, "/api/update") == 0 || strcmp(path, "/api/redpitaya") == 0 ||
                    strcmp(path, "/api/ppm") == 0 || strcmp(path, "/api/radios") == 0)) {
       reply_error(msg, SOUP_STATUS_FORBIDDEN, "only from an address that may change the settings");
@@ -491,7 +491,7 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
                       : strcmp(path, "/stats.json") == 0  ? k->stats
                       : strcmp(path, "/api/log") == 0     ? k->log
                       : strcmp(path, "/api/config") == 0  ? k->config
-                      : strcmp(path, "/api/skimmers") == 0 ? k->skimmers
+                      : strcmp(path, "/api/spotters") == 0 ? k->spotters
                       : strcmp(path, "/api/spots") == 0    ? k->spots
                       : strcmp(path, "/api/skimsrv") == 0  ? k->skimsrv
                       : strcmp(path, "/api/update") == 0   ? k->update
@@ -609,7 +609,7 @@ SkimHdWeb *skim_hd_web_new(guint16 port, const char *const *settings_from,
   SkimHdWeb *w = g_new0(SkimHdWeb, 1);
   w->hooks = *hooks;
   w->nets = nets_parse(settings_from);
-  w->srv = soup_server_new("server-header", "skimmer-headless", NULL);
+  w->srv = soup_server_new("server-header", "ionospotter", NULL);
   soup_server_add_handler(w->srv, NULL, handler, w, NULL);
   /* the waterfall's rows; permessage-deflate is on by default */
   soup_server_add_websocket_handler(w->srv, "/ws/waterfall", NULL, NULL, ws_waterfall, w, NULL);

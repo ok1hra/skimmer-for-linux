@@ -6,7 +6,7 @@ The RBN takes spots only from its own program, the **RBN Aggregator**
 (Windows, .NET; it runs under wine). The Aggregator is a telnet *client*:
 it connects to a skimmer's telnet port, logs in with the skimmer's call,
 reads the `DX de CALL-#:` lines and uploads them to reversebeacon.net.
-`[rbn] enabled=true` makes skimmer-headless offer its feed's spots on a
+`[rbn] enabled=true` makes ionospotter offer its feed's spots on a
 second telnet port for it (`src/engine/rbn_feed.c`, `[rbn] port`,
 optionally held `delay_s` seconds). Nothing else leaves for the RBN — with
 no Aggregator connected (`status.json` `rbn.clients` = 0, "RBN now" on the
@@ -16,7 +16,7 @@ Facts from hra2 (2026-11-19, Aggregator v6.4):
 
 - One Aggregator has **one** skimmer connection (`Aggregator.ini`,
   `[Connections - Skimmer]`: `Skimmer IP`, `Skimmer Port`, `Skimmer Call`).
-  CW Skimmer Server and skimmer-headless side by side need two Aggregators,
+  CW Skimmer Server and ionospotter side by side need two Aggregators,
   each with its own working directory (it keeps `Aggregator.ini` there).
 - The Aggregator listens itself on `[Connections - Local User] Port
   Number` (default **7550**) for loggers. On the same machine the

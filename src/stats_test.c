@@ -1,5 +1,5 @@
 /*
- * skimmer-stats-test — the 7-day history (src/headless/stats.h).
+ * ionospotter-stats-test — the 7-day history (src/headless/stats.h).
  *
  * Records land in their minute's slot and come back out of /stats.json
  * summed or averaged per bucket; the file survives a reopen, with the bands
@@ -11,7 +11,7 @@
  * temperature keeps each bucket's peak, a pause its share; FT8 is a mode of
  * its own.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <glib/gstdio.h>

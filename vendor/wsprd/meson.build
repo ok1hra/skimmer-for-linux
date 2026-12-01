@@ -1,11 +1,11 @@
-# WSJT-X's wsprd, vendored (VENDOR.md): the WSPR decoder skimmer-headless
+# WSJT-X's wsprd, vendored (VENDOR.md): the WSPR decoder ionospotter
 # runs as a helper program, one 2-minute cycle of one band per start.
 # Upstream sources are not modified — warnings are silenced here; the
 # Fortran OSD is replaced by osd_stub.c (never called: no -o).
 wsprd_common = files('wsprd_utils.c', 'wsprsim_utils.c', 'nhash.c', 'tab.c', 'fano.c')
 wsprd_c_args = ['-w', '-ffast-math', '-U_GNU_SOURCE', '-std=gnu11']
 
-skimmer_wsprd = executable('skimmer-wsprd',
+ionospotter_wsprd = executable('ionospotter-wsprd',
   ['wsprd.c', 'jelinek.c', 'osd_stub.c', wsprd_common],
   c_args : wsprd_c_args,
   override_options : ['warning_level=0', 'c_std=gnu11'],

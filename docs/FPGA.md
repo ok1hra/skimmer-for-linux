@@ -72,7 +72,7 @@ ADC IN2 ─┼─ per slot: input select → NCO × mixer → CIC ÷8 ─→ CIC
                                                   tagged 64-bit words → DMA (ACP) → DDR ring
 ```
 
-The bitstream is `fpga/projects/skimmer_rp_122_88/` (block design, our
+The bitstream is `fpga/projects/ionospotter_rp_122_88/` (block design, our
 HDL in `hdl/`, the filters' generators in `filters/`); `fpga/build.sh`
 builds it and writes its cost into `tmp/NAME.summary`.
 
@@ -214,7 +214,7 @@ right before):
   core and never fell behind more than 161 bursts (20 kB) of the 8 MB
   ring. With 64-bit loads (and saving every sample) it could not keep up.
 
-## The ARM side (agent 0.6, `rp/agent/skimmer-rp.c`)
+## The ARM side (agent 0.6, `rp/agent/ionospotter-rp.c`)
 
 - **Which bitstream.** `--fpga auto` (the default) reads status word 0:
   `SKRF` = ours, anything else = stock. `--sim-skrf` simulates ours (the
@@ -261,7 +261,7 @@ right before):
   Radio → Stream, and a rate column in Bands.
 - **Gates**: `rp-agent-skrf`, `rp-two-ip-skrf` (P1 on the simulated slots),
   `rp-stream` (16 SKRS streams at every rate, a pair aligned to 0.004°,
-  beside P1, the stop and the keep-alive), `rp-skrs` (skimmer-headless with
+  beside P1, the stop and the keep-alive), `rp-skrs` (ionospotter with
   all HF + 6 m CW/digital segments, 40 m phased: |γ|² 1.000, nulled 46 dB).
 - **Cost.** Reading and parsing the ring at 24 slots took 46 % of a core
   (skrf); the agent with 10 receivers of P1 (2 + 8 × 96 k) 17 % — agent

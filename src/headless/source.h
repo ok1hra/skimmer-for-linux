@@ -1,4 +1,4 @@
-/* source.h — where skimmer-headless's IQ comes from.
+/* source.h — where ionospotter's IQ comes from.
  *
  * A source delivers one IQ stream per band, in TRUE spectrum orientation
  * (whatever the wire carries — an RF-inverted HPSDR feed is conjugated
@@ -12,9 +12,9 @@
  * A source never stops the owner. A radio it cannot have (busy, silent) it
  * tries again (the Red Pitaya's: every minute) and says why in status()
  * (why), so the owner keeps serving its page meanwhile. gave_up — no radio
- * ever — makes skimmer-headless exit with code 3; no source sets it now.
+ * ever — makes ionospotter exit with code 3; no source sets it now.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 

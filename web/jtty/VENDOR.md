@@ -3,8 +3,8 @@
 A copy (not a submodule) of WIFILT's browser module that shows JTTY
 messages the way WSJT-X does — UTC, SNR, audio frequency, text, one line a
 message that grows in place while its frames arrive — used unchanged by the
-waterfall's JTTY palette (`web/jtty-palette.js`). The skimmer decodes on
-the server (`skimmer-jttyd`, WSJT-X's own receiver — `vendor/wsjtx-jtty`)
+waterfall's JTTY palette (`web/jtty-palette.js`). IonoSpotter decodes on
+the server (`ionospotter-jttyd`, WSJT-X's own receiver — `vendor/wsjtx-jtty`)
 and the palette feeds this module's store with `/api/jtty`'s messages.
 
 | file           | what                                                        |
@@ -20,4 +20,4 @@ and the palette feeds this module's store with `/api/jtty`'s messages.
 
 Do not edit it here: a fix goes to WIFILT first and is copied back (as
 `web/rtty/`, `web/js8/`). The palette — polling, the dial, the
-waterfall's stamps — is the skimmer's own, in `web/jtty-palette.js`.
+waterfall's stamps — is IonoSpotter's own, in `web/jtty-palette.js`.

@@ -1,5 +1,5 @@
 /*
- * skimmer-peers-test — [peers]: other skimmers' telnet feeds (headless/peers.h).
+ * ionospotter-peers-test — [peers]: other skimmers' telnet feeds (headless/peers.h).
  *
  * The line parser takes our own feed's lines and CW Skimmer Server's (also
  * with the spotter glued to the kHz), RTTY with BPS, and refuses what is no
@@ -8,7 +8,7 @@
  * spot reaches the callback, and when the peer goes away the state says it
  * retries.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>

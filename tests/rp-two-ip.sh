@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Two-IP gate: skimmer-headless takes both IPs of a Red Pitaya that runs the
-# skimmer's agent — the real agent (skimmer-rp-host --sim, or $RP_SIM: --sim-skrf) on 127.0.0.6 and
+# Two-IP gate: ionospotter takes both IPs of a Red Pitaya that runs the
+# skimmer's agent — the real agent (ionospotter-rp-host --sim, or $RP_SIM: --sim-skrf) on 127.0.0.6 and
 # 127.0.0.7. IP A is [radio] host; IP B's address comes from the agent's
 # discovery; the ip=b band streams from B at [rp] b_rate, its in=2 puts it
 # on IN2 through Protocol 1; SIGTERM stops both streams. A config with every
@@ -9,11 +9,11 @@
 # IN1, B on IN2) into a phased pipeline; when another client takes IP B the
 # band goes on from A alone and says so, and phasing comes back with B.
 #
-#   rp-two-ip.sh <skimmer-headless> <skimmer-rp-host> [skimmer-phase-bench]
+#   rp-two-ip.sh <ionospotter> <ionospotter-rp-host> [ionospotter-phase-bench]
 set -uo pipefail
 
 HL=$1 AG=$2 PB=${3:-}
-T=$(mktemp -d "${TMPDIR:-/tmp}/skimmer-rp-two-ip.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/ionospotter-rp-two-ip.XXXXXX")
 PID= APID=
 cleanup() { [[ -n $PID ]] && kill "$PID" 2>/dev/null; [[ -n $APID ]] && kill "$APID" 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT
@@ -71,7 +71,7 @@ sleep 0.5
 s=$(st)
 [[ $(py '[(i["streaming"], i["sel"]) for i in d["inst"]]' "$s") == "[(False, 0), (False, 0)]" ]]
 check "SIGTERM stopped both streams; B's inputs back to the manager's" $?
-[[ ! -s $T/state/skimmer-for-linux/hpsdr-streams ]]
+[[ ! -s $T/state/ionospotter/hpsdr-streams ]]
 check "no stream left noted" $?
 
 # a phased band: 20m from both inputs, 40m from IP A alone
@@ -166,7 +166,7 @@ check "[record] of a phased band: A and B as long as each other, each .meta nami
 if [[ -n $PB && -n $ra ]]; then
   out=$("$PB" "$ra" 2>&1)
   [[ $out == *"$(basename "$rb")"* && $out == *"B lag 0 samples (measured"* ]]
-  check "skimmer-phase-bench finds the pair from A's file, B lag 0" $?
+  check "ionospotter-phase-bench finds the pair from A's file, B lag 0" $?
 fi
 # in=12: phased on IP A alone (two of its receivers, IN1 and IN2); IP B free
 sed -e 's/^20m=14045500 ip=ab.*/20m=14045500 in=12/' -e '/^\[record\]/,/^dir=/d' "$T/phased.ini" > "$T/same.ini"

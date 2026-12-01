@@ -18,7 +18,7 @@
  * pending in the board's /etc.
  *
  * Install (a manager's explicit action): the agent to
- * apps/skimmer_rp/ on the card, Pavel's start.sh kept once as
+ * apps/ionospotter_rp/ on the card, Pavel's start.sh kept once as
  * start.sh.pavel, a start.sh that loads the same bitstream and starts the
  * agent, then that start.sh run. A stream from another client on either IP
  * refuses the install unless take_over. Uninstall puts start.sh.pavel back
@@ -27,7 +27,7 @@
  * Jobs run one at a time on their own thread; the state is a JSON for
  * GET /api/redpitaya.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -61,7 +61,7 @@ typedef struct {
   const char *const *ours;
 } SkimHdRpArgs;
 
-/* state_dir: <state>/skimmer-for-linux. agent: the ARM agent to install
+/* state_dir: <state>/ionospotter. agent: the ARM agent to install
  * (NULL = skim_hd_rp_agent_path()). host: the board from the config (may be
  * NULL until a connect names one). */
 SkimHdRp *skim_hd_rp_new(const char *state_dir, const char *agent, const char *host);
@@ -112,12 +112,12 @@ char     *skim_hd_rp_status_block(SkimHdRp *rp);
 gboolean  skim_hd_rp_managed(SkimHdRp *rp);
 
 /* The ARM agent shipped with this build: $SKIM_RP_AGENT, else
- * skimmer-rp-armhf beside the executable (a build dir) or in
- * ../share/skimmer-for-linux/ (the AppImage);
+ * ionospotter-rp-armhf beside the executable (a build dir) or in
+ * ../share/ionospotter/ (the AppImage);
  * NULL when there is none. */
 char     *skim_hd_rp_agent_path(void);
-/* The skimmer's own bitstream to install (skimmer_rp_122_88.bit beside the
- * binary, ../share/skimmer-for-linux, or SKIM_RP_BIT); NULL = none here. */
+/* The skimmer's own bitstream to install (ionospotter_rp_122_88.bit beside the
+ * binary, ../share/ionospotter, or SKIM_RP_BIT); NULL = none here. */
 char     *skim_hd_rp_bit_path(void);
 
 /* Call first in main(): when this process is ssh's askpass (SKIM_ASKPASS_SOCK

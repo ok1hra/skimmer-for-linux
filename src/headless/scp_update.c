@@ -379,7 +379,7 @@ static GetResult http_get(const SkimScpConfig *cfg, const char *url,
   guint t_all  = cfg->total_timeout_s ? cfg->total_timeout_s : 60;
   char  ua_def[128];
   g_snprintf(ua_def, sizeof(ua_def),
-             "skimmer-for-linux/%s (+https://github.com/OK1BR/skimmer-for-linux)",
+             "ionospotter/%s (+https://github.com/OK1BR/skimmer-for-linux)",
              SKIMMER_VERSION);
   char curl_err[CURL_ERROR_SIZE] = "";
   /* plain http only where the base URL itself is http — the gate's mock */

@@ -1,14 +1,14 @@
 /*
- * skimmer-tap-replay — replay a decode tap through the post-decode path.
+ * ionospotter-tap-replay — replay a decode tap through the post-decode path.
  *
- *   skimmer-tap-replay [options] <tap>...
+ *   ionospotter-tap-replay [options] <tap>...
  *
  *     --rows FILE       write the gate's view (gatelog JSON lines: "c" rows,
  *                       hold/send/drop/spot/gone events) — the learning set
  *     --tap-out FILE    write the tap back out (a replay of a tap must
  *                       reproduce it line for line — the faithfulness check)
- *     --scp FILE        MASTER.SCP (default ~/.config/skimmer-for-linux/master.scp,
- *                       the file skimmer-headless loads)
+ *     --scp FILE        MASTER.SCP (default ~/.config/ionospotter/master.scp,
+ *                       the file ionospotter loads)
  *     --min-score X --min-hearings N --settle-s S --fresh-s S --fold-s S
  *     --settle-nodict-s S  the hold of a call MASTER.SCP does not know
  *                       the hand gate's policy, as headless.ini [feed] takes it
@@ -18,11 +18,11 @@
  *     --band NAME       the tap's band for the model's band feature ("40m")
  *     --spots FILE      measurement against a skimmer that spots S&P answers
  *                       too: the gate drops its CQ requirement and every
- *                       line the feed puts out is written as skimmer-replay's
+ *                       line the feed puts out is written as ionospotter-replay's
  *                       SKIM_REPLAY_SPOTS writes it ("<UTC> <kHz> <call> <dB>
  *                       <wpm> CQ|-", UTC from the tap's wall clock)
  *
- * A decode tap (gatelog.h) is what skimmer-headless's extractors ate live,
+ * A decode tap (gatelog.h) is what ionospotter's extractors ate live,
  * one line per decode, after ghost arbitration and the frequency lock. This
  * feeds it back into an OFFLINE pipeline on the tap's own clock: extractor
  * → station table → RBN feed policy, the very code that ran live, so a gate
@@ -32,7 +32,7 @@
  * header with engine=rtty (an RTTY decoder's tap) replays in RTTY mode —
  * its spots say RTTY — and without the learned gate (a CW model).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <stdio.h>
@@ -205,7 +205,7 @@ static void replay_file(Run *r, const Opts *o, const char *path) {
 
 int main(int argc, char **argv) {
   char *scp_default = g_build_filename(g_get_user_config_dir(),
-                                       "skimmer-for-linux", "master.scp", NULL);
+                                       "ionospotter", "master.scp", NULL);
   Opts o = { .scp = scp_default, .nchan = 4096 };
   gchar *rows = NULL, *tap_out = NULL, *scp = NULL, *gate_ini = NULL, *band = NULL;
   gchar *spots = NULL;
@@ -229,7 +229,7 @@ int main(int argc, char **argv) {
       "learned feed gate in shadow: p and features on every spot row", "FILE" },
     { "band", 0, 0, G_OPTION_ARG_STRING, &band, "the tap's band (\"40m\")", "NAME" },
     { "spots", 0, 0, G_OPTION_ARG_FILENAME, &spots,
-      "every feed line, S&P included, as skimmer-replay's SKIM_REPLAY_SPOTS", "FILE" },
+      "every feed line, S&P included, as ionospotter-replay's SKIM_REPLAY_SPOTS", "FILE" },
     { G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_FILENAME_ARRAY, &files, NULL, "TAP…" },
     { NULL },
   };

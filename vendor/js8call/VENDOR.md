@@ -1,10 +1,10 @@
-# vendor/js8call — JS8Call-improved's JS8 decoder (→ skimmer-js8d)
+# vendor/js8call — JS8Call-improved's JS8 decoder (→ ionospotter-js8d)
 
 A copy (not a submodule) of the decoder core of **JS8Call-improved** (GPL-3,
 `COPYING`), built without Qt the way **WIFILT** (ok1hra/wifilt, GPL-3) builds
 it natively: its `prototype/js8-core-prototype/decoder_shim/`. JS8 in
-skimmer-headless (`src/headless/js8.c`) runs it as a helper program, like
-skimmer-ft8d and skimmer-wsprd.
+ionospotter (`src/headless/js8.c`) runs it as a helper program, like
+ionospotter-ft8d and ionospotter-wsprd.
 
 - Upstream subset as pinned in WIFILT `JS8Call-improved-master/`, commit
   `fd86b55057e44d2f650f163995517ee9e97e21cf` (2026-11-17), copied 2026-11-24.
@@ -52,9 +52,9 @@ Ours:
   worker is left out), its encoder from `// Public Interface - Encoding`,
   then `decoder_wrapper.inc`. Refuses a JS8.cpp whose sha256 is not the pin
   in `meson.build`.
-- `js8d_main.cpp` — the program `skimmer-js8d` (one-shot over WAV files, or
+- `js8d_main.cpp` — the program `ionospotter-js8d` (one-shot over WAV files, or
   `--serve` with jobs on stdin; the line format is in its header).
-- `js8code_main.cpp` — test-only `skimmer-js8code`: a frame's 79 tones from
+- `js8code_main.cpp` — test-only `ionospotter-js8code`: a frame's 79 tones from
   upstream's `JS8::encode`.
 - `meson.build`.
 
@@ -75,5 +75,5 @@ JSC_map.cpp — the JSC text dictionary is unpacked in the browser by WIFILT's
 1. Copy the files above from a newer WIFILT (or JS8Call-improved), refresh
    the table, the pin in `meson.build`.
 2. `meson test js8d js8` — the synthetic frames of every submode must still
-   decode, and `skimmer-js8-replay` over the golden recordings should not
+   decode, and `ionospotter-js8-replay` over the golden recordings should not
    lose frames.

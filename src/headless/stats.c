@@ -1,4 +1,4 @@
-/* stats.c — see stats.h. Part of skimmer-for-linux. GPL-3.0-or-later.
+/* stats.c — see stats.h. Part of IonoSpotter. GPL-3.0-or-later.
  *
  * Three rings, round-robin archives as in RRD: TIER[t] keeps len slots of
  * res minutes each — 1 min × 7 days, 15 min × 90 days, 1 h × 2 years. Every

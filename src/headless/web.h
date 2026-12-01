@@ -1,4 +1,4 @@
-/* web.h — skimmer-headless's web page (libsoup 3, on the main loop).
+/* web.h — ionospotter's web page (libsoup 3, on the main loop).
  *
  * The page itself is static (web/: HTML, JS, CSS built in as a GResource)
  * and draws in the browser from JSON:
@@ -16,7 +16,7 @@
  *   GET  /api/js8               the JS8 frames of the last 15 min (?dial=Hz, &since=
  *                               as /api/ft8 — js8.h)
  *   GET  /api/jtty              the JTTY messages of the last 15 min (?dial=, &since= — jtty.h)
- *   GET  /api/skimmers          the skimmer instances on the LAN (a 0.8 s search)
+ *   GET  /api/spotters          the skimmer instances on the LAN (a 0.8 s search)
  *   GET  /api/update            the updates: running, latest, staged, kept (settings_from)
  *   POST /api/config            a new config (settings_from only)
  *   POST /api/config/import    an exported ini (ini=…) as the config (settings_from)
@@ -59,7 +59,7 @@
  * very page (a page from elsewhere, open in a browser ON this machine, must
  * not be able to post to 127.0.0.1).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -91,7 +91,7 @@ typedef char *(*SkimHdWebGet)(GHashTable *query, SkimHdWebWho who, guint *status
 typedef char *(*SkimHdWebPost)(GHashTable *form, guint *status, gpointer user);
 
 typedef struct {
-  SkimHdWebGet  status, stats, log, config, skimmers, spots, skimsrv, wspr, ft8, js8, jtty, update,
+  SkimHdWebGet  status, stats, log, config, spotters, spots, skimsrv, wspr, ft8, js8, jtty, update,
                 redpitaya, phase, phase_hist, ppm, radios;
   SkimHdWebPost config_post, config_import, restart, rollback, deepcw, update_post, v4bench,
                 redpitaya_post, phase_post, ppm_post;

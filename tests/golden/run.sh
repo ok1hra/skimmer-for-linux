@@ -2,12 +2,12 @@
 # Golden gate — the CW and RTTY decoders and the RBN feed must not move by
 # one byte.
 #
-#   run.sh <skimmer-replay> <skimmer-tap-replay>            check
-#   run.sh <skimmer-replay> <skimmer-tap-replay> --update   new reference
+#   run.sh <ionospotter-replay> <ionospotter-tap-replay>            check
+#   run.sh <ionospotter-replay> <ionospotter-tap-replay> --update   new reference
 #
 # Inputs live OUTSIDE git (2.4 GB) in $SKIM_GOLDEN_DIR (default
 # /var/tmp/skimmer-iq/golden): 10-minute 96 kHz IQ slices of real air
-# (hd-*.cf32 recordings from skimmer-headless [record]), 1 h decode-tap
+# (hd-*.cf32 recordings from ionospotter [record]), 1 h decode-tap
 # slices of all 7 bands, a frozen MASTER.SCP and the learned feed gate.
 # inputs.sha256 pins them; expected.sha256 pins every output. The full
 # reference outputs sit beside the inputs (ref/) so a mismatch shows a diff.
@@ -34,8 +34,8 @@ fi
 
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/skimmer-golden.XXXXXX")
 trap 'rm -rf "$OUT"' EXIT
-mkdir -p "$OUT/cfg/skimmer-for-linux"
-cp "$G/scp/master.scp" "$OUT/cfg/skimmer-for-linux/"
+mkdir -p "$OUT/cfg/ionospotter"
+cp "$G/scp/master.scp" "$OUT/cfg/ionospotter/"
 # SKIM_DCW4_ISA=generic: CW v4's encoders round differently (FMA, rcpps —
 # Intel against AMD), the plain-array one alike everywhere (docs/DEEPCW-V4.md)
 run() { env -i HOME="$OUT" PATH=/usr/bin:/bin XDG_CONFIG_HOME="$OUT/cfg" SKIM_DCW4_ISA=generic "$@"; }

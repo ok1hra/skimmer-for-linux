@@ -1,4 +1,4 @@
-/* governor.c — see governor.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* governor.c — see governor.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "governor.h"
 
 /* its log lines' prefix: "thermal", or the instance's own (the FPGA's) */
@@ -88,7 +88,7 @@ SkimHdGovernor *skim_hd_governor_new(const SkimHdGovernorConfig *cfg, gint64 now
   if (g->cfg.idle) {
     if (g->cfg.idle_after_min < 1) { g->cfg.idle_after_min = 60; }
     if (g->cfg.idle_probe_min < 1) { g->cfg.idle_probe_min = 5; }
-    g_message("idle: a band without a spot for %u min is parked (its slots off on the skimmer's "
+    g_message("idle: a band without a spot for %u min is parked (its slots off on IonoSpotter's "
               "bitstream), tested for %u min every %u min; one band always stays",
               g->cfg.idle_after_min, g->cfg.idle_probe_min, g->cfg.idle_probe_every_min);
   }

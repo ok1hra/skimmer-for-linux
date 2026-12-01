@@ -5,7 +5,7 @@
  * of 90.833° (refraction and the disc) — within a minute or two of the
  * almanac at the latitudes a skimmer runs at.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "schedule.h"
 

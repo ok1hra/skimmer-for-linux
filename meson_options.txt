@@ -6,18 +6,18 @@ option('build_suffix', type : 'string', value : '',
        description : 'build suffix after the version, empty for a release')
 
 # FT8/FT4 (src/headless/ft8.c) decodes with WSJT-X's Fortran core
-# (vendor/wsjtx-ft → skimmer-ft8d). auto = only when gfortran is there.
+# (vendor/wsjtx-ft → ionospotter-ft8d). auto = only when gfortran is there.
 option('ft8', type : 'feature', value : 'auto',
-       description : 'build skimmer-ft8d (needs a Fortran compiler)')
+       description : 'build ionospotter-ft8d (needs a Fortran compiler)')
 
 # JS8 (src/headless/js8.c) decodes with JS8Call-improved's C++ core
-# (vendor/js8call → skimmer-js8d). auto = only with a C++20 compiler and
+# (vendor/js8call → ionospotter-js8d). auto = only with a C++20 compiler and
 # Boost's headers (crc, multi_index).
 option('js8', type : 'feature', value : 'auto',
-       description : 'build skimmer-js8d (needs C++20 and Boost headers)')
+       description : 'build ionospotter-js8d (needs C++20 and Boost headers)')
 
-# The Red Pitaya agent (rp/agent/skimmer-rp.c → skimmer-rp-armhf), installed
+# The Red Pitaya agent (rp/agent/ionospotter-rp.c → ionospotter-rp-armhf), installed
 # on the board by the skimmer (src/headless/rp_manage.c). auto = only when
 # the armhf cross compiler is there (gcc-arm-linux-gnueabihf).
 option('rp_agent', type : 'feature', value : 'auto',
-       description : 'build skimmer-rp-armhf (needs arm-linux-gnueabihf-gcc)')
+       description : 'build ionospotter-rp-armhf (needs arm-linux-gnueabihf-gcc)')

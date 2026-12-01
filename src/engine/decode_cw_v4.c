@@ -103,7 +103,7 @@ static gboolean wtap_on(void) {
  * runs it asks for words (skim_decode_cw_v4_words), and each word that
  * leaves the decoder waits here under its id (SkimDecode.word_id) until the
  * pipeline takes it — parsed from the dump's very line, so a live run, the
- * dump's replay (skimmer-callev-replay) and the prototype read one word the
+ * dump's replay (ionospotter-callev-replay) and the prototype read one word the
  * same. One a band's slot never takes (a decode the pipeline drops) goes
  * after WORDS_TTL_S. */
 #define WORDS_TTL_S 60

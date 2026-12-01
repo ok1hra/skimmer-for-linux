@@ -27,7 +27,7 @@
 
 /* the built-in blob: weights/dcw4.gresource.xml (gnome.compile_resources) */
 extern GResource *skim_dcw4_weights_get_resource(void);
-#define DCW4_RES_PATH "/skimmer-for-linux/dcw4/deepcw-v4-narrow.bin"
+#define DCW4_RES_PATH "/ionospotter/dcw4/deepcw-v4-narrow.bin"
 
 #define MAGIC        "DCWNARW1"
 #define VERSION      1u

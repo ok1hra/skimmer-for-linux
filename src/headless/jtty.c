@@ -1,13 +1,13 @@
 /* jtty.c — JTTY beside the skimmer (jtty.h).
  *
  * A dial: digi_rx's stream (100 ms blocks) → a queue → its writer thread,
- * which keeps skimmer-jttyd running and writes the audio to its stdin (a gap
+ * which keeps ionospotter-jttyd running and writes the audio to its stdin (a gap
  * in the IQ becomes that much silence, so the helper's clock stays the
  * dial's; a gap over a minute or a helper that died starts a new one) → its
  * reader thread parses the helper's lines into the messages (kept 15 min
  * for the page) and spots their senders.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "jtty.h"
 
@@ -98,8 +98,8 @@ char *skim_jtty_find_decoder(void) {
   char *self = g_file_read_link("/proc/self/exe", NULL);
   if (self) {
     char *dir = g_path_get_dirname(self);
-    const char *const tries[] = { "skimmer-jttyd", "vendor/wsjtx-jtty/skimmer-jttyd",
-                                  "../vendor/wsjtx-jtty/skimmer-jttyd", NULL };
+    const char *const tries[] = { "ionospotter-jttyd", "vendor/wsjtx-jtty/ionospotter-jttyd",
+                                  "../vendor/wsjtx-jtty/ionospotter-jttyd", NULL };
     for (const char *const *t = tries; *t; t++) {
       char *p = g_build_filename(dir, *t, NULL);
       if (g_file_test(p, G_FILE_TEST_IS_EXECUTABLE) && !g_file_test(p, G_FILE_TEST_IS_DIR)) {
@@ -112,7 +112,7 @@ char *skim_jtty_find_decoder(void) {
     g_free(dir);
     g_free(self);
   }
-  return g_find_program_in_path("skimmer-jttyd");
+  return g_find_program_in_path("ionospotter-jttyd");
 }
 
 /* ---- the whole ------------------------------------------------------------------- */

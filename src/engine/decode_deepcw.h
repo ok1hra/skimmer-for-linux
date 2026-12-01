@@ -20,7 +20,7 @@
  *
  * Inference runs on SKIM_DEEPCW_WORKERS (2) threads by default — the engine
  * thread only snapshots a window and later commits the result — or INLINE
- * with SKIM_DEEPCW_SYNC=1, which skimmer-replay sets so that a replay is
+ * with SKIM_DEEPCW_SYNC=1, which ionospotter-replay sets so that a replay is
  * deterministic (results land in stream order, never a wall-clock race).
  *
  * Part of skimmer-for-linux. GPL-3.0-or-later.
@@ -56,7 +56,7 @@ void skim_decode_deepcw_set_device(const char *device);
  * finishing a window keep the old session alive until they are done. */
 void skim_decode_deepcw_reset(void);
 
-/* --- test hooks (skimmer-deepcw-test) ------------------------------------ */
+/* --- test hooks (ionospotter-deepcw-test) ------------------------------------ */
 typedef struct {
   gboolean gate;             /* last tick's gate verdict                  */
   double   ratio_db;         /* line over floor, last gated window        */

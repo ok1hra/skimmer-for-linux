@@ -100,7 +100,7 @@ int main(void) {
     printf("       %s\n", cmd ? cmd : "(none)");
     check("the one-time command: a tmpfiles rule for no_turbo and every policy's top, as root, applied now",
           cmd && strstr(cmd, "intel_pstate/no_turbo 0664 root ") && strstr(cmd, "cpufreq/policy*/scaling_max_freq 0664 root ") &&
-              strstr(cmd, "sudo tee /etc/tmpfiles.d/skimmer-cpu.conf") && strstr(cmd, "systemd-tmpfiles --create"));
+              strstr(cmd, "sudo tee /etc/tmpfiles.d/ionospotter-cpu.conf") && strstr(cmd, "systemd-tmpfiles --create"));
     char *j = skim_hd_cpu_json();
     check("json: not writable, the command in it", strstr(j, "\"writable\":false") && strstr(j, "\"grant\":\"printf"));
     g_free(j);

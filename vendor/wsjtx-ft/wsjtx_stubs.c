@@ -1,5 +1,5 @@
 /* OURS, not WSJT-X's (see VENDOR.md). Stands in for the two C++ pieces the
- * FT8/FT4 decoders reach, so skimmer-ft8d needs neither a C++ compiler,
+ * FT8/FT4 decoders reach, so ionospotter-ft8d needs neither a C++ compiler,
  * boost nor Qt:
  *
  *  - lib/crc14.cpp, crc13.cpp, crc10.cpp: boost::augmented_crc<W, POLY>, an
@@ -15,7 +15,7 @@
  *    q65_set_list() — and that one calls genq65. Nothing in FT8/FT4 calls
  *    q65_set_list, so genq65 is never reached; this aborts if it ever is.
  *
- * Copyright (C) 2026 skimmer-for-linux authors. GPL-3.0-or-later. */
+ * Copyright (C) 2026 ionospotter authors. GPL-3.0-or-later. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,6 +58,6 @@ bool shmem_lock(void) { return true; }
 bool shmem_unlock(void) { return true; }
 
 void genq65_(void) {
-  fputs("skimmer-ft8d: genq65 is not built (Q65 is not FT8/FT4)\n", stderr);
+  fputs("ionospotter-ft8d: genq65 is not built (Q65 is not FT8/FT4)\n", stderr);
   abort();
 }

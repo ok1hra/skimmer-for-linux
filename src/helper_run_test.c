@@ -6,12 +6,12 @@
  *   - a cancel kills a running helper at once (G_IO_ERROR_CANCELLED);
  *   - a helper dies with the process that started it (the service unit
  *     signals the skimmer alone);
- *   - a kept helper (skimmer-js8d --serve) outlives the pool thread that
+ *   - a kept helper (ionospotter-js8d --serve) outlives the pool thread that
  *     started it — PR_SET_PDEATHSIG fires when that THREAD ends, and pool
  *     threads end when idle (live hra2 2026-11-24: 11 kills in an hour) —
  *     and ends when its stdin closes (the skimmer gone, or the server freed).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <signal.h>
 #include <stdio.h>
@@ -160,7 +160,7 @@ static void kept_outlives_thread(void) {
 }
 
 int main(void) {
-  printf("=== skimmer-helper-run-test ===\n");
+  printf("=== ionospotter-helper-run-test ===\n");
   dies_with_parent();
   shared = g_cancellable_new();
   until = g_get_monotonic_time() + 4 * G_USEC_PER_SEC;
@@ -172,9 +172,9 @@ int main(void) {
   const char *fail_argv[] = { "/bin/sh", "-c", "echo broken >&2; exit 3", NULL };
   char *out = NULL;
   GError *e = NULL;
-  gboolean ok = skim_hd_helper_run(fail_argv, "/", "skimmer-x", shared, &out, &e);
+  gboolean ok = skim_hd_helper_run(fail_argv, "/", "ionospotter-x", shared, &out, &e);
   CHECK(!ok && !out && g_error_matches(e, G_IO_ERROR, G_IO_ERROR_FAILED) &&
-        strcmp(e->message, "skimmer-x failed: broken") == 0,
+        strcmp(e->message, "ionospotter-x failed: broken") == 0,
         "a failed exit: \"%s\"", e ? e->message : "ok!");
   g_clear_error(&e);
 
@@ -188,7 +188,7 @@ int main(void) {
   CHECK(!l.ok && g_error_matches(l.e, G_IO_ERROR, G_IO_ERROR_CANCELLED) && l.took_us < 3 * G_USEC_PER_SEC,
         "a cancel kills a running helper (%.1f s, %s)", l.took_us / 1e6, l.e ? l.e->message : "ok!");
   g_clear_error(&l.e);
-  ok = skim_hd_helper_run(fail_argv, "/", "skimmer-x", l.c, &out, &e);
+  ok = skim_hd_helper_run(fail_argv, "/", "ionospotter-x", l.c, &out, &e);
   CHECK(!ok && g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CANCELLED), "already cancelled: not started");
   g_clear_error(&e);
   g_object_unref(l.c);

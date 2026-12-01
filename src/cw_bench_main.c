@@ -1,17 +1,17 @@
 /*
- * skimmer-cw-bench — run the CW backend alone on recorded channels.
+ * ionospotter-cw-bench — run the CW backend alone on recorded channels.
  *
- *   skimmer-cw-bench FILE...
+ *   ionospotter-cw-bench FILE...
  *
  * Each FILE is one channelizer channel as cf32 (interleaved float I/Q at
- * the CW channel rate, 250 Hz) — what skimmer-replay writes with
+ * the CW channel rate, 250 Hz) — what ionospotter-replay writes with
  * SKIM_DUMP_CHAN + SKIM_DUMP_DIR. Every file gets a fresh decoder; the
  * output is "== FILE" and then one "<stream s> |text|" line per decode.
  * The decoder's own SKIM_V2_* / SKIM_CW_V1 switches apply, so a change to
  * the decoder is screened in seconds against real channels
  * (skimmer-compare/cqww/corpus.py bench) before a full replay confirms it.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <stdio.h>
@@ -24,7 +24,7 @@
 
 int main(int argc, char **argv) {
   if (argc < 2) {
-    fprintf(stderr, "usage: skimmer-cw-bench FILE.cf32...\n");
+    fprintf(stderr, "usage: ionospotter-cw-bench FILE.cf32...\n");
     return 2;
   }
   /* SKIM_CW_ENGINE=v1|v2|v3 (SKIM_CW_V1=1 still means v1); v3 is the default. */

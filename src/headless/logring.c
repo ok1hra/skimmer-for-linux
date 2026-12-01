@@ -1,4 +1,4 @@
-/* logring.c — see logring.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* logring.c — see logring.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "logring.h"
 
 #include "json.h"

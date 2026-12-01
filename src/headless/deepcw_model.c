@@ -1,4 +1,4 @@
-/* deepcw_model.c — see deepcw_model.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* deepcw_model.c — see deepcw_model.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "deepcw_model.h"
 
 #include <curl/curl.h>
@@ -102,7 +102,7 @@ static GBytes *get(const SkimDeepcwFetch *f, const char *url, guint64 cap,
                        : g_str_has_prefix(url, "http://") ? "http,https"
                                                           : "https";
   char ua[128], cerr[CURL_ERROR_SIZE] = "";
-  g_snprintf(ua, sizeof(ua), "skimmer-for-linux/%s", SKIMMER_VERSION);
+  g_snprintf(ua, sizeof(ua), "ionospotter/%s", SKIMMER_VERSION);
   Get g = { g_byte_array_new(), cap, f, done_before, total };
   curl_easy_setopt(h, CURLOPT_URL, url);
   curl_easy_setopt(h, CURLOPT_USERAGENT, ua);
@@ -190,7 +190,7 @@ gboolean skim_deepcw_model_fetch(const SkimDeepcwFetch *f, GError **error) {
     char *notice_path = g_build_filename(dir, "NOTICE", NULL);
     char *notice = g_strdup_printf(
         "DeepCW model (model.onnx, model.onnx.json) by e04, licensed AGPL-3.0-only\n"
-        "(LICENSE beside this file). Not part of skimmer-for-linux; fetched\n"
+        "(LICENSE beside this file). Not part of ionospotter; fetched\n"
         "unmodified from its own repository:\n\n  %s/%s\n  https://github.com/e04/deepcw-engine\n\n"
         "model.onnx sha256 %s\n", base, SKIM_DEEPCW_COMMIT, SKIM_DEEPCW_MODEL_SHA);
     ok = g_file_set_contents(notice_path, notice, -1, error);

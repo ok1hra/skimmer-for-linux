@@ -1,12 +1,12 @@
 /*
- * skimmer-archive-test — the spot archive (src/headless/archive.h).
+ * ionospotter-archive-test — the spot archive (src/headless/archive.h).
  *
  * Spots land in their UTC day's YYYYMMDD-spots.gz (a minute across midnight
  * splits into two files); each flush appends one more gzip member that
  * `gzip -dc` reads with the rest; the header opens a day's file once; a
  * flush the disk refuses keeps the lines and writes them at the next one.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <glib/gstdio.h>

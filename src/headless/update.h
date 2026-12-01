@@ -1,5 +1,5 @@
 /*
- * update — skimmer-headless keeps itself current from its GitHub releases
+ * update — ionospotter keeps itself current from its GitHub releases
  * ([update], Settings → Updates).
  *
  * Once a day (the time of the last check is persisted: a restart sends no
@@ -30,7 +30,7 @@
  * GLib + libcurl, no web or engine code: the `update` gate runs it against a
  * file:// mirror (SKIM_UPDATE_URL) with a fake AppImage.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -39,7 +39,7 @@
 
 G_BEGIN_DECLS
 
-#define SKIM_HD_UPDATE_REPO        "ok1hra/skimmer-for-linux"
+#define SKIM_HD_UPDATE_REPO        "ok1hra/ionospotter"
 #define SKIM_HD_UPDATE_API         "https://api.github.com"
 #define SKIM_HD_UPDATE_SPACING_S   (24 * 3600)   /* between completed checks  */
 #define SKIM_HD_UPDATE_RETRY_S     3600          /* after a failed one …      */
@@ -70,7 +70,7 @@ typedef struct {
   char   version[32];      /* "0.8.9"                                          */
   char   html_url[256];    /* the release page                                 */
   char   published[32];    /* "2026-11-22T00:40:26Z"                           */
-  char   asset_name[128];  /* skimmer-headless-<version>-x86_64.AppImage       */
+  char   asset_name[128];  /* ionospotter-<version>-x86_64.AppImage       */
   char   asset_url[512];   /* "" = the release has no such asset               */
   char   sha256[65];       /* the asset's digest, hex; "" = none published     */
   gint64 size;             /* the asset's, -1 = unknown                        */
@@ -99,7 +99,7 @@ typedef struct {
 /* SKIM_UPDATE_URL (a mirror, the gate) — read on the main thread. NULL = the
  * API. Caller frees. */
 char *skim_hd_update_env_base_url(void);
-/* <state dir>/skimmer-for-linux/update.state. Caller frees. */
+/* <state dir>/ionospotter/update.state. Caller frees. */
 char *skim_hd_update_state_path(void);
 
 /* NULL when this process may replace its file, else why not (caller frees). */

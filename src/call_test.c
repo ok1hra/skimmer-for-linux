@@ -1,5 +1,5 @@
 /*
- * skimmer-call-test — offline gate for callsign extraction/validation (M4).
+ * ionospotter-call-test — offline gate for callsign extraction/validation (M4).
  *
  * Three layers:
  *   - validity: structural + ITU allocation on hand-picked calls (rare
@@ -12,7 +12,7 @@
  * Plus mechanics: token continuity across fragmented feeds, DE-marker
  * behaviour, dictionary boost, candidate eviction.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <glib/gstdio.h>

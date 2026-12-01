@@ -55,7 +55,7 @@ static void map_regs(int need_ring) {
   }
   close(fd);
   if (sts[0] != 0x46524B53u) {
-    fprintf(stderr, "not the skimmer's bitstream (sts[0] = %08x)\n", sts[0]);
+    fprintf(stderr, "not IonoSpotter's bitstream (sts[0] = %08x)\n", sts[0]);
     exit(2);
   }
 }

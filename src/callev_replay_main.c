@@ -1,6 +1,6 @@
-/* skimmer-callev-replay — the evidence extractor (callev.c) over a word dump.
+/* ionospotter-callev-replay — the evidence extractor (callev.c) over a word dump.
  *
- *   skimmer-callev-replay [--preset fast|balanced|strict] [--scp FILE] DIR
+ *   ionospotter-callev-replay [--preset fast|balanced|strict] [--scp FILE] DIR
  *
  * DIR holds a replay's SKIM_DCW4_WTAP dump: words.wtap (a JSON line a v4
  * word) and words.wtap.map (stream µs, wall µs, slot, Hz, id — a line a word
@@ -11,7 +11,7 @@
  * the prototype's format (/var/tmp/extract/proto/run.py), so compare's
  * analysis and the bench score it the same way.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <math.h>
@@ -65,19 +65,19 @@ int main(int argc, char **argv) {
     else if (strcmp(argv[i], "--proto-dedup") == 0) { proto = TRUE; }
     else if (argv[i][0] != '-' && !dir) { dir = argv[i]; }
     else {
-      g_printerr("usage: skimmer-callev-replay [--preset fast|balanced|strict] [--scp FILE] [--proto-dedup] DIR\n");
+      g_printerr("usage: ionospotter-callev-replay [--preset fast|balanced|strict] [--scp FILE] [--proto-dedup] DIR\n");
       return 2;
     }
   }
   SkimCallevPreset preset;
   if (!dir || !skim_callev_preset_parse(preset_s, &preset)) {
-    g_printerr("usage: skimmer-callev-replay [--preset fast|balanced|strict] [--scp FILE] [--proto-dedup] DIR\n");
+    g_printerr("usage: ionospotter-callev-replay [--preset fast|balanced|strict] [--scp FILE] [--proto-dedup] DIR\n");
     return 2;
   }
-  char *scp_def = g_build_filename(g_get_user_config_dir(), "skimmer-for-linux", "master.scp", NULL);
+  char *scp_def = g_build_filename(g_get_user_config_dir(), "ionospotter", "master.scp", NULL);
   GError *err = NULL;
   if (!skim_callsign_dict_load(scp ? scp : scp_def, &err)) {
-    g_printerr("skimmer-callev-replay: MASTER.SCP: %s\n", err ? err->message : "?");
+    g_printerr("ionospotter-callev-replay: MASTER.SCP: %s\n", err ? err->message : "?");
     return 2;
   }
   g_free(scp_def);
@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
   GHashTable *map = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
   char *mp = g_build_filename(dir, "words.wtap.map", NULL);
   FILE *fm = fopen(mp, "r");
-  if (!fm) { g_printerr("skimmer-callev-replay: %s: cannot read\n", mp); return 2; }
+  if (!fm) { g_printerr("ionospotter-callev-replay: %s: cannot read\n", mp); return 2; }
   char line[1 << 16];
   while (fgets(line, sizeof line, fm)) {
     gint64 ts, wall;
@@ -109,7 +109,7 @@ int main(int argc, char **argv) {
   /* the words */
   char *wp = g_build_filename(dir, "words.wtap", NULL);
   FILE *fw = fopen(wp, "r");
-  if (!fw) { g_printerr("skimmer-callev-replay: %s: cannot read\n", wp); return 2; }
+  if (!fw) { g_printerr("ionospotter-callev-replay: %s: cannot read\n", wp); return 2; }
   GArray *recs = g_array_new(FALSE, FALSE, sizeof(Rec));
   GString *buf = g_string_new(NULL);
   while (fgets(line, sizeof line, fw)) {

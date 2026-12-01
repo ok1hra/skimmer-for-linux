@@ -66,7 +66,7 @@
 /* A call older than this since its last READ copy is a stale candidate, not
  * a station (cfg.rbn_fresh_s; < 0 = no such gate). 120 s since v0.6.0: the
  * live skimmer ran it from 2026-10-02 on and every measurement of v0.6.0's
- * changes was taken with it (skimmer-tap-replay --fresh-s). */
+ * changes was taken with it (ionospotter-tap-replay --fresh-s). */
 #define RBN_FRESH_S_DEFAULT      120.0
 /* The twin fold (cfg.rbn_fold_s, feed_fold.h; < 0 = off): 600 s since
  * v0.6.0, for the same reason. A call's own run of lines goes on while it was sent within the
@@ -1262,7 +1262,7 @@ static void bank_build(SkimPipeline *p, double rate) {
   bank_teardown(p);
   /* RTTY: wide passband (0.9·spacing — 225 Hz at the default 250, holding
    * both ±85 Hz tones of a worst-case straddler) + K=16 for the alias
-   * skirt; measured in skimmer-chan-test. CW keeps the classic geometry. */
+   * skirt; measured in ionospotter-chan-test. CW keeps the classic geometry. */
   p->bank = p->cfg.mode == SKIM_PIPELINE_MODE_RTTY
                 ? skim_channelizer_new_ex(rate, p->cfg.chan_bw_hz,
                                           0.9 * p->cfg.chan_bw_hz, 16)
@@ -1472,7 +1472,7 @@ static void gatelog_cand(SkimPipeline *p, guint ix, double sig_hz,
  * the call and its role already (callev.h). */
 static void ev_spot(const SkimCallevSpot *s, gpointer user) {
   SkimPipeline *p = user;
-  if (g_getenv("SKIM_CALLEV_TRACE")) {   /* skimmer-callev-replay's line, to compare */
+  if (g_getenv("SKIM_CALLEV_TRACE")) {   /* ionospotter-callev-replay's line, to compare */
     char t[G_ASCII_DTOSTR_BUF_SIZE], hz[G_ASCII_DTOSTR_BUF_SIZE], snr[G_ASCII_DTOSTR_BUF_SIZE];
     g_printerr("{\"ev\":\"spot\",\"w\":%s,\"hz\":%s,\"call\":\"%s\",\"snr\":%s,\"wpm\":%.0f%s%s%s}\n",
                g_ascii_formatd(t, sizeof t, "%.3f", s->t), g_ascii_formatd(hz, sizeof hz, "%.1f", s->hz),
@@ -1513,7 +1513,7 @@ static void ev_spot(const SkimCallevSpot *s, gpointer user) {
 /* Pass 2's tail for one decode that survived arbitration: extractor slot ix
  * eats the text, its best call updates the station table, the spot sinks
  * and the RBN gate see the merged record. The decode tap records exactly
- * this input — skimmer-tap-replay comes in here too. */
+ * this input — ionospotter-tap-replay comes in here too. */
 static void take_text(SkimPipeline *p, guint ix, double sig_hz,
                       const SkimDecode *d, gboolean contested) {
   skim_gatelog_tap_text(p->glog, pipe_now_us(p), pipe_wall_us(p), ix, sig_hz,
@@ -2310,7 +2310,7 @@ void skim_pipeline_feed2(SkimPipeline *p, const float *iq, const float *iq_b,
   tap_clock(p);
 }
 
-/* ---- tap replay (skimmer-tap-replay) ------------------------------------------- */
+/* ---- tap replay (ionospotter-tap-replay) ------------------------------------------- */
 
 gboolean skim_pipeline_tap_begin(SkimPipeline *p, guint nchan, guint nslot) {
   g_return_val_if_fail(p->offline, FALSE);

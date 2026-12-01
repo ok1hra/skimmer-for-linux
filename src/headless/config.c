@@ -1,4 +1,4 @@
-/* config.c — see config.h. Part of skimmer-for-linux. GPL-3.0-or-later. */
+/* config.c — see config.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "config.h"
 
 #include "engine/combiner.h"
@@ -13,13 +13,13 @@
 /* The default config. Its %s is the radios a broadcast discovery found when
  * it was written (comment lines, or "" — skim_hd_config_write_default). */
 static const char DEFAULT_CONFIG[] =
-  "# skimmer-headless — a Red Pitaya (sdr_receiver_hpsdr): one receiver per band,\n"
+  "# ionospotter — a Red Pitaya (sdr_receiver_hpsdr): one receiver per band,\n"
   "# every band decoded in CW and RTTY, the spots on a telnet feed.\n"
   "# Status and these settings on the web page: http://<this machine>:8073/\n"
   "# 8 bands x 96 kHz is ~40 Mb/s of UDP from the radio: use a wired link.\n"
   "\n[radio]\n# hpsdr-p1: a Red Pitaya running sdr_receiver_hpsdr\ntype=hpsdr-p1\n"
   "# host=auto takes the first idle Red Pitaya on this LAN. To pin one, give its\n"
-  "# address — `skimmer-headless --find-radios` lists the radios on the LAN.\n"
+  "# address — `ionospotter --find-radios` lists the radios on the LAN.\n"
   "# A list is tried in order, auto may end it: host=192.168.1.21,auto\n"
   "%s"
   "host=auto\nrate=96000\n"
@@ -50,7 +50,7 @@ static const char DEFAULT_CONFIG[] =
   "\n[decode]\n# v3 (classical, weak-signal front end), v4 (DeepCW v2 narrow, neural, on\n"
   "# the CPU: 3-5 dB more sensitive, far more under fading, ~3x v3's CPU on a\n"
   "# keyed channel), v2 (classical, as in v0.7) or deepcw (DeepCW v1: needs\n"
-  "# ONNX Runtime + the model: skimmer-headless --fetch-deepcw-model; without\n"
+  "# ONNX Runtime + the model: ionospotter --fetch-deepcw-model; without\n"
   "# them a band runs v3)\n"
   "engine=v3\n"
   "# v4's inference threads (0 = half the CPUs); v4_guard: when they cannot keep\n"
@@ -58,7 +58,7 @@ static const char DEFAULT_CONFIG[] =
   "#v4_workers=0\n#v4_guard=true\n"
   "# who decides a v4 band's spots: the evidence extractor (fast, balanced or\n"
   "# strict: how long a call waits for its proof) or current (the text extractor)\n"
-  "#extractor=balanced\n# per-band raw decode logs in ~/.local/share/skimmer-for-linux/headless\n"
+  "#extractor=balanced\n# per-band raw decode logs in ~/.local/share/ionospotter/headless\n"
   "log=false\n"
   "# on a band that decodes RTTY too, keep its CW decoders off the RTTY stations\n"
   "# it copies (an FSK tone reads as junk CW); off until measured live\n"
@@ -89,8 +89,8 @@ static const char DEFAULT_CONFIG[] =
   "# RK3D next to F6FXX, RK3DJW); off unless set\n"
   "#fold_s=600\n"
   "# learn=true records what the feed gate saw, for learning a better one: per\n"
-  "# band a decode tap in ~/.local/share/skimmer-for-linux/headless/learn —\n"
-  "# skimmer-tap-replay turns it into the gate's rows (~80 MB/day/band raw)\n"
+  "# band a decode tap in ~/.local/share/ionospotter/headless/learn —\n"
+  "# ionospotter-tap-replay turns it into the gate's rows (~80 MB/day/band raw)\n"
   "#learn=false\n"
   "# where each mode goes (Settings → Feed): the telnet feed above, the RBN\n"
   "# Aggregator's port ([rbn]: CW, RTTY), PSK Reporter (FT8, FT4, JS8), WSPRnet\n"
@@ -110,12 +110,12 @@ static const char DEFAULT_CONFIG[] =
   "enabled=false\nport=7550\ndelay_s=0\n"
   "\n[station]\n# your Maidenhead locator: the centre of the web page's map, the\n"
   "# distances and bearings of the spots\nlocator=\n"
-  "\n[hub]\n# this skimmer on the LAN (default: the host name). Other PCs can decode\n"
+  "\n[hub]\n# this spotter on the LAN (default: the host name). Other PCs can decode\n"
   "# bands of this radio: [radio] type=hub on them, and @THEIRNAME after a band\n"
   "# here (20m=14045500 cw,rtty @pc2) — this one receives it and passes the IQ on\n"
   "# (~4.6 Mb/s a band at 96 kHz). allow = who may connect as a worker\n"
   "#name=\nport=7380\n#allow=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,::1\n"
-  "\n[peers]\n# other skimmers' telnet feeds (host or host:port, comma separated):\n"
+  "\n[peers]\n# other spotters' telnet feeds (host or host:port, comma separated):\n"
   "# their CQ spots go out on this feed under this call, duplicates dropped\n"
   "hosts=\n"
   "\n[status]\n# console table every N s (0 = off); web page port (0 = off)\n"
@@ -126,7 +126,7 @@ static const char DEFAULT_CONFIG[] =
   "\n[visitors]\n# the web page's visitors from outside free_from (and everyone through a\n"
   "# proxy) sign in with their callsign before they see anything; a log of\n"
   "# the visits (call, address, how long, the frequencies watched on the\n"
-  "# waterfall) in ~/.local/state/skimmer-for-linux/visitors.tsv, the refused\n"
+  "# waterfall) in ~/.local/state/ionospotter/visitors.tsv, the refused\n"
   "# sign-ins in visitors-failed.tsv. free_from empty = the private networks\n"
   "login=true\nfree_from=\n"
   "\n[cpu]\n# the CPU's turbo (on / off) and its top frequency (max_mhz; 0 = the CPU's\n"
@@ -148,12 +148,12 @@ static const char DEFAULT_CONFIG[] =
   "enabled=false\nlimit_c=\n#average_min=5\n#restore_margin_c=3\n#probe_every_min=30\n#probe_min=5\n"
   "# the same for the Red Pitaya's FPGA (the agent's XADC reading, the board\n"
   "# managed): over fpga_limit_c the band with the fewest spots is paused and,\n"
-  "# on the skimmer's own bitstream, its slots are off — whether enabled or\n"
+  "# on IonoSpotter's own bitstream, its slots are off — whether enabled or\n"
   "# not (the Zynq is specified to 85 C). Empty = 82, 0 = off\n"
   "#fpga_limit_c=82\n"
   "\n[idle]\n# park the bands that spot nothing (not all are ever open at once): a band\n"
   "# that decodes without a single CW/RTTY spot for after_min minutes is off —\n"
-  "# on the skimmer's own bitstream its slots too, so it costs neither this PC\n"
+  "# on IonoSpotter's own bitstream its slots too, so it costs neither this PC\n"
   "# nor the Red Pitaya; every probe_every_min minutes it is on for probe_min,\n"
   "# and stays on if it spotted. One band always stays on\n"
   "enabled=false\n#after_min=60\n#probe_every_min=30\n#probe_min=5\n"
@@ -212,15 +212,15 @@ static const char DEFAULT_CONFIG[] =
   "# decoded (empty = all)\n"
   "enabled=false\nsubmodes=normal,fast,turbo,slow\nlo_hz=200\nhi_hz=3500\n"
   "threads=2\nbands=\nserve=true\nclean=0.80\n"
-  "\n[update]\n# once a day a look at the releases on GitHub (ok1hra/skimmer-for-linux):\n"
+  "\n[update]\n# once a day a look at the releases on GitHub (ok1hra/ionospotter):\n"
   "# auto = a newer version is downloaded, checked (sha256, a trial run on\n"
   "# this config) and swapped in for the running AppImage at hour_utc, the old\n"
   "# one kept as <file>.prev; notify = only shown on the web page; off = never\n"
   "# asked. Only a release AppImage updates itself; a development build reports.\n"
   "mode=auto\nhour_utc=3\n"
-  "\n[record]\n# raw IQ of these bands (cf32 + .meta for skimmer-replay) while\n"
+  "\n[record]\n# raw IQ of these bands (cf32 + .meta for ionospotter-replay) while\n"
   "# decoding; ~0.8 MB/s per band at 96 kHz; start_utc=HH:MM or empty = at once\n"
-  "bands=\nminutes=10\ndir=/var/tmp/skimmer-iq\nstart_utc=\n";
+  "bands=\nminutes=10\ndir=/var/tmp/ionospotter-iq\nstart_utc=\n";
 
 gboolean skim_hd_config_write_default(const char *path, const char *radios, GError **error) {
   char *dir = g_path_get_dirname(path);
@@ -1551,7 +1551,7 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     h->rec_dir = g_key_file_get_string(kf, "record", "dir", NULL);
     if (!h->rec_dir || !g_strstrip(h->rec_dir)[0]) {
       g_free(h->rec_dir);
-      h->rec_dir = g_strdup("/var/tmp/skimmer-iq");
+      h->rec_dir = g_strdup("/var/tmp/ionospotter-iq");
     }
     char *at = g_key_file_get_string(kf, "record", "start_utc", NULL);
     guint hh, mm;

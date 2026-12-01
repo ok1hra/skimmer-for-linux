@@ -1,6 +1,6 @@
 /* ft8.h — FT8 and FT4 beside the skimmer: the FT8/FT4 dial frequencies that
  * fall inside the bands received are decoded every cycle (15 s / 7.5 s) by
- * WSJT-X's own decoders (skimmer-ft8d, vendor/wsjtx-ft); each station that
+ * WSJT-X's own decoders (ionospotter-ft8d, vendor/wsjtx-ft); each station that
  * transmits goes to the telnet feed like a CW spot (at its own frequency,
  * once in 10 min per band and mode), and every decode of the last 15 min
  * is kept for the web page's FT8 palette.
@@ -17,7 +17,7 @@
  *   - each UTC cycle (FT8 :00 :15 :30 :45, FT4 every 7.5 s) is captured
  *     whole (the wall clock, the blocks' arrival smoothed as for WSPR; the
  *     start may be up to 0.5 s late — zeros pad it) and handed to the pool,
- *     which writes it as a 12 kHz 16-bit WAV and runs skimmer-ft8d on it
+ *     which writes it as a 12 kHz 16-bit WAV and runs ionospotter-ft8d on it
  *     (nice 10); a cycle still waiting when its next one is complete is
  *     skipped (counted), so a busy machine falls behind by one cycle at most;
  *   - each line is a decode (kept 15 min); its sender — the CQ caller, the
@@ -25,7 +25,7 @@
  *     call (no hash "<…>", no AP-assisted decode), once a band and mode in
  *     10 min (SkimHdFt8SpotCb).
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
 
@@ -94,7 +94,7 @@ typedef struct {
   gboolean cq;                          /* … calling CQ / QRZ                    */
 } SkimFt8Decode;
 
-/* One line of skimmer-ft8d's (jt9's) stdout, "HHMMSS snr dt freq ~|+ message
+/* One line of ionospotter-ft8d's (jt9's) stdout, "HHMMSS snr dt freq ~|+ message
  * [aN]", to a decode (t_ms and slot are the caller's; call and cq from
  * skim_ft8_sender). FALSE for anything else (<DecodeFinished>, noise). */
 gboolean skim_ft8_parse_line(const char *line, SkimFt8Decode *out);

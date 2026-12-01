@@ -1,4 +1,4 @@
-// skimmer-headless web page — status, statistics, settings, log.
+// ionospotter web page — status, statistics, settings, log.
 // Plain JS, no libraries: the page is served by the skimmer itself and must
 // work on a LAN with no internet. Everything it shows comes from JSON
 // (/status.json, /stats.json, /api/log, /api/config).
@@ -43,7 +43,7 @@ async function visitorCheck() {
     const v = await getJSON('api/visitor');
     visitor.need = !!v.need;
     visitor.call = v.call || null;
-  } catch (e) { /* an old skimmer: no sign-in */ }
+  } catch (e) { /* an old IonoSpotter: no sign-in */ }
   showVisitor();
 }
 function showVisitor() {
@@ -162,7 +162,7 @@ function show(name) {
   tab = name;
   for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.dataset.tab === name);
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== `tab-${name}`;
-  try { sessionStorage.setItem('skimmer-tab', name); } catch (e) { /* private window */ }
+  try { sessionStorage.setItem('ionospotter-tab', name); } catch (e) { /* private window */ }
   if (tabs[name] && tabs[name].enter) tabs[name].enter();
   if (typeof Tour !== 'undefined') Tour.sync();         // the "?" on the pages with a tour
 }
@@ -259,7 +259,7 @@ function engines(d) {
 }
 function renderStatus(d) {
   status = d;
-  $('#call').textContent = d.call || 'SKIMMER';
+  $('#call').textContent = d.call || 'IONOSPOTTER';
   $('#version').textContent = d.locator || (d.version ? `v${d.version}` : '');
   renderFeedAddress(d.feed_address);
   // the CPU load and IQ lost come to the LAN only; the temperature to everyone
@@ -268,7 +268,7 @@ function renderStatus(d) {
     : tC ? `<span>CPU ${tC}</span> ` : '') +
     (d.lost_pct != null ? `<span>lost <b>${fmt(d.lost_pct, 3)}%</b></span> ` : '') +
     `<span>feed <b>${d.feed_port ? fmt(d.feed_clients) : 'off'}</b></span> <span>${engines(d)}</span> <span>v${esc(d.version || '')}</span>`;
-  document.title = `${d.call ? `${d.call} · ` : ''}Skimmer for Linux`;
+  document.title = `${d.call ? `${d.call} · ` : ''}IonoSpotter`;
   const dot = $('#radio .dot');
   dot.className = `dot ${d.streaming ? 'ok' : 'bad'}`;
   $('#radio-text').textContent = d.radio;
@@ -510,7 +510,7 @@ function renderStatus(d) {
   if (rlow) {
     rw.innerHTML = `<b class="bad">The UDP buffer is too small for the Red Pitaya</b> — the kernel lets a program buffer ` +
       `${Math.round(d.rmem_max / 1024)} kB (net.core.rmem_max), its streams want ${d.rmem_want >> 20} MB: a short hiccup ` +
-      `of this PC loses IQ. Run once as root (it holds at every boot), then restart the skimmer:` +
+      `of this PC loses IQ. Run once as root (it holds at every boot), then restart IonoSpotter:` +
       `<br><code>${esc(d.rmem_command || '')}</code>`;
   }
 
@@ -603,7 +603,7 @@ function renderDcw(dc) {
   const may = cfg.data && cfg.data.may_change;
   const f = dc.fetch || {};
   const short = (dc.commit || '').slice(0, 7);
-  let html = '<div class="k">DeepCW v1 model <span class="warn">· not tested with this skimmer</span></div>';
+  let html = '<div class="k">DeepCW v1 model <span class="warn">· not tested with this spotter</span></div>';
   if (f.state === 'running') {
     const pct = f.total ? Math.floor((100 * f.got) / f.total) : 0;
     html += `<div>fetching… ${pct} % <span class="mut">(${fmt(f.got / 1e6, 1)} of ${fmt(f.total / 1e6, 1)} MB)</span></div>` +
@@ -780,7 +780,7 @@ placeDxc();
     return w;
   };
   let kept = 0;
-  try { kept = Number(localStorage.getItem('skimmer-mapw')) || 0; } catch (e) { /* private */ }
+  try { kept = Number(localStorage.getItem('ionospotter-mapw')) || 0; } catch (e) { /* private */ }
   if (kept) set(kept);
   let dragging = false, raf = 0;
   handle.addEventListener('pointerdown', (e) => { dragging = true; handle.classList.add('on'); handle.setPointerCapture(e.pointerId); e.preventDefault(); });
@@ -789,14 +789,14 @@ placeDxc();
     const w = set(e.clientX - top.getBoundingClientRect().left);
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => { if (typeof SkMap !== 'undefined') SkMap.redraw(); toTop(); });
-    try { localStorage.setItem('skimmer-mapw', String(w)); } catch (err) { /* private */ }
+    try { localStorage.setItem('ionospotter-mapw', String(w)); } catch (err) { /* private */ }
   });
   const end = () => { dragging = false; handle.classList.remove('on'); };
   handle.addEventListener('pointerup', end);
   handle.addEventListener('pointercancel', end);
   handle.addEventListener('dblclick', () => {                   // back to the default
     top.style.gridTemplateColumns = '';
-    try { localStorage.removeItem('skimmer-mapw'); } catch (err) { /* private */ }
+    try { localStorage.removeItem('ionospotter-mapw'); } catch (err) { /* private */ }
     if (typeof SkMap !== 'undefined') SkMap.redraw();
   });
 })();
@@ -936,35 +936,35 @@ tabs.status = {
 // ---- statistics ------------------------------------------------------------------
 const stats = { hours: 24, data: null, at: 0, end: null };   // end: unix s, null = now
 // the spots chart's y-axis, linear or log (kept in the browser)
-stats.logY = (() => { try { return localStorage.getItem('skimmer-spots-y') === 'log'; } catch (e) { return false; } })();
+stats.logY = (() => { try { return localStorage.getItem('ionospotter-spots-y') === 'log'; } catch (e) { return false; } })();
 // … and smoothed (averaged, round areas) or as it is, column by column
-stats.smooth = (() => { try { return localStorage.getItem('skimmer-spots-smooth') === 'on'; } catch (e) { return false; } })();
+stats.smooth = (() => { try { return localStorage.getItem('ionospotter-spots-smooth') === 'on'; } catch (e) { return false; } })();
 function spotsYButtons() {
   for (const b of document.querySelectorAll('#spots-y button')) b.classList.toggle('on', (b.dataset.y === 'log') === stats.logY);
   $('#spots-smooth').classList.toggle('on', stats.smooth);
 }
 on('#spots-smooth', 'click', () => {
   stats.smooth = !stats.smooth;
-  try { localStorage.setItem('skimmer-spots-smooth', stats.smooth ? 'on' : 'off'); } catch (err) { /* private window */ }
+  try { localStorage.setItem('ionospotter-spots-smooth', stats.smooth ? 'on' : 'off'); } catch (err) { /* private window */ }
   spotsYButtons();
   renderStats();
 });
 spotsYButtons();
 // the night under the charts (the grey line at the station), on unless turned off
 // (charts.js loads deferred, after this file: handed over in renderStats)
-stats.night = (() => { try { return localStorage.getItem('skimmer-stats-night') !== 'off'; } catch (e) { return true; } })();
+stats.night = (() => { try { return localStorage.getItem('ionospotter-stats-night') !== 'off'; } catch (e) { return true; } })();
 $('#stats-night').classList.toggle('on', stats.night);
 on('#stats-night', 'click', () => {
   stats.night = !stats.night;
   $('#stats-night').classList.toggle('on', stats.night);
-  try { localStorage.setItem('skimmer-stats-night', stats.night ? 'on' : 'off'); } catch (err) { /* private */ }
+  try { localStorage.setItem('ionospotter-stats-night', stats.night ? 'on' : 'off'); } catch (err) { /* private */ }
   renderStats();
 });
 on('#spots-y', 'click', (e) => {
   const y = e.target.dataset && e.target.dataset.y;
   if (!y) return;
   stats.logY = y === 'log';
-  try { localStorage.setItem('skimmer-spots-y', y); } catch (err) { /* private window */ }
+  try { localStorage.setItem('ionospotter-spots-y', y); } catch (err) { /* private window */ }
   spotsYButtons();
   renderStats();
 });
@@ -1237,7 +1237,7 @@ function pausedText(why) {
   return why === 'rtty-adaptive' ? 'off: adaptive RTTY found no contest — on again for a test at the next full hour'
     : why === 'thermal' ? 'off: the CPU runs hot — the band with the fewest spots is paused until it cools'
     : why === 'v4-load' ? 'off: CW v4 cannot keep up — the v4 band with the fewest spots is paused until it can'
-    : why === 'idle' ? 'off: no spot for a long time — parked (Settings → Closed bands), tested now and then; its slots off on the skimmer\'s own bitstream'
+    : why === 'idle' ? 'off: no spot for a long time — parked (Settings → Closed bands), tested now and then; its slots off on IonoSpotter\'s own bitstream'
     : why === 'fpga-hot' ? 'off: the Red Pitaya\'s FPGA runs hot — the band with the fewest spots is paused (its slots off) until it cools'
     : why === 'schedule' ? 'off: outside its schedule (Settings → Bands → Modes and schedules) — on the decoder bitstream its slots are off too'
     : `paused (${why})`;
@@ -1414,7 +1414,7 @@ function renderLoss(x, g) {
 function renderLoad(x, g) {
   const cpuCw = g.cpu_cw || g.cpu.map(() => null), cpuRt = g.cpu_rtty || g.cpu.map(() => null);
   const anyRt = cpuRt.some((v) => v != null);
-  // the helper programs (skimmer-ft8d, skimmer-js8d, skimmer-wsprd) run beside the process:
+  // the helper programs (ionospotter-ft8d, ionospotter-js8d, ionospotter-wsprd) run beside the process:
   // on top of it, and in "all"
   const help = g.cpu_helpers || g.cpu.map(() => null), anyHelp = help.some((v) => v != null);
   const layers = [
@@ -1858,7 +1858,7 @@ const cfg = { data: null, dirty: false };
 // The settings in tabs of related ones, each a page; the form is one (Save
 // takes every tab). A tab with an edit not saved carries a dot, one with a
 // field marked wrong a red one; the tab is kept for a reload.
-let setPane = (() => { try { return sessionStorage.getItem('skimmer-settab') || 'radio'; } catch (e) { return 'radio'; } })();
+let setPane = (() => { try { return sessionStorage.getItem('ionospotter-settab') || 'radio'; } catch (e) { return 'radio'; } })();
 const paneShown = (b) => b && getComputedStyle(b).display !== 'none';
 function showPane(name) {
   const btns = [...document.querySelectorAll('#set-tabs button[data-pane]')];
@@ -1868,7 +1868,7 @@ function showPane(name) {
   setPane = b.dataset.pane;
   for (const x of btns) { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)); }
   for (const p of document.querySelectorAll('#settings .set-pane')) p.hidden = p.dataset.pane !== setPane;
-  try { sessionStorage.setItem('skimmer-settab', setPane); } catch (e) { /* private window */ }
+  try { sessionStorage.setItem('ionospotter-settab', setPane); } catch (e) { /* private window */ }
 }
 on('#set-tabs', 'click', (e) => { const b = e.target.closest('button[data-pane]'); if (b) showPane(b.dataset.pane); });
 // the long explanations under the fieldsets folded, a click away
@@ -2112,7 +2112,7 @@ function wsprShow() {
   if (w && w.on) {
     const last = w.last_cycle ? new Date(w.last_cycle * 1000).toISOString().slice(11, 16) + ' UTC' : '';
     run = ` · running: ${w.dials.length ? w.dials.map((d) => esc(d.band)).join(', ') : 'no frequency'}` +
-      (w.decoder ? '' : ' — <b class="bad">no decoder (skimmer-wsprd) found</b>') +
+      (w.decoder ? '' : ' — <b class="bad">no decoder (ionospotter-wsprd) found</b>') +
       ` · ${fmt(w.cycles)} band cycles decoded, ${fmt(w.decodes)} spots${last ? `, the last at ${last} (${fmt(w.last_decodes)})` : ''}` +
       (w.upload ? ` · WSPRnet: ${fmt(w.uploaded)} sent${w.queued ? `, ${fmt(w.queued)} waiting` : ''}` : '') +
       (w.error ? ` · <span class="bad">${esc(w.error)}</span>` : '');
@@ -2155,7 +2155,7 @@ function js8Show(bands) {
     const last = j.last_cycle ? new Date(j.last_cycle).toISOString().slice(11, 19) + ' UTC' : '';
     run = ` · running: ${j.dials.length ? j.dials.map((x) => esc(x.band)).join(', ') : 'no frequency'}` +
       ` (${(j.submodes || []).map((x) => esc(x.name)).join(', ')})` +
-      (j.decoder ? '' : ' — <b class="bad">no decoder (skimmer-js8d) found</b>') +
+      (j.decoder ? '' : ' — <b class="bad">no decoder (ionospotter-js8d) found</b>') +
       ` · ${fmt(j.cycles)} periods decoded, ${fmt(j.decodes)} frames (${fmt(j.deep)} deep), ${fmt(j.spots)} spots` +
       `, ${fmt(j.known)} calls confirmed on JS8` + (last ? ` · the last period at ${last}` : '') +
       (j.skipped ? ` · <span class="warn">${fmt(j.skipped)} periods skipped (the decoders were behind)</span>` : '') +
@@ -2201,7 +2201,7 @@ function ft8Show(bands) {
   if (f && f.on) {
     const last = f.last_cycle ? new Date(f.last_cycle).toISOString().slice(11, 19) + ' UTC' : '';
     run = ` · running: ${f.dials.length ? f.dials.map((d) => `${esc(d.band)} ${esc(d.mode)}`).join(', ') : 'no frequency'}` +
-      (f.decoder ? '' : ' — <b class="bad">no decoder (skimmer-ft8d) found</b>') +
+      (f.decoder ? '' : ' — <b class="bad">no decoder (ionospotter-ft8d) found</b>') +
       ` · ${fmt(f.cycles)} cycles decoded, ${fmt(f.decodes)} decodes, ${fmt(f.spots)} spots` +
       (last ? `, the last cycle at ${last}` : '') +
       (f.skipped ? ` · <span class="warn">${fmt(f.skipped)} cycles skipped (the decoders were behind)</span>` : '') +
@@ -2359,7 +2359,7 @@ const hhmm = (m) => { const v = ((m % 1440) + 1440) % 1440; return `${String(Mat
 function sunText() {
   const sun = status && status.sun, loc = ($('[name="station.locator"]').value || '').slice(0, 4).toUpperCase();
   if (!loc) return 'no locator (Feed → Locator): a sun window cannot be read';
-  if (!sun) return `the sun at ${loc} — after a save the skimmer works it out`;
+  if (!sun) return `the sun at ${loc} — after a save IonoSpotter works it out`;
   if (sun.rise_min >= 1440) return `the sun at ${loc} today: it does not rise (polar night)`;
   if (sun.set_min >= 1440 && sun.rise_min <= 0) return `the sun at ${loc} today: it does not set`;
   return `the sun at ${loc} today: rises ${hhmm(sun.rise_min)}, sets ${hhmm(sun.set_min)} UTC`;
@@ -2860,9 +2860,9 @@ async function waitRestart(what, newPort) {
         if (tab === 'settings') tabs.settings.refresh(true);
         return;
       }
-    } catch (e) { $('#overlay-sub').textContent = 'waiting for the skimmer…'; }
+    } catch (e) { $('#overlay-sub').textContent = 'waiting for IonoSpotter…'; }
   }
-  $('#overlay-text').textContent = 'The skimmer has not come back within 60 s.';
+  $('#overlay-text').textContent = 'IonoSpotter has not come back within 60 s.';
   $('#overlay-sub').innerHTML = 'Check its log on the machine; an earlier config can be restored under Settings once it answers.';
 }
 
@@ -3042,11 +3042,11 @@ async function restore(name) {
 on('#set-baks', 'click', (e) => { if (e.target.dataset.restore) restore(e.target.dataset.restore); });
 
 // Skimmers on the LAN: a search, and what each found one can be used for here
-async function findSkimmers() {
+async function findSpotters() {
   $('#lan-msg').textContent = 'searching…';
   $('#lan-find').disabled = true;
   try {
-    const d = await getJSON('api/skimmers');
+    const d = await getJSON('api/spotters');
     $('#lan-self').textContent = `${d.self.name}${d.self.call ? ` (${d.self.call})` : ''}`;
     const may = cfg.data && cfg.data.may_change;
     const peersIn = $('[name="peers.hosts"]');
@@ -3062,9 +3062,9 @@ async function findSkimmers() {
                   `${have.has(feed) ? 'a peer already' : 'Add as peer'}</button>` : '<span class="mut">no feed</span>') +
           (s.hub_port && s.role !== 'worker'
             ? ` <button type="button" class="small" data-hub="${esc(`${s.addr}:${s.hub_port}`)}"${may ? '' : ' disabled'} ` +
-              `title="this skimmer becomes its worker: it decodes the bands that hub assigns to ${esc(d.self.name)}">Use as hub</button>` : '') +
+              `title="this spotter becomes its worker: it decodes the bands that hub assigns to ${esc(d.self.name)}">Use as hub</button>` : '') +
           '</td></tr>';
-      }).join('') : '<tr><td colspan="6" class="mut">no other skimmer answered</td></tr>');
+      }).join('') : '<tr><td colspan="6" class="mut">no other spotter answered</td></tr>');
     $('#lan-msg').textContent = `${d.found.length} found`;
     cfg.lanWorkers = d.found.filter((s) => s.role === 'worker').map((s) => s.name);
     if (cfg.data) drawBands(readBands());
@@ -3074,8 +3074,8 @@ async function findSkimmers() {
     $('#lan-find').disabled = false;
   }
 }
-on('#lan-find', 'click', findSkimmers);
-on('#lan', 'toggle', () => { if ($('#lan').open) findSkimmers(); });
+on('#lan-find', 'click', findSpotters);
+on('#lan', 'toggle', () => { if ($('#lan').open) findSpotters(); });
 on('#lan-list', 'click', (e) => {
   const hub = e.target.dataset && e.target.dataset.hub;
   if (hub) {
@@ -3181,12 +3181,12 @@ function renderVisitors(v) {
 // in this browser (localStorage).
 (() => {
   let open = [];
-  try { open = JSON.parse(localStorage.getItem('skimmer-open') || '[]'); } catch (e) { /* private */ }
+  try { open = JSON.parse(localStorage.getItem('ionospotter-open') || '[]'); } catch (e) { /* private */ }
   for (const d of document.querySelectorAll('details.keep')) {
     if (open.includes(d.id)) d.open = true;
     d.addEventListener('toggle', () => {
       open = open.filter((x) => x !== d.id).concat(d.open ? [d.id] : []);
-      try { localStorage.setItem('skimmer-open', JSON.stringify(open)); } catch (e) { /* private */ }
+      try { localStorage.setItem('ionospotter-open', JSON.stringify(open)); } catch (e) { /* private */ }
     });
   }
 })();
@@ -3203,7 +3203,7 @@ async function poll() {
   } catch (e) {
     if (visitor.need) return;
     $('#radio .dot').className = 'dot bad';
-    $('#radio-text').textContent = `no answer from the skimmer (${e.message})`;
+    $('#radio-text').textContent = `no answer from IonoSpotter (${e.message})`;
     // three polls (6 s) without an answer, and no restart the page asked for
     if (++offline.fails >= 3 && $('#overlay').hidden) {
       offlineShow({ why: 'down', since: offline.lastSeen || Date.now() / 1000 });
@@ -3219,12 +3219,12 @@ async function poll() {
 // hides it until the receiver is back.
 const offline = { fails: 0, dismissed: false, lastSeen: 0 };
 const OFFLINE_WHY = {
-  busy: 'Its receiver, a Red Pitaya, is in use by another program at the moment, and the skimmer never takes it away from it.',
+  busy: 'Its receiver, a Red Pitaya, is in use by another program at the moment, and IonoSpotter never takes it away from it.',
   silent: 'Its receiver, a Red Pitaya, does not answer on the network — it may be switched off, restarting or disconnected.',
   lost: 'The stream from its receiver, a Red Pitaya, was interrupted — the receiver left the network or another program took it.',
-  search: 'The skimmer is looking for its receiver, a Red Pitaya, on the network.',
-  hub: 'The computer that has the receiver does not send this skimmer its signal at the moment.',
-  down: 'The skimmer itself does not answer — the computer it runs on may be restarting, switched off or offline.',
+  search: 'IonoSpotter is looking for its receiver, a Red Pitaya, on the network.',
+  hub: 'The computer that has the receiver does not send this spotter its signal at the moment.',
+  down: 'IonoSpotter itself does not answer — the computer it runs on may be restarting, switched off or offline.',
 };
 function offlineShow(o) {
   const now = Date.now() / 1000;
@@ -3240,7 +3240,7 @@ function offlineShow(o) {
   const t = o.since ? new Date(o.since * 1000) : null;
   $('#offline-since').textContent = t ? `Offline since ${t.toISOString().slice(11, 16)} UTC` +
     (t.toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10) ? ` on ${t.toISOString().slice(0, 10)}` : '') +
-    (o.why === 'down' ? '' : ' · the skimmer tries again every minute') : '';
+    (o.why === 'down' ? '' : ' · IonoSpotter tries again every minute') : '';
   $('#offline').hidden = offline.dismissed;
 }
 on('#offline-dismiss', 'click', () => { offline.dismissed = true; $('#offline').hidden = true; });
@@ -3248,7 +3248,7 @@ on('#offline-dismiss', 'click', () => { offline.dismissed = true; $('#offline').
 // a page opened anew starts on Status; a reload (a restart after Save) stays
 // on its tab — kept for this browser tab only
 let saved = 'status';
-try { saved = sessionStorage.getItem('skimmer-tab') || 'status'; localStorage.removeItem('skimmer-tab'); } catch (e) { /* private window */ }
+try { saved = sessionStorage.getItem('ionospotter-tab') || 'status'; } catch (e) { /* private window */ }
 show(document.getElementById(`tab-${saved}`) ? saved : 'status');
 bannerLoad();
 visitorCheck().then(poll);
@@ -3447,15 +3447,15 @@ function rpRender() {
   const b = d.board || {};
   const sub = !d.ssh ? 'ssh is not installed on this PC (openssh-client)'
     : !d.connected ? (d.key ? 'not connected' : 'not connected yet — Connect puts the decoder\'s key there')
-    : `${b.hw || '?'} · Alpine ${b.alpine || '?'} · ${b.installed && b.agent ? b.agent.replace('skimmer-rp', 'decoder agent') : b.stock ? 'Pavel Demin\'s servers' : 'no servers running'}` +
-      (b.installed && b.fpga === 'skimmer' ? ' · the decoder bitstream' : '');
+    : `${b.hw || '?'} · Alpine ${b.alpine || '?'} · ${b.installed && b.agent ? b.agent.replace('ionospotter-rp', 'decoder agent') : b.stock ? 'Pavel Demin\'s servers' : 'no servers running'}` +
+      (b.installed && b.fpga === 'ionospotter' ? ' · the decoder bitstream' : '');
   $('#rp-sub').textContent = sub;
   const busy = !!d.job;
   const stEl = $('#rp-state');
   stEl.classList.toggle('bad', !busy && !!d.error);
   // the bitstream the Stream above asks for, and what the board runs now
-  const want = skrsOn() ? 'skimmer' : 'stock', has = b.fpga === 'skimmer' ? 'skimmer' : 'stock';
-  const bsName = (x) => (x === 'skimmer' ? 'the decoder bitstream' : 'Pavel Demin\'s original bitstream');
+  const want = skrsOn() ? 'ionospotter' : 'stock', has = b.fpga === 'ionospotter' ? 'ionospotter' : 'stock';
+  const bsName = (x) => (x === 'ionospotter' ? 'the decoder bitstream' : 'Pavel Demin\'s original bitstream');
   const mismatch = !busy && d.connected && b.installed && want !== has;
   stEl.textContent = busy ? `${d.job}: ${d.step || '…'}` : d.error ||
     (mismatch ? `the board runs ${bsName(has)}, Stream above asks for ${bsName(want)} — Install the agent puts it there`
@@ -3468,8 +3468,8 @@ function rpRender() {
   $('#rp-install').disabled = !may || busy || !d.connected || !supported || !d.agent_file;
   $('#rp-install').title = !d.agent_file ? 'this build carries no Red Pitaya agent'
     : !supported && d.connected ? 'only a STEMlab 122.88-16 SDR on Pavel Demin\'s image' : 'the decoder agent in place of Pavel Demin\'s two servers (his start.sh kept)';
-  $('#rp-install').textContent = `${b.installed ? 'Reinstall' : 'Install'} the agent + ${want === 'skimmer' ? 'the decoder bitstream' : 'Pavel Demin\'s bitstream'}`;
-  if (want === 'skimmer' && !d.bit_file) {
+  $('#rp-install').textContent = `${b.installed ? 'Reinstall' : 'Install'} the agent + ${want === 'ionospotter' ? 'the decoder bitstream' : 'Pavel Demin\'s bitstream'}`;
+  if (want === 'ionospotter' && !d.bit_file) {
     $('#rp-install').disabled = true;
     $('#rp-install').title = 'this build carries no decoder bitstream';
   }
@@ -3527,7 +3527,7 @@ on('#rp-install', 'click', () => {
                'Pavel Demin\'s start.sh is kept (start.sh.pavel) and comes back with Uninstall. ' +
                'Both IPs\' streams stop for a moment while the agent takes over' + (take ? ' — including another client\'s.' : '.'))) return;
   // the bitstream follows Stream (Dan, 2026-11-27): SKRS needs the decoder's, Original runs on Pavel Demin's
-  const fpga = skrsOn() ? 'skimmer' : 'stock';
+  const fpga = skrsOn() ? 'ionospotter' : 'stock';
   rpAction({ action: 'install', ...(take ? { take_over: '1' } : {}), fpga });
 });
 on('#rp-uninstall', 'click', () => {
@@ -3557,7 +3557,7 @@ function renderRp(x, g) {
   if (card.hidden) return;
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const fpgaClass = (t) => (t >= 85 ? 'hot' : t >= 75 ? 'warm' : 'cool');
-  $('#rp-card-sub').textContent = r ? `${r.board || ''}${r.firmware ? ` · ${r.firmware.replace('skimmer-rp', 'decoder agent')}` : ''}` : '';
+  $('#rp-card-sub').textContent = r ? `${r.board || ''}${r.firmware ? ` · ${r.firmware.replace('ionospotter-rp', 'decoder agent')}` : ''}` : '';
   const tiles = [];
   const tile = (k, v, title = '') => tiles.push(`<div class="tile"${title ? ` title="${esc(title)}"` : ''}><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`);
   if (r && r.fpga_c != null) tile('FPGA', `<b class="temp ${fpgaClass(r.fpga_c)}">${fmt(r.fpga_c)} °C</b>`, 'the Zynq\'s own sensor (XADC); rated to 85 °C');
@@ -3573,7 +3573,7 @@ function renderRp(x, g) {
   const rb = status && status.rp_bands;
   if (rb && rb.length) {
     const total = rb.reduce((a, b) => a + b.slots, 0), on = rb.reduce((a, b) => a + (b.on ? b.slots : 0), 0);
-    tile('slots on', `${on} of ${total}`, 'SKRS: a band the skimmer does not use now has its slots off on the board — no DSP, no DMA, no datagram (a thermal guard, a closed band, its schedule)');
+    tile('slots on', `${on} of ${total}`, 'SKRS: a band IonoSpotter does not use now has its slots off on the board — no DSP, no DMA, no datagram (a thermal guard, a closed band, its schedule)');
   }
   for (const [k, ip] of ((r && r.ips) || []).entries()) {
     const name = `IP ${k ? 'B' : 'A'}`;
@@ -3873,7 +3873,7 @@ on('#ppm-use', 'click', () => {
 });
 async function ppmRefresh() {
   if (!cfg.data || !cfg.data.may_change || !$('#ppm-start')) return;
-  try { ppmShow(await getJSON('api/ppm')); } catch (e) { /* an older skimmer */ }
+  try { ppmShow(await getJSON('api/ppm')); } catch (e) { /* an older IonoSpotter */ }
 }
 
 // ---- basic / advanced settings (Settings: "advanced settings") ----
@@ -3914,7 +3914,7 @@ on('#radio-find', 'click', async () => {
       : 'none answered — is it on, on this network? One on another subnet: type its address';
     list.innerHTML = d.radios.map((r) => `<button type="button" class="radio-row" data-host="${esc(r.host)}"${r.agent && r.inst === 1 ? ' title="the board\'s second IP — Hosts takes the first"' : ''}>` +
       `<b>${esc(r.host)}</b> <span class="mut">${esc(r.name)} · ${r.nrx} RX${r.agent ? ` · decoder agent ${esc(r.agent_version)}${r.inst === 1 ? ' · second IP' : ''}${r.slots ? ' · decoder bitstream' : ''}` : ''}</span> ` +
-      `<span class="${r.busy ? 'warn' : 'ok'}">${r.busy ? (r.host === here ? 'streaming (this skimmer, or another program)' : 'busy — another program streams from it') : 'free'}</span></button>`).join('');
+      `<span class="${r.busy ? 'warn' : 'ok'}">${r.busy ? (r.host === here ? 'streaming (this spotter, or another program)' : 'busy — another program streams from it') : 'free'}</span></button>`).join('');
   } catch (e) { msg.textContent = e.message; }
 });
 on('#radio-list', 'click', (e) => {
@@ -3998,8 +3998,8 @@ function cpuShow(c) {
   $('#cpu-range').textContent = `MHz, ${fmt(c.hw_min_mhz)}–${fmt(c.hw_max_mhz)} on this CPU now (with the turbo as it is); 0 = the CPU's own top; empty = left as it is`;
   el.innerHTML = `now: <b>${esc(c.driver || 'cpufreq')}</b> · turbo <b>${c.turbo == null ? 'no switch' : c.turbo ? 'on' : 'off'}</b>` +
     ` · top <b>${fmt(c.max_mhz)} MHz</b>${c.policies > 1 ? ` · ${c.policies} policies` : ''}` +
-    (c.writable ? ' · <span class="ok">the skimmer may set them</span>'
-      : `<br><span class="warn">The skimmer may not set them yet.</span> Once, in a terminal on this machine (sudo asks for your password):` +
+    (c.writable ? ' · <span class="ok">IonoSpotter may set them</span>'
+      : `<br><span class="warn">IonoSpotter may not set them yet.</span> Once, in a terminal on this machine (sudo asks for your password):` +
         `<code id="cpu-cmd">${esc(c.grant || '')}</code><button type="button" id="cpu-copy">copy</button>`);
 }
 on('#cpu-state', 'click', (e) => {
@@ -4026,7 +4026,7 @@ function inlineWarn() {
   const cpuSet = val('cpu.turbo') || val('cpu.max_mhz');
   const ct = $('[name="cpu.turbo"]');
   warnAt(ct && ct.closest('label'), 'w-cpu', cpuSet && cfg.cpu && !cfg.cpu.writable
-    ? 'the skimmer may not set the CPU yet — the command below, once, as root' : '');
+    ? 'IonoSpotter may not set the CPU yet — the command below, once, as root' : '');
   const rbn = $('[name="rbn.enabled"]');
   warnAt(rbn && rbn.closest('label'), 'w-rbn', chk('rbn.enabled') && !call ? 'the RBN needs Feed → Call (the spots go out under it)' : '');
   // the matrix: a sun window without a locator
@@ -4034,7 +4034,7 @@ function inlineWarn() {
   warnAt($('#matrix'), 'w-sun', sun && !loc ? 'a schedule follows the sun, and the sun needs Feed → Locator' : '');
   // SKRS without the decoder bitstream on the board
   const b = rp.d && rp.d.board, st = $('[name="rp.stream"]');
-  warnAt(st && st.closest('label'), 'w-skrs', skrsOn() && rp.d && rp.d.connected && b && b.installed && b.fpga !== 'skimmer'
+  warnAt(st && st.closest('label'), 'w-skrs', skrsOn() && rp.d && rp.d.connected && b && b.installed && b.fpga !== 'ionospotter'
     ? 'the board runs Pavel Demin\'s bitstream — Red Pitaya → Install the agent + the decoder bitstream, then save' : '');
 }
 on('#settings', 'input', inlineWarn);

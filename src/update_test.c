@@ -1,5 +1,5 @@
 /*
- * skimmer-update-test — offline gate for [update] (src/headless/update.h).
+ * ionospotter-update-test — offline gate for [update] (src/headless/update.h).
  *
  * A file:// mirror of the GitHub API (SkimHdUpdateEnv.base_url), a fake
  * "AppImage" (a shell script that answers --version and --check-config) and
@@ -46,11 +46,11 @@ static char *slurp(const char *path) {
   return t;
 }
 
-/* A fake skimmer-headless of `version`; refuse = its --check-config exits 2. */
+/* A fake ionospotter of `version`; refuse = its --check-config exits 2. */
 static char *fake_program(const char *version, gboolean refuse) {
-  return g_strdup_printf("#!/bin/sh\n# fake skimmer-headless %s\n"
+  return g_strdup_printf("#!/bin/sh\n# fake ionospotter %s\n"
                          "case \"$1\" in\n"
-                         "--version) echo \"skimmer-headless %s\" ;;\n"
+                         "--version) echo \"ionospotter %s\" ;;\n"
                          "--check-config) %s ;;\n"
                          "esac\nexit 0\n",
                          version, version,
@@ -70,21 +70,21 @@ typedef enum { DIG_GOOD, DIG_WRONG, DIG_NONE } Digest;
 
 /* The mirror's latest release: tag v<version>, its asset = `program`. */
 static void publish(const char *version, const char *program, Digest dig, gint64 size_delta) {
-  char *name = g_strdup_printf("skimmer-headless-%s-x86_64.AppImage", version);
+  char *name = g_strdup_printf("ionospotter-%s-x86_64.AppImage", version);
   char *asset = g_build_filename(mirror, "dl", name, NULL);
   write_file(asset, program, 0644);
   char *sha = g_compute_checksum_for_string(G_CHECKSUM_SHA256, program, -1);
   if (dig == DIG_WRONG) { sha[0] = sha[0] == '0' ? '1' : '0'; }
   char *digest = dig == DIG_NONE ? g_strdup("null") : g_strdup_printf("\"sha256:%s\"", sha);
   char *json = g_strdup_printf(
-      "{\"url\":\"x\",\"html_url\":\"https://github.com/ok1hra/skimmer-for-linux/releases/tag/v%s\","
+      "{\"url\":\"x\",\"html_url\":\"https://github.com/ok1hra/ionospotter/releases/tag/v%s\","
       "\"tag_name\":\"v%s\",\"draft\":false,\"prerelease\":false,\"author\":{\"login\":\"a\",\"id\":1},"
       "\"assets\":[{\"name\":\"other.txt\",\"size\":3,\"digest\":null,\"browser_download_url\":\"file:///nonexistent\"},"
       "{\"url\":\"y\",\"name\":\"%s\",\"uploader\":{\"login\":\"a\"},\"size\":%" G_GINT64_FORMAT ",\"digest\":%s,"
       "\"browser_download_url\":\"file://%s\"}],"
       "\"published_at\":\"2027-01-01T00:00:00Z\",\"body\":\"notes \\\"quoted\\\" \\\\ and \\u00e9\\n\"}",
       version, version, name, (gint64)strlen(program) + size_delta, digest, asset);
-  char *api = g_build_filename(mirror, "repos", "ok1hra", "skimmer-for-linux", "releases", "latest", NULL);
+  char *api = g_build_filename(mirror, "repos", "ok1hra", "ionospotter", "releases", "latest", NULL);
   write_file(api, json, 0644);
   g_free(api);
   g_free(json);
@@ -117,7 +117,7 @@ static char *staged(void) {
 
 static gboolean app_is(const char *version) {
   char *t = slurp(app);
-  char *want = g_strdup_printf("# fake skimmer-headless %s\n", version);
+  char *want = g_strdup_printf("# fake ionospotter %s\n", version);
   const gboolean ok = strstr(t, want) != NULL;
   g_free(want);
   g_free(t);
@@ -162,7 +162,7 @@ int main(int argc, char **argv) {
   }
   T = g_dir_make_tmp("skim-update-XXXXXX", NULL);
   mirror = g_build_filename(T, "mirror", NULL);
-  app = g_build_filename(T, "app", "skimmer-headless-x86_64.AppImage", NULL);
+  app = g_build_filename(T, "app", "ionospotter-x86_64.AppImage", NULL);
   cfg = g_build_filename(T, "headless.ini", NULL);
   state = g_build_filename(T, "state", "update.state", NULL);
   write_file(cfg, "[radio]\ntype=mock\n", 0644);
@@ -188,12 +188,12 @@ int main(int argc, char **argv) {
     const gboolean got = g_file_get_contents(p, &body, &n, NULL);
     check("the real API answer reads", got && skim_hd_update_parse_release(body, n, &r));
     check("  tag v0.8.7, version 0.8.7", strcmp(r.tag, "v0.8.7") == 0 && strcmp(r.version, "0.8.7") == 0);
-    check("  its AppImage asset", strcmp(r.asset_url, "https://github.com/ok1hra/skimmer-for-linux/"
-                                         "releases/download/v0.8.7/skimmer-headless-0.8.7-x86_64.AppImage") == 0);
+    check("  its AppImage asset", strcmp(r.asset_url, "https://github.com/ok1hra/ionospotter/"
+                                         "releases/download/v0.8.7/ionospotter-0.8.7-x86_64.AppImage") == 0);
     check("  its digest and size",
           strcmp(r.sha256, "241d36cfc36d34b72ab2c25dd8f86f4a56c478bf047c5c4574c674b5934079f9") == 0 &&
           r.size == 19241464);
-    check("  the page", strcmp(r.html_url, "https://github.com/ok1hra/skimmer-for-linux/releases/tag/v0.8.7") == 0);
+    check("  the page", strcmp(r.html_url, "https://github.com/ok1hra/ionospotter/releases/tag/v0.8.7") == 0);
     check("  the time", strcmp(r.published, "2026-11-22T00:40:26Z") == 0);
     check("  a truncated answer does not", !skim_hd_update_parse_release(body, n / 2, &r));
     g_free(body);
@@ -288,7 +288,7 @@ int main(int argc, char **argv) {
     if (err) { printf("       %s\n", err->message); g_clear_error(&err); }
     g_free(v);
     check("  0.9.1 in place, 0.9.0 kept as .prev, nothing staged",
-          app_is("0.9.1") && strstr(slurp(prev), "fake skimmer-headless 0.9.0") && !exists(stg));
+          app_is("0.9.1") && strstr(slurp(prev), "fake ionospotter 0.9.0") && !exists(stg));
     check("  pending 0.9.0 → 0.9.1", st_is("pending_from", "0.9.0") && st_is("pending_to", "0.9.1"));
     check("  nothing left to install", !skim_hd_update_install(&e, &v, &err));
     g_clear_error(&err);

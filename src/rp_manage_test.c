@@ -4,12 +4,12 @@
  * board path under SKIM_RP_ROOT, checks the key or asks the askpass (this
  * very binary) for the password; shims for mount, ip, pidof, killall and
  * uname stand in for the board's. "Switching" to the agent starts the real
- * agent (skimmer-rp-host --sim) on 127.0.0.4/.5, so `ctl status`, `sel` and
+ * agent (ionospotter-rp-host --sim) on 127.0.0.4/.5, so `ctl status`, `sel` and
  * Protocol 1's busy byte are real.
  *
- *   skimmer-rp-manage-test PATH/TO/skimmer-rp-host
+ *   ionospotter-rp-manage-test PATH/TO/ionospotter-rp-host
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <gio/gio.h>
 #include <glib/gstdio.h>
@@ -101,13 +101,13 @@ static const char fake_ssh[] =
     "      for f in agent stock; do [ -f \"$R/$f.pid\" ] && kill $(cat \"$R/$f.pid\") 2>/dev/null; rm -f \"$R/$f.pid\"; done\n"
     "      rm -f \"$R/stock\"\n"
     "      sleep 0.3\n"
-    "      if grep -q skimmer-for-linux \"$R/media/mmcblk0p1/start.sh\"; then\n"
+    "      if grep -q ionospotter \"$R/media/mmcblk0p1/start.sh\"; then\n"
     "        sel=$(sed -n 's/^sel=//p' \"$R/media/mmcblk0p1/start.sh\")\n"
     "        sim=--sim\n"
-    "        grep -q '^bit=.*skimmer_rp_122_88.bit' \"$R/media/mmcblk0p1/start.sh\" && "
-    "[ -f \"$R/media/mmcblk0p1/apps/skimmer_rp/skimmer_rp_122_88.bit\" ] && sim=--sim-skrf\n"
-    "        \"$R/media/mmcblk0p1/apps/skimmer_rp/skimmer-rp\" serve $sim --sel \"$sel\" "
-    "--bind 127.0.0.4:$SKIM_RP_P1_PORT,127.0.0.5:$SKIM_RP_P1_PORT --ctl \"$R/run/skimmer-rp.sock\" "
+    "        grep -q '^bit=.*ionospotter_rp_122_88.bit' \"$R/media/mmcblk0p1/start.sh\" && "
+    "[ -f \"$R/media/mmcblk0p1/apps/ionospotter_rp/ionospotter_rp_122_88.bit\" ] && sim=--sim-skrf\n"
+    "        \"$R/media/mmcblk0p1/apps/ionospotter_rp/ionospotter-rp\" serve $sim --sel \"$sel\" "
+    "--bind 127.0.0.4:$SKIM_RP_P1_PORT,127.0.0.5:$SKIM_RP_P1_PORT --ctl \"$R/run/ionospotter-rp.sock\" "
     "--orphan-s 2 </dev/null >\"$R/agent.log\" 2>&1 &\n"
     "        echo $! > \"$R/agent.pid\"\n"
     "      else\n"
@@ -163,7 +163,7 @@ static int busy_stream(const char *ip, guint16 port) {
 int main(int argc, char **argv) {
   skim_hd_rp_askpass_main(argc, argv);
   if (argc != 2) {
-    fprintf(stderr, "usage: %s PATH/TO/skimmer-rp-host\n", argv[0]);
+    fprintf(stderr, "usage: %s PATH/TO/ionospotter-rp-host\n", argv[0]);
     return 2;
   }
   char *agent = g_canonicalize_filename(argv[1], NULL);
@@ -212,7 +212,7 @@ int main(int argc, char **argv) {
   shim("mount", "echo \"mount $*\" >> \"$R/mount.log\"\n");
   shim("uname", "echo armv7l\n");
   shim("pidof", "[ \"$1\" = sdr-receiver-hpsdr ] && [ -f \"$R/stock\" ] && exit 0\nexit 1\n");
-  shim("killall", "[ \"$1\" = skimmer-rp ] && [ -f \"$R/agent.pid\" ] && kill $(cat \"$R/agent.pid\") && rm -f \"$R/agent.pid\"\nexit 0\n");
+  shim("killall", "[ \"$1\" = ionospotter-rp ] && [ -f \"$R/agent.pid\" ] && kill $(cat \"$R/agent.pid\") && rm -f \"$R/agent.pid\"\nexit 0\n");
   shim("ip", "case \"$5\" in eth0) echo '2: eth0    inet 127.0.0.4/8 scope host eth0';; "
              "mvl0) echo '4: mvl0    inet 127.0.0.5/8 scope host mvl0';; esac\n");
 
@@ -225,7 +225,7 @@ int main(int argc, char **argv) {
   g_setenv("XDG_RUNTIME_DIR", runtime, TRUE);
   g_setenv("FAKE_HOST", "127.0.0.4", TRUE);
   /* the skimmer's bitstream to install: a stand-in file */
-  char *bitf = g_build_filename(R, "..", "skimmer_rp_122_88.bit", NULL);
+  char *bitf = g_build_filename(R, "..", "ionospotter_rp_122_88.bit", NULL);
   g_file_set_contents(bitf, "a bitstream stand-in\n", -1, NULL);
   g_setenv("SKIM_RP_BIT", bitf, TRUE);
   g_free(bitf);
@@ -353,22 +353,22 @@ int main(int argc, char **argv) {
   }
   char *ss = get("media/mmcblk0p1/start.sh"), *bak = get("media/mmcblk0p1/start.sh.pavel");
   check("start.sh is the skimmer's, with the inputs",
-        has(ss, "skimmer-for-linux") && has(ss, "sel=0x00,0x02") && has(ss, "skimmer-rp serve --sel $sel"));
+        has(ss, "ionospotter") && has(ss, "sel=0x00,0x02") && has(ss, "ionospotter-rp serve --sel $sel"));
   check("Pavel's start.sh kept as start.sh.pavel", bak && strcmp(bak, pavel_start) == 0);
   g_free(ss);
-  char *ak2 = get("media/mmcblk0p1/apps/skimmer_rp/authorized_keys");
+  char *ak2 = get("media/mmcblk0p1/apps/ionospotter_rp/authorized_keys");
   check("the key kept on the card", ak2 && pub && has(ak2, pub));
   g_free(ak2);
   check("the board's host keys kept on the card, and start.sh puts them back",
-        exists("media/mmcblk0p1/apps/skimmer_rp/hostkeys/ssh_host_ed25519_key") &&
-            exists("media/mmcblk0p1/apps/skimmer_rp/hostkeys/ssh_host_ed25519_key.pub"));
+        exists("media/mmcblk0p1/apps/ionospotter_rp/hostkeys/ssh_host_ed25519_key") &&
+            exists("media/mmcblk0p1/apps/ionospotter_rp/hostkeys/ssh_host_ed25519_key.pub"));
   ss = get("media/mmcblk0p1/start.sh");
   check("… start.sh restores them and restarts sshd only when they differ",
-        has(ss, "cmp -s $apps_dir/skimmer_rp/hostkeys/ssh_host_ed25519_key") && has(ss, "/etc/init.d/sshd restart"));
+        has(ss, "cmp -s $apps_dir/ionospotter_rp/hostkeys/ssh_host_ed25519_key") && has(ss, "/etc/init.d/sshd restart"));
   g_free(ss);
   check("the agent and its stop.sh on the card",
-        exists("media/mmcblk0p1/apps/skimmer_rp/skimmer-rp") && exists("media/mmcblk0p1/apps/skimmer_rp/stop.sh"));
-  check("the upload left nothing in /tmp", !exists("tmp/skimmer-rp.new"));
+        exists("media/mmcblk0p1/apps/ionospotter_rp/ionospotter-rp") && exists("media/mmcblk0p1/apps/ionospotter_rp/stop.sh"));
+  check("the upload left nothing in /tmp", !exists("tmp/ionospotter-rp.new"));
   log = get("mount.log");
   check("the card remounted rw, then ro", has(log, "remount,rw") && has(log, "remount,ro"));
   g_free(log);
@@ -377,13 +377,13 @@ int main(int argc, char **argv) {
   check("both IPs answer as the agent, idle",
         has(j, "{\"host\":\"127.0.0.4\",\"state\":\"idle\",\"agent\":true}") &&
             has(j, "{\"host\":\"127.0.0.5\",\"state\":\"idle\",\"agent\":true}") &&
-            has(j, "\"agent\":\"skimmer-rp 0.6\"") && has(j, "\"stock\":false"));
+            has(j, "\"agent\":\"ionospotter-rp 0.7\"") && has(j, "\"stock\":false"));
   g_free(j);
 
   check("status read", run_job(rp, SKIM_HD_RP_STATUS, NULL));
   j = skim_hd_rp_json(rp);
   check("… the agent's JSON, inst B on IN2 for RX2",
-        has(j, "\"status\":{\"agent\":\"0.6\"") && has(j, "\"status_age_s\":") && has(j, "\"sel\":2"));
+        has(j, "\"status\":{\"agent\":\"0.7\"") && has(j, "\"status_age_s\":") && has(j, "\"sel\":2"));
   g_free(j);
   SkimHdRpReadings rd;
   check("… its readings: the load (the sim has no FPGA sensor: NaN)",
@@ -403,7 +403,7 @@ int main(int argc, char **argv) {
   check("… the agent took them", has(j, "\"sel\":5") && !has(j, "\"sel\":2"));
   g_free(j);
   ss = get("media/mmcblk0p1/start.sh");
-  check("… and start.sh says sel=0x05,0x00", has(ss, "sel=0x05,0x00") && has(ss, "skimmer-for-linux"));
+  check("… and start.sh says sel=0x05,0x00", has(ss, "sel=0x05,0x00") && has(ss, "ionospotter"));
   g_free(ss);
 
   SkimHdRpArgs again = { 0 };
@@ -417,25 +417,25 @@ int main(int argc, char **argv) {
   ss = get("media/mmcblk0p1/start.sh");
   check("… and Pavel's bitstream (nothing asked otherwise)",
         has(ss, "bit=$apps_dir/sdr_receiver_hpsdr_122_88/sdr_receiver_hpsdr_122_88.bit") &&
-            !exists("media/mmcblk0p1/apps/skimmer_rp/skimmer_rp_122_88.bit"));
+            !exists("media/mmcblk0p1/apps/ionospotter_rp/ionospotter_rp_122_88.bit"));
   g_free(ss);
 
   /* the skimmer's own bitstream (docs/FPGA.md) */
   SkimHdRpArgs fp = { .fpga = 1 };
   check("install with the skimmer's bitstream", run_job(rp, SKIM_HD_RP_INSTALL, &fp));
-  char *bitc = get("media/mmcblk0p1/apps/skimmer_rp/skimmer_rp_122_88.bit");
+  char *bitc = get("media/mmcblk0p1/apps/ionospotter_rp/ionospotter_rp_122_88.bit");
   ss = get("media/mmcblk0p1/start.sh");
   check("… the bitstream on the card, start.sh loads it (Pavel's if it went missing)",
         bitc && strcmp(bitc, "a bitstream stand-in\n") == 0 &&
-            has(ss, "bit=$apps_dir/skimmer_rp/skimmer_rp_122_88.bit") && has(ss, "[ -f $bit ] ||") &&
-            has(ss, "sel=0x05,0x00") && !exists("tmp/skimmer_rp_122_88.bit.new"));
+            has(ss, "bit=$apps_dir/ionospotter_rp/ionospotter_rp_122_88.bit") && has(ss, "[ -f $bit ] ||") &&
+            has(ss, "sel=0x05,0x00") && !exists("tmp/ionospotter_rp_122_88.bit.new"));
   g_free(bitc);
   g_free(ss);
   check("status read", run_job(rp, SKIM_HD_RP_STATUS, NULL));
   j = skim_hd_rp_json(rp);
   check("… the board says so, the agent runs on it (skrf)",
-        has(j, "\"fpga\":\"skimmer\"") && has(j, "\"bitstream\":\"skrf\""));
-  if (!has(j, "\"bitstream\":\"skrf\"") || !has(j, "\"fpga\":\"skimmer\"")) { printf("     %s\n", j); }
+        has(j, "\"fpga\":\"ionospotter\"") && has(j, "\"bitstream\":\"skrf\""));
+  if (!has(j, "\"bitstream\":\"skrf\"") || !has(j, "\"fpga\":\"ionospotter\"")) { printf("     %s\n", j); }
   g_free(j);
   j = skim_hd_rp_status_block(rp);
   check("… Statistics' block names it, its slots and the ADC's peaks",
@@ -447,7 +447,7 @@ int main(int argc, char **argv) {
   SkimHdRpArgs keep = { 0 };
   check("a reinstall without a choice", run_job(rp, SKIM_HD_RP_INSTALL, &keep));
   ss = get("media/mmcblk0p1/start.sh");
-  check("… keeps the skimmer's bitstream", has(ss, "bit=$apps_dir/skimmer_rp/skimmer_rp_122_88.bit"));
+  check("… keeps the skimmer's bitstream", has(ss, "bit=$apps_dir/ionospotter_rp/ionospotter_rp_122_88.bit"));
   g_free(ss);
   SkimHdRpArgs stock = { .fpga = 2 };
   check("install with Pavel's bitstream again", run_job(rp, SKIM_HD_RP_INSTALL, &stock));
@@ -459,7 +459,7 @@ int main(int argc, char **argv) {
   ss = get("media/mmcblk0p1/start.sh");
   check("Pavel's start.sh is back, the backup and the agent gone",
         ss && strcmp(ss, pavel_start) == 0 && !exists("media/mmcblk0p1/start.sh.pavel") &&
-            !exists("media/mmcblk0p1/apps/skimmer_rp"));
+            !exists("media/mmcblk0p1/apps/ionospotter_rp"));
   g_free(ss);
   check("the agent stopped", !exists("agent.pid"));
   j = skim_hd_rp_json(rp);

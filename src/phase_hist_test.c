@@ -1,10 +1,10 @@
 /*
- * skimmer-phase-hist-test — the history of what phasing gave
+ * ionospotter-phase-hist-test — the history of what phasing gave
  * (headless/phase_hist.h): seconds summed into minute rows, minute rows
  * into quarter-hour rows, the rows read back for a window, kept across a
  * reopen, and a file of another layout set aside for a new one.
  *
- * Part of skimmer-for-linux. GPL-3.0-or-later.
+ * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include <glib.h>
 #include <glib/gstdio.h>
