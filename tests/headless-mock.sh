@@ -168,7 +168,9 @@ check "web: the FT8 palette is on the page" $?
 # running), periods decoded — the mock sends no JS8: nothing, no error
 [[ $(py 'd["js8"]["on"], d["js8"]["decoder"], d["js8"]["serve"], ",".join(x["band"] for x in d["js8"]["dials"]), ",".join(x["name"] for x in d["js8"]["submodes"])') == "True True True 20m,40m normal,fast,turbo,slow" ]]
 check "status: [js8] on, the decoder there (kept running), 20m and 40m, all four submodes" $?
-for _ in $(seq 40); do
+# up to 60 s: four submodes' periods on a slow or loaded machine (hra2 with
+# its turbo off, the AppImage's container) take longer than 20 s to reach 6
+for _ in $(seq 120); do
   jj=$(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; f=json.load(sys.stdin)['js8']; print(f['cycles'] >= 6, f['decodes'], f['error'])" 2>/dev/null)
   [[ $jj == "True "* ]] && break
   sleep 0.5
