@@ -74,6 +74,7 @@ engine_sources = [
   'src/engine/drtty_merge.c',  # DeepRTTY: e04's tokens, overlap merger, ITA2
   'src/engine/rtty_pairscan.c',# DeepRTTY: the pair finder (decode_rtty.c's, parameters)
   'src/engine/decode_rtty_deep.c', # the DeepRTTY engine (rtty:deep)
+  'src/engine/drtty_kws.c',    # DeepRTTY: calls on the posteriors in ITA2 code space
   'src/engine/callev.c',       # CW v4: the evidence extractor (voices, roles)
   'src/engine/cw_reader.c',    # neural over re-reader (TCN+CTC, pane-only)
   'src/engine/tone_split.c',   # per-channel carrier splitter (multi-signal)
@@ -424,6 +425,16 @@ ionospotter_drtty_stream_test = executable('ionospotter-drtty-stream-test',
   link_with : engine_lib,
 )
 test('drtty-stream', ionospotter_drtty_stream_test, timeout : 300)
+
+# Calls scored on DeepRTTY's posteriors in ITA2 code space (a lost shift
+# included) and the call reader against MASTER.SCP.
+ionospotter_drtty_callread_test = executable('ionospotter-drtty-callread-test',
+  ['src/drtty_callread_test.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+test('drtty-callread', ionospotter_drtty_callread_test, timeout : 60)
 
 executable('ionospotter-drtty-ref',
   ['src/drtty_ref_main.c'],
