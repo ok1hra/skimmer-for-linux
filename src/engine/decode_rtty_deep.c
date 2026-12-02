@@ -22,11 +22,16 @@
 #define WIN_IQ      (SKIM_DRTTY_IQ_WIN + SKIM_DRTTY_IQ_HOP * (WIN_FRAMES - 1)) /* 9624 */
 #define GRID        (2 * SKIM_DRTTY_IQ_HOP)     /* 12 IQ samples = one output frame */
 #define LEAD_S      1.0                         /* IQ before the acquisition     */
-#define FIRST_S     4.0                         /* the first window when this long */
 #define EDGE        1600                        /* the merger's edge guard (model samples) */
 #define TOL         (0.45 * 7.5 / 45.45 * SKIM_DRTTY_RATE)
 #define BREAK       "\xC2\xB7 "                 /* "· " an over's end, as RTTY's */
 #define CENTRE_LIM  (0.5 * SKIM_RTTY_DEEP_CHAN_HZ + 20.0)
+#define QUIET_S     10.0                        /* no new pair after a window read nothing, */
+#define QUIET_MAX_S 60.0                        /* … doubling while that repeats, to this    */
+#define REV_Q       20.0                        /* reversed tried on a pair this strong (13 dB) */
+#define POL_HZ      20.0                        /* a pair back within this keeps its polarity … */
+#define POL_S       600.0                       /* … this long */
+#define EMPTY_END   2                           /* windows of nothing in a row end a pair */
 
 static double  g_hop_s = 8.0;
 static GMutex  g_stats_lock;
@@ -34,8 +39,9 @@ static SkimRttyDeepStats g_stats;
 
 /* tunables (SKIM_DRTTY_*: the switches table) */
 typedef struct {
-  gboolean sync;
+  gboolean sync, debug;
   double   acq, rel, rel_s;
+  double   first_s;                 /* the first window this long after the acquisition */
 } Tune;
 static Tune  g_tune;
 static gsize g_tune_once;
@@ -51,9 +57,14 @@ static void tune_init(void) {
   if (!g_once_init_enter(&g_tune_once)) { return; }
   const char *s = g_getenv("SKIM_DRTTY_SYNC");
   g_tune.sync = s && *s && strcmp(s, "0") != 0;
+  const char *dbg = g_getenv("SKIM_DRTTY_DEBUG");
+  g_tune.debug = dbg && *dbg && strcmp(dbg, "0") != 0;
   g_tune.acq = env_d("SKIM_DRTTY_ACQ", 5.0, 1.5, 100.0);    /* weaker tone 7 dB over the median */
   g_tune.rel = env_d("SKIM_DRTTY_REL", 2.5, 1.0, 100.0);
   g_tune.rel_s = env_d("SKIM_DRTTY_REL_S", 3.0, 0.2, 30.0); /* the hangover */
+  /* 4 s: waiting for the hop (one window for a short over) cost more on
+   * JARTS 40 m — fewer windows, longer ones (1:47 against 1:38 CPU for 2 min) */
+  g_tune.first_s = env_d("SKIM_DRTTY_FIRST", 4.0, 2.0, 12.0);
   const double h = env_d("SKIM_DRTTY_HOP", 0.0, 4.0, 10.5);
   if (h > 0) { g_hop_s = h; }
   g_once_init_leave(&g_tune_once, 1);
@@ -89,13 +100,13 @@ typedef struct {
   gint     ref, dying;
   GMutex   lock;
   gboolean ready;
-  float   *logp[2];                /* normal, reversed (reversed only to elect) */
+  float   *logp;
   guint    T1;
 } Box;
 
 typedef struct {
   Box     *box;
-  float   *tile[2];                /* [T][13], normalised; [1] NULL unless electing */
+  float   *tile;                   /* [T][13], normalised */
   guint    T;
 } Job;
 
@@ -109,8 +120,7 @@ static Box *box_new(void) {
 static void box_unref(Box *b) {
   if (!b || !g_atomic_int_dec_and_test(&b->ref)) { return; }
   g_mutex_clear(&b->lock);
-  g_free(b->logp[0]);
-  g_free(b->logp[1]);
+  g_free(b->logp);
   g_free(b);
 }
 
@@ -125,32 +135,23 @@ static void job_run(gpointer data) {
   if (!g_atomic_int_get(&j->box->dying)) {
     const SkimDrttyNet *net = skim_drtty_net_shared(NULL);
     const guint T1 = skim_drtty_output_frames(j->T);
-    float *lp[2] = { NULL, NULL };
+    float *lp = g_new(float, (gsize)T1 * SKIM_DRTTY_CLASSES);
     const gint64 c0 = thread_cpu_ns();
-    guint runs = 0;
-    for (int k = 0; k < 2; k++) {
-      if (!j->tile[k]) { continue; }
-      lp[k] = g_new(float, (gsize)T1 * SKIM_DRTTY_CLASSES);
-      skim_drtty_net_run(net, j->tile[k], j->T, lp[k], SKIM_DCW4_ISA_AUTO);
-      runs++;
-    }
+    skim_drtty_net_run(net, j->tile, j->T, lp, SKIM_DCW4_ISA_AUTO);
     const gint64 dc = thread_cpu_ns() - c0;
     g_mutex_lock(&j->box->lock);
-    for (int k = 0; k < 2; k++) {
-      g_free(j->box->logp[k]);
-      j->box->logp[k] = lp[k];
-    }
+    g_free(j->box->logp);
+    j->box->logp = lp;
     j->box->T1 = T1;
     j->box->ready = TRUE;
     g_mutex_unlock(&j->box->lock);
     g_mutex_lock(&g_stats_lock);
-    g_stats.windows += runs;
+    g_stats.windows++;
     g_stats.cpu_ns += (guint64)dc;
     g_mutex_unlock(&g_stats_lock);
   }
   box_unref(j->box);
-  g_free(j->tile[0]);
-  g_free(j->tile[1]);
+  g_free(j->tile);
   g_free(j);
 }
 
@@ -168,12 +169,21 @@ typedef struct {
   gint64   last_end;                 /* the last window's end (IQ sample)   */
   gint64   rel_at;                   /* where the pair was let go           */
   int      polarity;                 /* −1 not chosen, 0 normal, 1 reversed */
+  int      last_pol;                 /* the last pair's: polarity, centre, until */
+  double   last_pol_hz;
+  gint64   last_pol_until;
+  gint64   quiet_until;              /* no new pair before this IQ sample   */
+  double   quiet_s;                  /* the next rest (doubles, text resets) */
+  gboolean tried_rev;                /* this pair: reversed tried already,  */
+  gboolean rev_trial;                /* … its first window in flight now,   */
+  guint    norm_hi;                  /* … against normal's sure tokens      */
+  guint    empty;                    /* windows of nothing in a row         */
   SkimDrttyMerge *merge;
   SkimDrttyIta2   ita2;
   guint32  wins;
 
   Box     *box;
-  gboolean inflight, in_elect, in_final;
+  gboolean inflight, in_final;
   gint64   in_s;                     /* the window in flight: first IQ sample */
   guint    in_T;
 
@@ -197,6 +207,8 @@ static gpointer deep_new(double rate) {
   d->ring_n = (guint)(RING_S * RATE);
   d->ring = g_new0(float complex, d->ring_n);
   d->polarity = -1;
+  d->last_pol = -1;
+  d->quiet_s = QUIET_S;
   d->outq = g_string_new(NULL);
   d->box = box_new();
   return d;
@@ -251,14 +263,13 @@ static void submit(Deep *d, gint64 end, gboolean final) {
   ring_copy(d, s, n, iq);
   const double centre = skim_rtty_pairscan_centre(d->ps);
   Job *j = g_new0(Job, 1);
-  const gboolean elect = d->polarity < 0;
-  j->tile[0] = make_tile(iq, n, centre, elect ? FALSE : d->polarity == 1, &j->T);
-  if (elect) { j->tile[1] = make_tile(iq, n, centre, TRUE, &j->T); }
+  /* a pair of no polarity yet is read normal (nearly every station);
+   * reversed only when that read nothing on a strong pair (collect) */
+  j->tile = make_tile(iq, n, centre, d->polarity == 1, &j->T);
   g_free(iq);
   g_atomic_int_inc(&d->box->ref);
   j->box = d->box;
   d->inflight = TRUE;
-  d->in_elect = elect;
   d->in_final = final;
   d->in_s = s;
   d->in_T = j->T;
@@ -270,17 +281,20 @@ static void submit(Deep *d, gint64 end, gboolean final) {
   }
 }
 
-/* a polarity's evidence: its confident tokens' summed score */
-static double polarity_score(const float *lp, guint T1) {
-  GArray *t = g_array_new(FALSE, FALSE, sizeof(SkimDrttyToken));
-  skim_drtty_tokens(lp, T1, 0, 0, t);
-  double s = 0;
-  for (guint i = 0; i < t->len; i++) {
-    const float p = g_array_index(t, SkimDrttyToken, i).score;
-    if (p > 0.5f) { s += p; }
-  }
-  g_array_free(t, TRUE);
-  return s;
+/* the tokens of a window above a score */
+static guint above(const GArray *tok, float p) {
+  guint n = 0;
+  for (guint i = 0; i < tok->len; i++) { n += g_array_index(tok, SkimDrttyToken, i).score > p; }
+  return n;
+}
+
+/* the pair's windows again from its start, in another polarity */
+static void restart_as(Deep *d, int polarity) {
+  d->polarity = polarity;
+  g_clear_pointer(&d->merge, skim_drtty_merge_free);
+  d->last_end = d->anchor;
+  d->wins = 0;
+  d->empty = 0;
 }
 
 static void put_char(Deep *d, char c, float score) {
@@ -305,7 +319,12 @@ static void take_tokens(Deep *d, GArray *done) {
   }
 }
 
+#define DBG(d, fmt, ...) do { if (g_tune.debug) { \
+    fprintf(stderr, "drtty %.0f Hz +%.0f t=%.1f: " fmt "\n", (d)->freq_hz, \
+            skim_rtty_pairscan_centre((d)->ps), (d)->total / RATE, __VA_ARGS__); } } while (0)
+
 static void episode_end(Deep *d) {
+  DBG(d, "end after %u windows, %s", d->wins, d->emitted ? "text" : "no text");
   if (d->merge) {
     GArray *done = g_array_new(FALSE, FALSE, sizeof(SkimDrttyToken));
     skim_drtty_merge_finish(d->merge, -1, done);
@@ -317,9 +336,15 @@ static void episode_end(Deep *d) {
     g_string_append(d->outq, BREAK);
     d->last_was_sp = TRUE;
   }
+  if (d->polarity >= 0) {             /* the station may come back: keep its polarity */
+    d->last_pol = d->polarity;
+    d->last_pol_hz = skim_rtty_pairscan_centre(d->ps);
+    d->last_pol_until = d->total + (gint64)(POL_S * RATE);
+  }
   d->emitted = FALSE;
   d->active = d->releasing = FALSE;
   d->polarity = -1;
+  d->empty = 0;
   count_pair(d, FALSE);
 }
 
@@ -330,17 +355,12 @@ static void collect(Deep *d) {
     g_mutex_unlock(&d->box->lock);
     return;
   }
-  float *lp[2] = { d->box->logp[0], d->box->logp[1] };
+  float *lp = d->box->logp;
   const guint T1 = d->box->T1;
-  d->box->logp[0] = d->box->logp[1] = NULL;
+  d->box->logp = NULL;
   d->box->ready = FALSE;
   g_mutex_unlock(&d->box->lock);
   d->inflight = FALSE;
-  int use = 0;                     /* the window ran in the pair's polarity */
-  if (d->in_elect && lp[1]) {
-    d->polarity = polarity_score(lp[1], T1) > polarity_score(lp[0], T1) ? 1 : 0;
-    use = d->polarity;
-  }
   if (!d->merge) {
     d->merge = skim_drtty_merge_new(EDGE, TOL);
     d->ita2 = (SkimDrttyIta2){ FALSE, TRUE };
@@ -348,15 +368,57 @@ static void collect(Deep *d) {
   GArray *tok = g_array_new(FALSE, FALSE, sizeof(SkimDrttyToken));
   GArray *done = g_array_new(FALSE, FALSE, sizeof(SkimDrttyToken));
   const gint64 start = 4 * d->in_s + 2 * SKIM_DRTTY_HOP;   /* frame 0's centre, model samples */
-  skim_drtty_tokens(lp[use], T1, start, d->wins++, tok);
+  skim_drtty_tokens(lp, T1, start, d->wins++, tok);
+  const guint ntok = tok->len, conf = above(tok, 0.5f), hi = above(tok, 0.9f);
+  DBG(d, "window %u polarity %d: %u tokens, %u over 0.5, %u over 0.9", d->wins - 1, d->polarity,
+      ntok, conf, hi);
   skim_drtty_merge_push(d->merge, start, (gint64)(d->in_T - 1) * SKIM_DRTTY_HOP,
                         (const SkimDrttyToken *)tok->data, tok->len, done);
   take_tokens(d, done);
   g_array_free(tok, TRUE);
   g_array_free(done, TRUE);
-  g_free(lp[0]);
-  g_free(lp[1]);
-  if (d->in_final) { episode_end(d); }
+  g_free(lp);
+  d->empty = conf ? 0 : d->empty + 1;
+  /* The polarity: a pair is read normal first (nearly every station). In
+   * the wrong polarity the network still finds tokens, but unsure ones —
+   * the right one reads nearly all over 0.9 (synthetic: 19 of 19 against 8
+   * of 16). A strong pair read so (or not at all) is tried reversed, and
+   * the polarity with more sure tokens is the pair's. */
+  if (d->rev_trial) {
+    d->rev_trial = FALSE;
+    if (hi <= d->norm_hi) {
+      DBG(d, "reversed no better (%u against %u): normal", hi, d->norm_hi);
+      restart_as(d, 0);
+      return;
+    }
+    DBG(d, "reversed (%u sure tokens against %u)", hi, d->norm_hi);
+  } else if (d->polarity < 0) {
+    if ((conf == 0 || hi < 0.8 * ntok) && !d->tried_rev && !d->in_final &&
+        skim_rtty_pairscan_q(d->ps) >= REV_Q) {
+      DBG(d, "%s", "unsure normal on a strong pair: trying reversed");
+      d->tried_rev = d->rev_trial = TRUE;
+      d->norm_hi = hi;
+      restart_as(d, 1);
+      return;
+    }
+    if (conf) {
+      d->polarity = 0;
+      d->quiet_s = QUIET_S;
+    }
+  }
+  if (d->in_final) {
+    episode_end(d);
+  } else if (!conf && !d->emitted) {
+    /* the network is the squelch: a pair it reads nothing in is not RTTY
+     * (or not readable) — let it go, and the channel rest a while */
+    DBG(d, "%s", "nothing read: let go");
+    d->polarity = -1;               /* not a station's polarity */
+    episode_end(d);
+    d->quiet_until = d->total + (gint64)(d->quiet_s * RATE);
+    d->quiet_s = MIN(2.0 * d->quiet_s, QUIET_MAX_S);
+  } else if (d->empty >= EMPTY_END) {
+    episode_end(d);                 /* the station stopped: no windows of silence */
+  }
 }
 
 static void schedule(Deep *d) {
@@ -371,7 +433,7 @@ static void schedule(Deep *d) {
   }
   const gint64 hop = MAX((gint64)GRID, (gint64)llround(g_hop_s * RATE / GRID) * GRID);
   if (d->last_end == d->anchor) {   /* the episode's first window */
-    if (d->total - d->anchor >= (gint64)(FIRST_S * RATE)) { submit(d, d->total, FALSE); }
+    if (d->total - d->anchor >= (gint64)(g_tune.first_s * RATE)) { submit(d, d->total, FALSE); }
   } else if (d->total - d->last_end >= hop) {
     submit(d, d->total, FALSE);
   }
@@ -395,14 +457,19 @@ static gboolean deep_process(gpointer state, const float *iq, guint n, SkimDecod
     d->releasing = TRUE;
     d->rel_at = ev_at;
   }
-  if (skim_rtty_pairscan_acquired(d->ps)) {
+  if (skim_rtty_pairscan_acquired(d->ps) && (d->active || d->total >= d->quiet_until)) {
     if (!d->active) {
       d->active = TRUE;
       d->anchor = MAX((gint64)0, MAX(ev_at - (gint64)(LEAD_S * RATE), d->total - (gint64)d->ring_n));
       d->last_end = d->anchor;
       d->wins = 0;
-      d->polarity = -1;
+      d->empty = 0;
+      d->tried_rev = d->rev_trial = FALSE;
+      d->polarity = d->last_pol >= 0 && d->total < d->last_pol_until &&
+                    fabs(skim_rtty_pairscan_centre(d->ps) - d->last_pol_hz) <= POL_HZ
+                        ? d->last_pol : -1;
       count_pair(d, TRUE);
+      DBG(d, "acquired, q %.1f", skim_rtty_pairscan_q(d->ps));
     }
     d->releasing = FALSE;          /* back before the last window: one episode */
   }

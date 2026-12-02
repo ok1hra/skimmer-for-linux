@@ -52,8 +52,12 @@ parameters — acquired at a weaker tone 7 dB over the median, the classic 9 dB;
 the channel's last 16 s of IQ kept; once a pair is acquired, windows of the last 12 s (from 1 s before the
 acquisition) every `[decode] rtty_deep_hop` s (4–10.5, default 8 — e04's; the merger needs two characters of
 overlap past both 0.5-s edge guards, so 10.67 at most), one more when the pair is let go; the tokens through the
-merger and one ITA2 decoder a pair. The first window runs both polarities and keeps the one whose confident
-tokens weigh more: the model does not read a reversed station (CER 82 % at −6 dB). Windows run on the worker pool
+merger and one ITA2 decoder a pair. The network is its own squelch: a pair whose first window reads no token
+over 0.5 is let go and the channel rests 10 s (doubling to 60 while it repeats); two empty windows in a row end a
+pair that read. The model does not read a reversed station (CER 82 % at −6 dB) — but in the wrong polarity it
+still finds tokens, unsure ones (synthetic: 8 of 16 over 0.9 against 19 of 19 right): a pair is read normal, and
+a strong one (13 dB) read unsure (under 80 % over 0.9) is tried reversed and keeps the polarity with more sure
+tokens; a pair back within 20 Hz in 10 min keeps its last. Windows run on the worker pool
 CW v4 uses (`nn_pool.c`, `[decode] v4_workers`), inline with `SKIM_DRTTY_SYNC=1` (replays, gates).
 
 Not built, on purpose: a hybrid with the classic decoder (Dan, 2026-12-02).
@@ -70,3 +74,15 @@ Not built, on purpose: a hybrid with the classic decoder (Dan, 2026-12-02).
   107 ms on AVX2 (SSE2 ~300, plain arrays ~790); 4 threads 19 windows/s — 156 stations at a window every 8 s,
   20 ms of CPU per station-second. An 8-s window 71 ms. JARTS 40 m held ~23 pairs at once (the classic engine,
   10 min): one busy band ≈ 0.5–1 core here, a 16-core desktop carries a contest on every band.
+- **JARTS 40 m, 10 min** (`g40m-rtty`, replay through the pipeline, the text extractor and the feed policy, hop
+  8 s): calls spotted — classic 40, DeepRTTY 46 (33 both; DeepRTTY's 13 more all in MASTER.SCP; the one call outside
+  it, GI3PXT, spotted by both). The 7 the classic engine spots alone are read by DeepRTTY too (2–10 decodes each)
+  but not spotted — the extractor's and the feed's part, for the evidence extractor (plan F7). CPU on one hra2
+  thread: classic 26 s (4 % of a core), DeepRTTY 370 s (0.62 of a core; 4394 windows, 1619 pairs, 752 let go by
+  the squelch).
+- **How the CPU came down** (2 min of the same slice, CPU on one thread): both polarities on every pair's first
+  window, the pair finder's 3-s hangover — 166 s (471 pairs, 268 that read nothing took half the windows); a 10-s
+  hangover — more (the windows run on through silence); the network as the squelch — 130 s; the polarity read
+  lazily, the rest doubling — 96 s; the first window at the hop instead of 4 s — 107 s (fewer, longer windows),
+  rejected. Acquiring at 9 dB (the classic engine's) instead of 7: 92 s, as many calls on 2 min — kept at 7, the
+  network reads below the classic engine's floor.

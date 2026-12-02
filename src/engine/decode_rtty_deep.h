@@ -12,9 +12,15 @@
  *                 every hop s (4…10.5, skim_decode_rtty_deep_set_hop), one
  *                 more when the pair is released; on the shared worker
  *                 pool (nn_pool.c), SKIM_DRTTY_SYNC=1 inline;
- *   polarity      the first window of a pair runs both ways (the mark on
- *                 the higher RF tone, as on the air, and reversed); the
- *                 one with the more confident tokens is the pair's;
+ *   squelch       the network itself: a pair whose first window reads no
+ *                 token over 0.5 is let go and the channel rests (10 s,
+ *                 doubling to 60 while that repeats); two windows of
+ *                 nothing in a row end a pair that did read;
+ *   polarity      read normal first (the mark on the higher RF tone, as on
+ *                 the air); a strong pair (13 dB) read unsure — under 80 %
+ *                 of its tokens over 0.9 — is tried reversed and keeps the
+ *                 polarity with more sure tokens; a pair back within 20 Hz
+ *                 in 10 min keeps its last;
  *   read-out      e04's tokens and overlap merger (drtty_merge.c), one
  *                 ITA2 decoder a pair (unshift on space; CR/LF a space).
  * Text leaves as the merger commits it — a hop or two behind the air.
