@@ -90,7 +90,7 @@ engine_deps = [glib_dep, gio_dep, lws_dep, wdsp_dep, fftw3f_dep, m_dep, dl_dep]
 
 # CW v4's network (src/engine/dcw4_kernel.h): e04's DeepCW v2 narrow model
 # as a hand-written forward pass, its weights built in (weights/dcw4.*).
-# The encoder (dcw4_encoder.inc) is compiled once per instruction set and
+# The encoder (conformer.inc) is compiled once per instruction set and
 # picked at run time: AVX2 + FMA in a library of its own (only that file
 # may hold AVX2 code), SSE2 (x86-64's baseline) and plain arrays beside the
 # loader. -ffp-contract=off: the front end must round as ONNX Runtime does.
