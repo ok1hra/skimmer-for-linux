@@ -57,6 +57,12 @@ guint64 skim_drtty_front_frames(const SkimDrttyFront *f);
  * tile [n][13] as magnitudes (not normalised). FALSE: not all in the ring. */
 gboolean skim_drtty_front_tile(const SkimDrttyFront *f, guint64 first, guint n, float *tile);
 
+/* The same frames from a stretch of IQ at once (a window): frame j from
+ * iq[6 j … 6 j + 24), the mixer's phase 0 at iq[0]; at most max_frames.
+ * tile [frames][13], magnitudes (not normalised); returns the frames. */
+guint skim_drtty_tile_from_iq(const float complex *iq, guint n, double centre_hz,
+                              gboolean reversed, guint max_frames, float *tile);
+
 /* e04's audio_to_spectrogram on real audio at 3200 S/s: frames
  * [1 + n / 24][13], magnitudes (not normalised); returns the frame count.
  * The reference for the tools (center=True, reflect padding by 64). */

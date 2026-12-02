@@ -69,8 +69,11 @@ engine_sources = [
   'src/engine/decode_cw_v4.c', # CW v4: DeepCW v2 narrow on the CPU (dcw4_*)
   'src/engine/dcw4_stitch.c',  # CW v4: e04's posterior stitcher
   'src/engine/dcw4_callread.c',# CW v4: CTC call reader against MASTER.SCP
+  'src/engine/nn_pool.c',     # the neural decoders' shared worker threads
   'src/engine/drtty_front.c',  # DeepRTTY: e04's spectrogram from a channel's IQ
   'src/engine/drtty_merge.c',  # DeepRTTY: e04's tokens, overlap merger, ITA2
+  'src/engine/rtty_pairscan.c',# DeepRTTY: the pair finder (decode_rtty.c's, parameters)
+  'src/engine/decode_rtty_deep.c', # the DeepRTTY engine (rtty:deep)
   'src/engine/callev.c',       # CW v4: the evidence extractor (voices, roles)
   'src/engine/cw_reader.c',    # neural over re-reader (TCN+CTC, pane-only)
   'src/engine/tone_split.c',   # per-channel carrier splitter (multi-signal)
@@ -411,6 +414,16 @@ ionospotter_drtty_front_test = executable('ionospotter-drtty-front-test',
   link_with : engine_lib,
 )
 test('drtty-front', ionospotter_drtty_front_test, timeout : 300)
+
+# The DeepRTTY engine's backend (decode_rtty_deep.c) on synthetic channels:
+# acquisition, windows, polarity, an over's end, ownership, noise.
+ionospotter_drtty_stream_test = executable('ionospotter-drtty-stream-test',
+  ['src/drtty_stream_test.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+test('drtty-stream', ionospotter_drtty_stream_test, timeout : 300)
 
 executable('ionospotter-drtty-ref',
   ['src/drtty_ref_main.c'],

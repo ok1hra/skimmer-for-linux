@@ -56,6 +56,15 @@ typedef enum {
   SKIM_CW_ENGINE_V4,
 } SkimCwEngine;
 
+/* The RTTY engine: the classic demodulator (decode_rtty.c, the default) or
+ * DeepRTTY, e04's network (decode_rtty_deep.c, docs/DEEPRTTY.md), which
+ * takes its own bank of 400 Hz spacing (800 S/s channels). CLASSIC stays 0,
+ * so a zeroed config keeps the classic engine. */
+typedef enum {
+  SKIM_RTTY_ENGINE_CLASSIC = 0,
+  SKIM_RTTY_ENGINE_DEEP,
+} SkimRttyEngine;
+
 /* Where the IQ comes from. TCI: a radio's TCI server (it owns the tuning;
  * spots go back to its panadapter, a station click tunes it). HPSDR: an
  * HPSDR Protocol 1 receiver the skimmer drives itself (Red Pitaya — see
@@ -82,6 +91,7 @@ typedef struct {
   gboolean    take_over;      /* HPSDR: start even when the radio is busy    */
   SkimPipelineMode mode;      /* decoded mode (default CW)                   */
   SkimCwEngine cw_engine;     /* CW engine (default v2; see SkimCwEngine)    */
+  SkimRttyEngine rtty_engine; /* RTTY engine (default classic)               */
   double      chan_bw_hz;     /* channel spacing (default 125 Hz CW,
                                * 250 Hz RTTY)                                */
   const char *dict_path;      /* optional MASTER.SCP; NULL = none            */

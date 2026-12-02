@@ -101,6 +101,18 @@ gboolean skim_drtty_front_tile(const SkimDrttyFront *f, guint64 first, guint n, 
   return TRUE;
 }
 
+guint skim_drtty_tile_from_iq(const float complex *iq, guint n, double centre_hz,
+                              gboolean reversed, guint max_frames, float *tile) {
+  if (n < WIN) { return 0; }
+  const guint frames = MIN((n - WIN) / HOP + 1, max_frames);
+  SkimDrttyFront *f = skim_drtty_front_new(frames);
+  skim_drtty_front_set_pair(f, centre_hz, reversed);
+  skim_drtty_front_push(f, iq, WIN + HOP * (frames - 1));
+  skim_drtty_front_tile(f, 0, frames, tile);
+  skim_drtty_front_free(f);
+  return frames;
+}
+
 /* ---- e04's reference front end (rtty_stream.py) ------------------------ */
 
 guint skim_drtty_spectrogram_ref(const float *audio, guint n, float *out) {

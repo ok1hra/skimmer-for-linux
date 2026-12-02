@@ -29,6 +29,7 @@
 #include "decode_deepcw.h"
 #include "decode_cw_v4.h"
 #include "decode_rtty.h"
+#include "decode_rtty_deep.h"
 #include "feed_fold.h"
 #include "oracle.h"
 #include "feed_gate.h"
@@ -181,6 +182,7 @@ static void hit_free_ops(GArray *ops) {
 struct _SkimPipeline {
   SkimPipelineConfig cfg;
   SkimCwEngine       cw_engine;        /* resolved once (config + env)     */
+  SkimRttyEngine     rtty_engine;      /* resolved once (config + env)     */
   char              *host;
   FILE              *wmap;             /* SKIM_DCW4_WTAP: "<path>.map", a
                                         * line per v4 word the extractor eats:
@@ -384,6 +386,26 @@ static SkimCwEngine cw_engine_pick(const SkimPipelineConfig *cfg) {
   return e;
 }
 
+/* The RTTY engine: the config's, SKIM_RTTY_ENGINE=classic|deep over it
+ * (replays, probes); DeepRTTY falls back to the classic engine only if its
+ * built-in network cannot load. Once, at pipeline_new. */
+static SkimRttyEngine rtty_engine_pick(const SkimPipelineConfig *cfg) {
+  SkimRttyEngine e = cfg->rtty_engine;
+  const char *env = g_getenv("SKIM_RTTY_ENGINE");
+  if (env && env[0]) {
+    if (g_ascii_strcasecmp(env, "classic") == 0)   { e = SKIM_RTTY_ENGINE_CLASSIC; }
+    else if (g_ascii_strcasecmp(env, "deep") == 0) { e = SKIM_RTTY_ENGINE_DEEP; }
+    else { g_warning("SKIM_RTTY_ENGINE=%s: unknown (classic|deep) — ignored", env); }
+  }
+  const char *why = NULL;
+  if (e == SKIM_RTTY_ENGINE_DEEP && !skim_decode_rtty_deep_available(&why)) {
+    g_warning("DeepRTTY not available (%s) — falling back to the classic RTTY engine",
+              why ? why : "?");
+    e = SKIM_RTTY_ENGINE_CLASSIC;
+  }
+  return e;
+}
+
 static const SkimDecodeBackend *cw_backend(const SkimPipeline *p) {
   switch (p->cw_engine) {
     case SKIM_CW_ENGINE_V1:     return skim_decode_cw();
@@ -397,12 +419,16 @@ static const SkimDecodeBackend *cw_backend(const SkimPipeline *p) {
 /* The pipeline's backend follows its configured mode. One process = one
  * backend per pipeline (per-channel states are not mixable). */
 static const SkimDecodeBackend *pipe_backend(const SkimPipeline *p) {
-  return p->cfg.mode == SKIM_PIPELINE_MODE_RTTY ? skim_decode_rtty()
-                                                : cw_backend(p);
+  if (p->cfg.mode == SKIM_PIPELINE_MODE_RTTY) {
+    return p->rtty_engine == SKIM_RTTY_ENGINE_DEEP ? skim_decode_rtty_deep() : skim_decode_rtty();
+  }
+  return cw_backend(p);
 }
 
 const char *skim_pipeline_cw_engine_name(const SkimPipeline *p) {
-  if (p->cfg.mode == SKIM_PIPELINE_MODE_RTTY) { return "rtty"; }
+  if (p->cfg.mode == SKIM_PIPELINE_MODE_RTTY) {
+    return p->rtty_engine == SKIM_RTTY_ENGINE_DEEP ? "rtty-deep" : "rtty";
+  }
   switch (p->cw_engine) {
     case SKIM_CW_ENGINE_V1:     return "cw-v1";
     case SKIM_CW_ENGINE_DEEPCW: return "deepcw";
@@ -492,6 +518,8 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
   SkimPipeline *p = g_new0(SkimPipeline, 1);
   p->cfg = *cfg;
   p->cw_engine = cw_engine_pick(cfg);
+  p->rtty_engine = cfg->mode == SKIM_PIPELINE_MODE_RTTY ? rtty_engine_pick(cfg)
+                                                       : SKIM_RTTY_ENGINE_CLASSIC;
   p->pairs = skim_rtty_pairs_ref(cfg->rtty_pairs);
   p->host = g_strdup(cfg->host ? cfg->host
                     : cfg->source == SKIM_PIPELINE_SOURCE_HPSDR ? "192.168.1.21"
@@ -502,6 +530,9 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
     p->cfg.chan_bw_hz =
         p->cfg.mode == SKIM_PIPELINE_MODE_RTTY ? 250.0 : 125.0;
   }
+  /* DeepRTTY reads 800 S/s channels: its bank is 400 Hz apart, whatever
+   * the caller asked for the classic engine */
+  if (p->rtty_engine == SKIM_RTTY_ENGINE_DEEP) { p->cfg.chan_bw_hz = SKIM_RTTY_DEEP_CHAN_HZ; }
   /* SKIM_TONE_FOCUS arms the splitter too (focus lives inside it): a lone
    * carrier gets a narrow slot on its own tone (~4 dB of envelope SNR on a
    * 125 Hz channel). Numeric values ≥ 5 pick the cutoff; "1" = 25 Hz.
