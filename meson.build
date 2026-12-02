@@ -99,14 +99,25 @@ dcw4_res = gnome.compile_resources('ionospotter-dcw4-weights',
   source_dir : 'weights',
   c_name : 'skim_dcw4_weights',
 )
+# The DeepRTTY engine's network (src/engine/drtty_kernel.h): e04's DeepRTTY
+# model the same way — the same encoder source with its own shapes
+# (drtty_cf.h), its weights built in (weights/drtty.*), in the same two
+# libraries.
+drtty_res = gnome.compile_resources('ionospotter-drtty-weights',
+  'weights/drtty.gresource.xml',
+  source_dir : 'weights',
+  c_name : 'skim_drtty_weights',
+)
 dcw4_x86_64 = host_machine.cpu_family() == 'x86_64'
 dcw4_avx2_lib = static_library('dcw4-avx2',
-  'src/engine/dcw4_enc_avx2.c',
+  ['src/engine/dcw4_enc_avx2.c', 'src/engine/drtty_enc_avx2.c'],
   c_args : dcw4_x86_64 ? ['-mavx2', '-mfma'] : [],
 )
 dcw4_lib = static_library('dcw4',
   ['src/engine/dcw4_kernel.c', 'src/engine/dcw4_enc_sse.c',
-   'src/engine/dcw4_enc_generic.c', dcw4_res],
+   'src/engine/dcw4_enc_generic.c', dcw4_res,
+   'src/engine/drtty_kernel.c', 'src/engine/drtty_enc_sse.c',
+   'src/engine/drtty_enc_generic.c', drtty_res],
   c_args : ['-ffp-contract=off'],
   dependencies : [glib_dep, gio_dep, m_dep],
   link_with : dcw4_avx2_lib,
@@ -326,6 +337,18 @@ ionospotter_dcw4_kernel_test = executable('ionospotter-dcw4-kernel-test',
 )
 test('dcw4-kernel', ionospotter_dcw4_kernel_test, timeout : 120)
 
+# The DeepRTTY network (drtty_kernel.h): the built-in blob, every encoder
+# against the plain-array one, all of them against ONNX Runtime's log-probs
+# of tests/drtty/ (tools/deeprtty_extract.py --fixture), the text read back.
+ionospotter_drtty_kernel_test = executable('ionospotter-drtty-kernel-test',
+  ['src/drtty_kernel_test.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+test('drtty-kernel', ionospotter_drtty_kernel_test,
+  args : [meson.current_source_dir() / 'tests' / 'drtty'], timeout : 300)
+
 # The web page's CW palette: the same network in JavaScript
 # (web/cw/deepcw-net.js) against the C kernel's plain-array encoder on
 # synthetic CW through the palette's own front end — the probabilities within
@@ -369,6 +392,13 @@ executable('ionospotter-dcw4-bench',
   dependencies : engine_deps,
   link_with : engine_lib,
 )
+executable('ionospotter-drtty-bench',
+  ['src/drtty_bench_main.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+
 
 # Tone splitter: offline gate — sideband immunity, Δf 50/30 Hz splits with
 # both texts copied, Δf 15 Hz contested, slot TTL collapse/re-engage, and the

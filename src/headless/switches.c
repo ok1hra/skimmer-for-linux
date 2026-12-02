@@ -54,6 +54,8 @@ static const struct { const char *name; SkimSwitchKind kind; } KNOWN[] = {
   { "SKIM_DCW4_BREAK", B },
   { "SKIM_DCW4_ISA", S }, { "SKIM_DCW4_WORKERS", S },
   { "SKIM_DCW4_DEBUG", D }, { "SKIM_DCW4_WTAP", D },
+  /* the DeepRTTY engine (drtty_kernel.c) */
+  { "SKIM_DRTTY_ISA", S },
   /* the evidence extractor (callev.c) */
   { "SKIM_EXTRACT", B }, { "SKIM_CALLEV_TRACE", D },
   /* RTTY, channels, the tone splitter */
