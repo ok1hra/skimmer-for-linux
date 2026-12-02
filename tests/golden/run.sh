@@ -38,9 +38,12 @@ mkdir -p "$OUT/cfg/ionospotter"
 cp "$G/scp/master.scp" "$OUT/cfg/ionospotter/"
 # SKIM_DCW4_ISA=generic: CW v4's encoders round differently (FMA, rcpps —
 # Intel against AMD), the plain-array one alike everywhere (docs/DEEPCW-V4.md)
-run() { env -i HOME="$OUT" PATH=/usr/bin:/bin XDG_CONFIG_HOME="$OUT/cfg" SKIM_DCW4_ISA=generic "$@"; }
+run() { env -i HOME="$OUT" PATH=/usr/bin:/bin XDG_CONFIG_HOME="$OUT/cfg" SKIM_DCW4_ISA=generic \
+             SKIM_DRTTY_ISA=generic "$@"; }
 
-# <output dir>:<slice>:<mode>[:pairs[:engine]] — CW on every slice; RTTY on the
+# <output dir>:<slice>:<mode>[:pairs[:engine[:to]]] — engine: the CW engine, or
+# for rtty the RTTY engine (classic, deep); to: replay only the first `to`
+# seconds (DeepRTTY on the plain-array encoder takes ~0.8 s a window). CW on every slice; RTTY on the
 # contest slice (g40m-rtty, JARTS) and on a 20 m evening with an RTTY net
 # (text, no spots); CW on the contest slice too: what CW makes of a band
 # full of FSK — and, with "pairs", CW kept off the RTTY pairs an RTTY
@@ -51,16 +54,19 @@ IQ=(g20m-day:g20m-day:cw g20m-eve:g20m-eve:cw g30m-day:g30m-day:cw
     pairs-g40m-rtty:g40m-rtty:cw:pairs
     v3-g20m-day:g20m-day:cw::v3 v3-g20m-eve:g20m-eve:cw::v3 v3-g30m-day:g30m-day:cw::v3
     v3-g40m-night:g40m-night:cw::v3 v3-g40m-rtty:g40m-rtty:cw::v3
-    v4-g20m-day:g20m-day:cw::v4 v4-g40m-night:g40m-night:cw::v4)
+    v4-g20m-day:g20m-day:cw::v4 v4-g40m-night:g40m-night:cw::v4
+    deep-g40m-rtty:g40m-rtty:rtty::deep:90)
 BANDS=(160m 80m 40m 30m 20m 17m 15m 40m-rtty)
 
 # IQ → channelizer → CW v2, v3 or v4 / RTTY → extractor → station table → feed
 # (stderr feed:)
 for job in "${IQ[@]}"; do
-  IFS=: read -r d s mode pairs engine <<< "$job"
+  IFS=: read -r d s mode pairs engine to <<< "$job"
   mkdir -p "$OUT/$d"
   ln -s "$G/$s.cf32" "$G/$s.cf32.meta" "$OUT/$d/"
-  ( run SKIM_MODE=$mode SKIM_CW_ENGINE=${engine:-v2} SKIM_REPLAY_RTTY_PAIRS=${pairs:+1} SKIM_REPLAY_FEED=new \
+  if [[ $mode == rtty ]]; then eng=(SKIM_RTTY_ENGINE=${engine:-classic} SKIM_CW_ENGINE=v2)
+  else eng=(SKIM_CW_ENGINE=${engine:-v2}); fi
+  ( run SKIM_MODE=$mode "${eng[@]}" ${to:+SKIM_REPLAY_TO=$to} SKIM_REPLAY_RTTY_PAIRS=${pairs:+1} SKIM_REPLAY_FEED=new \
       "$REPLAY" "$OUT/$d/$s.cf32" \
       > "$OUT/$d/out.raw" 2> "$OUT/$d/feed.txt"
     # paths and wall time are the only run-dependent bytes
