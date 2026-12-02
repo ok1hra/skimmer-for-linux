@@ -264,6 +264,11 @@ library:
   servers never started, until a reboot. Not deleted when the uninstall's
   own session came in on `mvl0`'s address (that would cut it). If his
   servers still do not come up, the job says to reboot the board.
+  Verified live on rp-f08908, 2026-12-02 00:59Z: Uninstall (`--take-over`,
+  IonoSpotter on eth0 and SkimSrv on mvl0 streaming) done in 2 s, no process
+  in state D, his two servers up, mvl0 back on 192.168.1.71 by DHCP, the
+  board's load 0.5; IonoSpotter back on his server within 1 s; Install again
+  (take_over) — agent 0.7 on both IPs, both clients streaming.
 - **Inputs** (`sel`): live through `ctl sel`, and into start.sh's `sel=`
   when kept.
 - **Status**: `ctl status` every 10 s while the agent runs the board.
