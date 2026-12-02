@@ -69,6 +69,8 @@ engine_sources = [
   'src/engine/decode_cw_v4.c', # CW v4: DeepCW v2 narrow on the CPU (dcw4_*)
   'src/engine/dcw4_stitch.c',  # CW v4: e04's posterior stitcher
   'src/engine/dcw4_callread.c',# CW v4: CTC call reader against MASTER.SCP
+  'src/engine/drtty_front.c',  # DeepRTTY: e04's spectrogram from a channel's IQ
+  'src/engine/drtty_merge.c',  # DeepRTTY: e04's tokens, overlap merger, ITA2
   'src/engine/callev.c',       # CW v4: the evidence extractor (voices, roles)
   'src/engine/cw_reader.c',    # neural over re-reader (TCN+CTC, pane-only)
   'src/engine/tone_split.c',   # per-channel carrier splitter (multi-signal)
@@ -399,6 +401,23 @@ executable('ionospotter-drtty-bench',
   link_with : engine_lib,
 )
 
+# e04's rtty_stream.py on our code: a 3200 S/s recording through e04's front
+# end, our kernel and merger (tools/deeprtty-ref/compare.sh holds it to the
+# Python with ONNX Runtime).
+ionospotter_drtty_front_test = executable('ionospotter-drtty-front-test',
+  ['src/drtty_front_test.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+test('drtty-front', ionospotter_drtty_front_test, timeout : 300)
+
+executable('ionospotter-drtty-ref',
+  ['src/drtty_ref_main.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
 
 # Tone splitter: offline gate — sideband immunity, Δf 50/30 Hz splits with
 # both texts copied, Δf 15 Hz contested, slot TTL collapse/re-engage, and the
