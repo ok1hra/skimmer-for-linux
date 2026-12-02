@@ -1,7 +1,10 @@
 /* ionospotter-callev-replay — the evidence extractor (callev.c) over a word dump.
  *
- *   ionospotter-callev-replay [--preset fast|balanced|strict] [--scp FILE] DIR
+ *   ionospotter-callev-replay [--preset fast|balanced|strict] [--rtty] [--scp FILE] DIR
  *
+ * --rtty: DeepRTTY's words (SKIM_DRTTY_WTAP's dump) in the extractor's RTTY
+ * mode (skim_callev_new_rtty); a dump whose words say "nc":33 is taken so
+ * anyway.
  * DIR holds a replay's SKIM_DCW4_WTAP dump: words.wtap (a JSON line a v4
  * word) and words.wtap.map (stream µs, wall µs, slot, Hz, id — a line a word
  * the extractor ate, in that order). The words go in as the pipeline hands
@@ -57,21 +60,22 @@ static void on_spot(const SkimCallevSpot *s, gpointer user) {
 
 int main(int argc, char **argv) {
   const char *preset_s = "balanced", *scp = NULL;
-  gboolean proto = FALSE;
+  gboolean proto = FALSE, rtty = FALSE;
   const char *dir = NULL;
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--preset") == 0 && i + 1 < argc) { preset_s = argv[++i]; }
     else if (strcmp(argv[i], "--scp") == 0 && i + 1 < argc) { scp = argv[++i]; }
     else if (strcmp(argv[i], "--proto-dedup") == 0) { proto = TRUE; }
+    else if (strcmp(argv[i], "--rtty") == 0) { rtty = TRUE; }
     else if (argv[i][0] != '-' && !dir) { dir = argv[i]; }
     else {
-      g_printerr("usage: ionospotter-callev-replay [--preset fast|balanced|strict] [--scp FILE] [--proto-dedup] DIR\n");
+      g_printerr("usage: ionospotter-callev-replay [--preset fast|balanced|strict] [--rtty] [--scp FILE] [--proto-dedup] DIR\n");
       return 2;
     }
   }
   SkimCallevPreset preset;
   if (!dir || !skim_callev_preset_parse(preset_s, &preset)) {
-    g_printerr("usage: ionospotter-callev-replay [--preset fast|balanced|strict] [--scp FILE] [--proto-dedup] DIR\n");
+    g_printerr("usage: ionospotter-callev-replay [--preset fast|balanced|strict] [--rtty] [--scp FILE] [--proto-dedup] DIR\n");
     return 2;
   }
   char *scp_def = g_build_filename(g_get_user_config_dir(), "ionospotter", "master.scp", NULL);
@@ -121,6 +125,7 @@ int main(int argc, char **argv) {
     MapRec *m = g_hash_table_lookup(map, &id);
     if (!m) { g_string_truncate(buf, 0); continue; }
     SkimCallevWord *w = skim_callev_word_parse(l);
+    if (w && w->nc == 33) { rtty = TRUE; }
     if (!w) { g_string_truncate(buf, 0); continue; }
     w->te = m->te;
     w->t0 = m->te - w->d0;
@@ -160,7 +165,8 @@ int main(int argc, char **argv) {
   g_array_unref(recs);
   qsort(keep->data, keep->len, sizeof(Rec), rec_te);
 
-  SkimCallev *x = skim_callev_new(preset, on_spot, NULL);
+  SkimCallev *x = rtty ? skim_callev_new_rtty(preset, on_spot, NULL)
+                       : skim_callev_new(preset, on_spot, NULL);
   SkimCallevWord **batch = g_new(SkimCallevWord *, keep->len ? keep->len : 1);
   for (guint i = 0; i < keep->len;) {
     guint n = 0;

@@ -28,6 +28,7 @@
 #include "engine/callsign.h"
 #include "engine/dcw4_callread.h"
 #include "engine/dcw4_kernel.h"
+#include "engine/drtty_kws.h"
 
 static int fails;
 
@@ -73,6 +74,65 @@ static SkimCallevWord *word(const char *text, double t0, double off, double lvl,
   w->t1 = t0 + (4.0 * (n - 1) + 1) / 31.25;
   w->te = te;
   return w;
+}
+
+/* one DeepRTTY word: its ITA2 codes (as sent, shifts included; drop a
+ * FIGS to lose it), each code 2 sure frames of 4, the printed text given */
+static SkimCallevWord *rword(const char *text, const char *sent, gboolean lose_figs, double t0,
+                             double off, double lvl) {
+  guint8 codes[40];
+  guint nc = skim_drtty_ita2_codes(sent, FALSE, codes, 40);
+  if (lose_figs) {
+    guint k = 0;
+    for (guint i = 0; i < nc; i++) { if (codes[i] != 27) { codes[k++] = codes[i]; } }
+    nc = k;
+  }
+  SkimCallevWord *w = skim_callev_word_new();
+  w->nc = 33;
+  w->fps = 66.667;
+  g_strlcpy(w->text, text, sizeof w->text);
+  guint n = 0;
+  for (guint i = 0; i < nc && n < strlen(text); i++) {
+    if (codes[i] == 27 || codes[i] == 31) { continue; }     /* a shift prints nothing */
+    w->cs[2 * n] = (gint32)(4 * i);
+    w->cs[2 * n + 1] = (gint32)(4 * i + 1);
+    w->cl[n] = lvl;
+    w->co[n] = off;
+    n++;
+  }
+  w->n = n;
+  w->r0 = -4;
+  w->nrows = 4 + 4 * nc + 4;
+  w->q = g_new(guint8, (gsize)w->nrows * 33);
+  for (guint r = 0; r < w->nrows; r++) {
+    guint8 *q = w->q + (gsize)r * 33;
+    memset(q, 120, 33);
+    const int f = (int)r - 4;
+    q[f >= 0 && f % 4 < 2 && (guint)(f / 4) < nc ? codes[f / 4] : 32] = 0;
+  }
+  w->fhz = 7045000.0;
+  w->hz = w->fhz;
+  w->off = off;
+  w->lvl = lvl;
+  w->flo = lvl - 25.0;
+  w->t0 = t0;
+  w->t1 = t0 + (4.0 * (nc - 1) + 1) / 66.667;
+  w->te = w->t1 + 3.0;
+  /* the decoder's call reader on the word's rows, as decode_rtty_deep.c
+   * runs it (its fix) */
+  float *fr = g_new(float, (gsize)w->nrows * 33);
+  for (guint i = 0; i < w->nrows * 33; i++) { fr[i] = -(float)w->q[i] / 4.0f; }
+  SkimDrttyCallreadConfig cc;
+  skim_drtty_callread_config_default(&cc);
+  SkimDrttyCallreadResult res;
+  if (skim_drtty_callread(&cc, fr, w->nrows, text, &res)) { g_strlcpy(w->fix, res.call, sizeof w->fix); }
+  g_free(fr);
+  return w;
+}
+
+static void rsay(SkimCallev *x, const char *text, double t0, double off, double lvl) {
+  SkimCallevWord *w = rword(text, text, FALSE, t0, off, lvl);
+  skim_callev_feed(x, &w, 1);
 }
 
 typedef struct { GPtrArray *calls; } Got;
@@ -188,6 +248,67 @@ static void synthetic(const char *dir) {
   g_ptr_array_unref(got.calls);
 }
 
+/* RTTY's mode (skim_callev_new_rtty) on DeepRTTY's words */
+static void synthetic_rtty(const char *dir) {
+  char *scp = g_build_filename(dir, "master.scp", NULL);
+  g_file_set_contents(scp, "# gate\nJA1ABC\nJA1ABD\nDL5XYZ\nOK1HRA\n", -1, NULL);
+  check(skim_callsign_dict_load(scp, NULL), "RTTY: a MASTER.SCP of four calls");
+  g_free(scp);
+  Got got = { g_ptr_array_new_with_free_func(g_free) };
+
+  printf("=== RTTY: a runner calling CQ (\"CQ TEST JA1ABC JA1ABC\")\n");
+  SkimCallev *x = skim_callev_new_rtty(SKIM_CALLEV_BALANCED, on_spot, &got);
+  double t = 1000.0;
+  for (int cyc = 0; cyc < 2; cyc++) {
+    const double c0 = t + 15.0 * cyc;
+    rsay(x, "CQ", c0, 0, -60);
+    rsay(x, "TEST", c0 + 0.6, 0, -60);
+    rsay(x, "JA1ABC", c0 + 1.5, 0, -60);
+    rsay(x, "JA1ABC", c0 + 3.0, 0, -60);
+  }
+  rsay(x, "OK1HRA", t + 100, 300, -70);
+  check(count(&got, "JA1ABC") == 1, "JA1ABC, the runner: spotted");
+  skim_callev_free(x);
+
+  printf("=== RTTY: a pileup — the caller answers, the runner gives him 599\n");
+  g_ptr_array_set_size(got.calls, 0);
+  x = skim_callev_new_rtty(SKIM_CALLEV_BALANCED, on_spot, &got);
+  t = 2000.0;
+  for (int cyc = 0; cyc < 3; cyc++) {
+    const double c0 = t + 20.0 * cyc;
+    rsay(x, "TEST", c0, 0, -60);
+    rsay(x, "JA1ABC", c0 + 0.8, 0, -60);
+    rsay(x, "DL5XYZ", c0 + 3.0, 25, -50);      /* another voice */
+    rsay(x, "DL5XYZ", c0 + 5.0, 0, -60);       /* the runner: "DL5XYZ 599 015" */
+    rsay(x, "599", c0 + 6.0, 0, -60);
+    rsay(x, "015", c0 + 6.8, 0, -60);
+    rsay(x, "TU", c0 + 10.0, 25, -50);
+  }
+  rsay(x, "OK1HRA", t + 100, 300, -70);
+  check(count(&got, "DL5XYZ") == 0, "DL5XYZ, a caller: never spotted");
+  check(count(&got, "JA1ABC") == 1, "JA1ABC, the runner: spotted");
+  skim_callev_free(x);
+
+  printf("=== RTTY: the runner's FIGS lost — the text reads JAQABC, the reader JA1ABC\n");
+  g_ptr_array_set_size(got.calls, 0);
+  x = skim_callev_new_rtty(SKIM_CALLEV_BALANCED, on_spot, &got);
+  t = 3000.0;
+  for (int cyc = 0; cyc < 2; cyc++) {
+    const double c0 = t + 15.0 * cyc;
+    rsay(x, "CQ", c0, 0, -60);
+    rsay(x, "TEST", c0 + 0.6, 0, -60);
+    SkimCallevWord *w = rword("JAQABC", "JA1ABC", TRUE, c0 + 1.5, 0, -60);
+    skim_callev_feed(x, &w, 1);
+    w = rword("JAQABC", "JA1ABC", TRUE, c0 + 3.0, 0, -60);
+    skim_callev_feed(x, &w, 1);
+  }
+  rsay(x, "OK1HRA", t + 100, 300, -70);
+  check(count(&got, "JA1ABC") == 1 && count(&got, "JAQABC") == 0,
+        "JA1ABC spotted, JAQABC never");
+  skim_callev_free(x);
+  g_ptr_array_unref(got.calls);
+}
+
 /* the fixture: ionospotter-callev-replay's lines, byte for byte */
 static int fixture(const char *tool) {
   const char *root = g_getenv("SKIM_CALLEV_FIXTURE");
@@ -226,6 +347,7 @@ static int fixture(const char *tool) {
 int main(int argc, char **argv) {
   char *dir = g_dir_make_tmp("callev-XXXXXX", NULL);
   synthetic(dir);
+  synthetic_rtty(dir);
   char *scp = g_build_filename(dir, "master.scp", NULL);
   g_unlink(scp);
   g_free(scp);
