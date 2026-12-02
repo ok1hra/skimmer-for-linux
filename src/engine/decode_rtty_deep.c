@@ -12,6 +12,7 @@
 
 #include "drtty_front.h"
 #include "drtty_kernel.h"
+#include "drtty_kws.h"
 #include "drtty_merge.h"
 #include "nn_pool.h"
 #include "rtty_pairscan.h"
@@ -34,6 +35,71 @@
 #define EMPTY_END   2                           /* windows of nothing in a row end a pair */
 
 static double  g_hop_s = 8.0;
+
+/* ---- words for the evidence extractor (and SKIM_DRTTY_WTAP's dump) ------------ */
+
+#define WORDS_TTL_S 60
+#define KEEP_WIN    4                           /* windows' rows kept for words */
+#define WMAX        32                          /* characters of a word kept    */
+static GMutex      g_words_lock;
+static gint        g_words_on;
+static GHashTable *g_words;                     /* id → Parked                  */
+static guint64     g_word_id;
+static FILE       *g_wtap;
+static gsize       g_wtap_once;
+
+typedef struct {
+  SkimCallevWord *w;
+  gint64          at;
+} Parked;
+
+static void parked_free(gpointer p) {
+  Parked *k = p;
+  skim_callev_word_free(k->w);
+  g_free(k);
+}
+
+void skim_decode_rtty_deep_words(gboolean on) {
+  g_mutex_lock(&g_words_lock);
+  if (on) {
+    g_words_on++;
+    if (!g_words) { g_words = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, parked_free); }
+  } else if (g_words_on > 0) {
+    g_words_on--;
+  }
+  g_mutex_unlock(&g_words_lock);
+}
+
+SkimCallevWord *skim_decode_rtty_deep_take_word(guint64 id) {
+  SkimCallevWord *w = NULL;
+  g_mutex_lock(&g_words_lock);
+  if (g_words && id) {
+    gint64 k = (gint64)id;
+    Parked *pk = g_hash_table_lookup(g_words, &k);
+    if (pk) {
+      w = pk->w;
+      pk->w = NULL;
+      g_hash_table_remove(g_words, &k);
+    }
+  }
+  g_mutex_unlock(&g_words_lock);
+  return w;
+}
+
+/* SKIM_DRTTY_WTAP=FILE: every word's record, a JSON line with its id (the
+ * evidence extractor's replay reads it, as CW v4's SKIM_DCW4_WTAP) */
+static gboolean wtap_on(void) {
+  if (g_once_init_enter(&g_wtap_once)) {
+    const char *p = g_getenv("SKIM_DRTTY_WTAP");
+    if (p && *p) { g_wtap = fopen(p, "w"); }
+    g_once_init_leave(&g_wtap_once, 1);
+  }
+  return g_wtap != NULL;
+}
+
+static gboolean words_wanted(void) {
+  return wtap_on() || g_atomic_int_get(&g_words_on) > 0;
+}
 static GMutex  g_stats_lock;
 static SkimRttyDeepStats g_stats;
 
@@ -157,6 +223,20 @@ static void job_run(gpointer data) {
 
 /* ---- a channel ------------------------------------------------------------------ */
 
+/* what leaves the decoder in one process() call: a word with its space (and
+ * its record when words are wanted), or an over's break mark */
+typedef struct {
+  char   text[SKIM_DECODE_TEXT_MAX];
+  double conf;
+  char  *rec;                        /* the record's fields, JSON, or NULL  */
+} Unit;
+
+static void unit_free(Unit *u) {
+  if (!u) { return; }
+  g_free(u->rec);
+  g_free(u);
+}
+
 typedef struct {
   gboolean          ok;              /* the rate is 800 S/s                 */
   SkimRttyPairScan *ps;
@@ -187,10 +267,18 @@ typedef struct {
   gint64   in_s;                     /* the window in flight: first IQ sample */
   guint    in_T;
 
-  GString *outq;                     /* text not yet handed out             */
-  gboolean emitted, last_was_sp, counted;
-  double   conf_sum;
-  guint    conf_n;
+  GQueue   units;                    /* Unit*: words (and break marks) out  */
+  /* the windows' rows, for the words' records: id, first frame's model
+   * sample, frames, log-probs */
+  struct { guint32 id; gint64 start; guint T1; float *lp; } wr[KEEP_WIN];
+  guint    wr_next;
+  guint32  win_seq;                  /* every window's own number (never reset) */
+  /* the word being read: printed characters and their tokens */
+  char     wch[WMAX];
+  SkimDrttyToken wtok[WMAX];
+  guint    wn;
+  double   wconf;
+  gboolean emitted, counted;
   double   freq_hz;
 } Deep;
 
@@ -209,7 +297,7 @@ static gpointer deep_new(double rate) {
   d->polarity = -1;
   d->last_pol = -1;
   d->quiet_s = QUIET_S;
-  d->outq = g_string_new(NULL);
+  g_queue_init(&d->units);
   d->box = box_new();
   return d;
 }
@@ -226,7 +314,8 @@ static void deep_free(gpointer state) {
   }
   skim_rtty_pairscan_free(d->ps);
   skim_drtty_merge_free(d->merge);
-  g_string_free(d->outq, TRUE);
+  g_queue_clear_full(&d->units, (GDestroyNotify)unit_free);
+  for (guint i = 0; i < KEEP_WIN; i++) { g_free(d->wr[i].lp); }
   g_free(d->ring);
   g_free(d);
 }
@@ -297,25 +386,143 @@ static void restart_as(Deep *d, int polarity) {
   d->empty = 0;
 }
 
-static void put_char(Deep *d, char c, float score) {
+/* The rows a word is read on: the newest window that holds all of it (its
+ * first and last characters with a margin inside its frames) — a word
+ * whose end came from the next window would otherwise end on rows that are
+ * not there; else the window of its first character. */
+static const float *rows_of(const Deep *d, const SkimDrttyToken *tk, guint n, guint32 *win,
+                            gint64 *start, guint *T1) {
+  const float *best = NULL;
+  guint32 bid = 0;
+  for (guint i = 0; i < KEEP_WIN; i++) {
+    if (!d->wr[i].lp) { continue; }
+    const gint64 s = d->wr[i].start, e = s + (gint64)(d->wr[i].T1 - 1) * SKIM_DRTTY_OUT_HOP;
+    const gint64 m = 4 * SKIM_DRTTY_OUT_HOP;
+    const gboolean holds = tk[0].sample - m >= s && tk[n - 1].sample + m <= e;
+    const gboolean first = d->wr[i].id == tk[0].window;
+    if ((holds && (!best || d->wr[i].id > bid)) || (!best && first)) {
+      best = d->wr[i].lp;
+      bid = d->wr[i].id;
+      *start = s;
+      *T1 = d->wr[i].T1;
+    }
+  }
+  *win = bid;
+  return best;
+}
+
+/* the word's record (callev.c skim_callev_word_parse): its characters'
+ * frames and the network's rows in the window of its first character */
+static char *word_record(const Deep *d, const char *txt, const SkimDrttyToken *tk, guint n) {
+  if (n == 0) { return NULL; }
+  gint64 ws = 0;
+  guint T1 = 0;
+  guint32 win = 0;
+  const float *lp = rows_of(d, tk, n, &win, &ws, &T1);
+  if (!lp) { return NULL; }
+  gint64 f0[WMAX], f1[WMAX];
+  for (guint i = 0; i < n; i++) {
+    if (tk[i].window == win) {
+      f0[i] = tk[i].frame0;
+      f1[i] = tk[i].frame1;
+    } else {                         /* read in another window: its time, its run's length */
+      const gint64 c = (tk[i].sample - ws) / SKIM_DRTTY_OUT_HOP;
+      const gint64 h = ((gint64)tk[i].frame1 - tk[i].frame0) / 2;
+      f0[i] = c - h;
+      f1[i] = c + h;
+    }
+  }
+  const gint64 F = f0[0], r_lo = F - 4, r_hi = f1[n - 1] + 4;
+  const guint nrows = (guint)(r_hi - r_lo + 1);
+  guint8 *q = g_new(guint8, (gsize)nrows * SKIM_DRTTY_CLASSES);
+  float *fr = g_new(float, (gsize)nrows * SKIM_DRTTY_CLASSES);
+  for (guint r = 0; r < nrows; r++) {
+    const gint64 f = r_lo + r;
+    for (guint k = 0; k < SKIM_DRTTY_CLASSES; k++) {
+      const gboolean in = f >= 0 && f < (gint64)T1;
+      const float v = in ? lp[(gsize)f * SKIM_DRTTY_CLASSES + k] : (k == SKIM_DRTTY_BLANK ? 0.0f : -30.0f);
+      fr[(gsize)r * SKIM_DRTTY_CLASSES + k] = v;
+      q[(gsize)r * SKIM_DRTTY_CLASSES + k] = in ? (guint8)CLAMP(lround(-4.0 * v), 0, 254) : 255;
+    }
+  }
+  /* the call reader: a dictionary call the rows hold better (JAQABC → JA1ABC) */
+  char fix[16] = "";
+  SkimDrttyCallreadConfig cc;
+  skim_drtty_callread_config_default(&cc);
+  SkimDrttyCallreadResult res;
+  if (skim_drtty_callread(&cc, fr, nrows, txt, &res)) { g_strlcpy(fix, res.call, sizeof fix); }
+  g_free(fr);
+  const double now = 4.0 * (double)d->total;      /* model samples */
+  char b0[G_ASCII_DTOSTR_BUF_SIZE], b1[G_ASCII_DTOSTR_BUF_SIZE], bf[G_ASCII_DTOSTR_BUF_SIZE],
+       bo[G_ASCII_DTOSTR_BUF_SIZE], bl[G_ASCII_DTOSTR_BUF_SIZE];
+  const double lvl = skim_rtty_pairscan_level(d->ps);
+  GString *r = g_string_new(NULL);
+  g_string_append_printf(r, "\"d0\":%s,\"d1\":%s,\"w\":\"%s\",\"fix\":\"%s\",\"fhz\":%s",
+      g_ascii_formatd(b0, sizeof b0, "%.3f", (now - (double)tk[0].sample) / SKIM_DRTTY_RATE),
+      g_ascii_formatd(b1, sizeof b1, "%.3f", (now - (double)tk[n - 1].sample) / SKIM_DRTTY_RATE),
+      txt, fix, g_ascii_formatd(bf, sizeof bf, "%.1f", d->freq_hz));
+  g_string_append(r, ",\"cs\":[");
+  for (guint i = 0; i < n; i++) {
+    g_string_append_printf(r, "%s%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT, i ? "," : "", f0[i] - F, f1[i] - F);
+  }
+  g_string_append_printf(r, "],\"off\":%s,\"lvl\":%s,\"nc\":%d,\"fps\":66.667,\"r0\":-4",
+      g_ascii_formatd(bo, sizeof bo, "%.1f", skim_rtty_pairscan_centre(d->ps)),
+      lvl > 0 ? g_ascii_formatd(bl, sizeof bl, "%.1f", 10.0 * log10(lvl)) : "null",
+      SKIM_DRTTY_CLASSES);
+  gchar *b64 = g_base64_encode(q, (gsize)nrows * SKIM_DRTTY_CLASSES);
+  g_string_append_printf(r, ",\"rows\":\"%s\"", b64);
+  g_free(b64);
+  g_free(q);
+  return g_string_free(r, FALSE);
+}
+
+/* the word read so far leaves as a unit (its text and a space) */
+static void close_word(Deep *d) {
+  if (d->wn == 0) { return; }
+  Unit *u = g_new0(Unit, 1);
+  memcpy(u->text, d->wch, d->wn);
+  u->text[d->wn] = ' ';
+  u->text[d->wn + 1] = '\0';
+  u->conf = d->wconf / d->wn;
+  if (words_wanted()) {
+    /* the record keeps what a call is made of: A–Z 0–9 / ? - */
+    char txt[WMAX + 1];
+    SkimDrttyToken tk[WMAX];
+    guint n = 0;
+    for (guint i = 0; i < d->wn; i++) {
+      const char c = d->wch[i];
+      if (g_ascii_isupper(c) || g_ascii_isdigit(c) || c == '/' || c == '?' || c == '-') {
+        txt[n] = c;
+        tk[n++] = d->wtok[i];
+      }
+    }
+    txt[n] = '\0';
+    if (n) { u->rec = word_record(d, txt, tk, n); }
+  }
+  g_queue_push_tail(&d->units, u);
+  d->wn = 0;
+  d->wconf = 0;
+}
+
+static void put_char(Deep *d, char c, const SkimDrttyToken *t) {
   if (c == '\n' || c == '\r') { c = ' '; }
   if (c == '\a' || c == '\0') { return; }
-  if (c == ' ') {
-    if (d->last_was_sp) { return; }
-    d->last_was_sp = TRUE;
-  } else {
-    d->last_was_sp = FALSE;
-  }
-  g_string_append_c(d->outq, c);
   d->emitted = TRUE;
-  d->conf_sum += score;
-  d->conf_n++;
+  if (c == ' ') {
+    close_word(d);
+    return;
+  }
+  if (d->wn + 2 >= MIN((guint)WMAX, (guint)SKIM_DECODE_TEXT_MAX)) { close_word(d); }
+  d->wch[d->wn] = c;
+  d->wtok[d->wn] = *t;
+  d->wn++;
+  d->wconf += t->score;
 }
 
 static void take_tokens(Deep *d, GArray *done) {
   for (guint i = 0; i < done->len; i++) {
     const SkimDrttyToken *t = &g_array_index(done, SkimDrttyToken, i);
-    put_char(d, skim_drtty_ita2_step(&d->ita2, t->code), t->score);
+    put_char(d, skim_drtty_ita2_step(&d->ita2, t->code), t);
   }
 }
 
@@ -332,9 +539,12 @@ static void episode_end(Deep *d) {
     g_array_free(done, TRUE);
   }
   g_clear_pointer(&d->merge, skim_drtty_merge_free);
+  close_word(d);
   if (d->emitted) {
-    g_string_append(d->outq, BREAK);
-    d->last_was_sp = TRUE;
+    Unit *u = g_new0(Unit, 1);
+    g_strlcpy(u->text, BREAK, sizeof u->text);
+    u->conf = 1.0;
+    g_queue_push_tail(&d->units, u);
   }
   if (d->polarity >= 0) {             /* the station may come back: keep its polarity */
     d->last_pol = d->polarity;
@@ -368,16 +578,25 @@ static void collect(Deep *d) {
   GArray *tok = g_array_new(FALSE, FALSE, sizeof(SkimDrttyToken));
   GArray *done = g_array_new(FALSE, FALSE, sizeof(SkimDrttyToken));
   const gint64 start = 4 * d->in_s + 2 * SKIM_DRTTY_HOP;   /* frame 0's centre, model samples */
-  skim_drtty_tokens(lp, T1, start, d->wins++, tok);
+  const guint32 wid = d->win_seq++;
+  d->wins++;
+  skim_drtty_tokens(lp, T1, start, wid, tok);
   const guint ntok = tok->len, conf = above(tok, 0.5f), hi = above(tok, 0.9f);
   DBG(d, "window %u polarity %d: %u tokens, %u over 0.5, %u over 0.9", d->wins - 1, d->polarity,
       ntok, conf, hi);
   skim_drtty_merge_push(d->merge, start, (gint64)(d->in_T - 1) * SKIM_DRTTY_HOP,
                         (const SkimDrttyToken *)tok->data, tok->len, done);
+  /* the window's rows stay for the words its tokens make (the merger
+   * commits a window's tokens one window later) */
+  g_free(d->wr[d->wr_next].lp);
+  d->wr[d->wr_next].id = wid;
+  d->wr[d->wr_next].start = start;
+  d->wr[d->wr_next].T1 = T1;
+  d->wr[d->wr_next].lp = lp;
+  d->wr_next = (d->wr_next + 1) % KEEP_WIN;
   take_tokens(d, done);
   g_array_free(tok, TRUE);
   g_array_free(done, TRUE);
-  g_free(lp);
   d->empty = conf ? 0 : d->empty + 1;
   /* The polarity: a pair is read normal first (nearly every station). In
    * the wrong polarity the network still finds tokens, but unsure ones —
@@ -479,21 +698,45 @@ static gboolean deep_process(gpointer state, const float *iq, guint n, SkimDecod
     collect(d);
     schedule(d);
   }
-  if (d->outq->len == 0) { return FALSE; }
-  const gsize k = MIN(d->outq->len, (gsize)SKIM_DECODE_TEXT_MAX - 1);
-  /* do not split a UTF-8 sequence (the break mark) */
-  gsize cut = k;
-  while (cut > 0 && cut < d->outq->len && ((guchar)d->outq->str[cut] & 0xC0) == 0x80) { cut--; }
-  memcpy(out->text, d->outq->str, cut);
-  out->text[cut] = '\0';
-  g_string_erase(d->outq, 0, (gssize)cut);
-  out->confidence = d->conf_n ? CLAMP(d->conf_sum / d->conf_n, 0.0, 1.0) : 0.0;
-  d->conf_sum = 0;
-  d->conf_n = 0;
+  Unit *u = g_queue_pop_head(&d->units);
+  if (!u) { return FALSE; }
+  g_strlcpy(out->text, u->text, SKIM_DECODE_TEXT_MAX);
+  out->confidence = CLAMP(u->conf, 0.0, 1.0);
   out->freq_offset_hz = skim_rtty_pairscan_centre(d->ps);
   out->speed = 45.45;
   out->snr_db = 10.0 * log10(MAX(skim_rtty_pairscan_q(d->ps), 1.0));
-  return cut > 0;
+  out->word_id = 0;
+  if (u->rec) {
+    char *line = g_strdup_printf("{%s}", u->rec);
+    SkimCallevWord *w = g_atomic_int_get(&g_words_on) > 0 ? skim_callev_word_parse(line) : NULL;
+    const gint64 now = g_get_monotonic_time();
+    g_mutex_lock(&g_words_lock);
+    out->word_id = ++g_word_id;
+    if (g_wtap) {
+      fprintf(g_wtap, "{\"id\":%" G_GUINT64_FORMAT ",%s}\n", out->word_id, u->rec);
+      fflush(g_wtap);
+    }
+    if (w && g_words) {
+      GHashTableIter it;
+      gpointer v;
+      g_hash_table_iter_init(&it, g_words);     /* the ones nobody took */
+      while (g_hash_table_iter_next(&it, NULL, &v)) {
+        if (now - ((Parked *)v)->at > WORDS_TTL_S * G_USEC_PER_SEC) { g_hash_table_iter_remove(&it); }
+      }
+      gint64 *k = g_new(gint64, 1);
+      *k = (gint64)out->word_id;
+      Parked *pk = g_new(Parked, 1);
+      pk->w = w;
+      pk->at = now;
+      g_hash_table_insert(g_words, k, pk);
+      w = NULL;
+    }
+    g_mutex_unlock(&g_words_lock);
+    skim_callev_word_free(w);
+    g_free(line);
+  }
+  unit_free(u);
+  return TRUE;
 }
 
 static double deep_level(gpointer state) {

@@ -608,9 +608,11 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
     p->near = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
   }
   {
-    const char *wt = g_getenv("SKIM_DCW4_WTAP");
-    if (wt && *wt && p->cw_engine == SKIM_CW_ENGINE_V4 &&
-        p->cfg.mode == SKIM_PIPELINE_MODE_CW) {
+    const gboolean rdeep = p->cfg.mode == SKIM_PIPELINE_MODE_RTTY &&
+                           p->rtty_engine == SKIM_RTTY_ENGINE_DEEP;
+    const char *wt = g_getenv(rdeep ? "SKIM_DRTTY_WTAP" : "SKIM_DCW4_WTAP");
+    if (wt && *wt && ((p->cw_engine == SKIM_CW_ENGINE_V4 && p->cfg.mode == SKIM_PIPELINE_MODE_CW) ||
+                      rdeep)) {
       char *mp = g_strdup_printf("%s.map", wt);
       p->wmap = fopen(mp, "w");
       g_free(mp);
@@ -628,6 +630,20 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
       p->ev = skim_callev_new(pre, ev_spot, p);
       p->ev_batch = g_ptr_array_new_with_free_func((GDestroyNotify)skim_callev_word_free);
       skim_decode_cw_v4_words(TRUE);
+    }
+  }
+  if (p->cfg.mode == SKIM_PIPELINE_MODE_RTTY && p->rtty_engine == SKIM_RTTY_ENGINE_DEEP) {
+    gboolean on = p->cfg.rtty_ev;
+    SkimCallevPreset pre = p->cfg.rtty_ev_preset;
+    const char *e = g_getenv("SKIM_EXTRACT_RTTY");
+    if (e && *e) {
+      if (g_ascii_strcasecmp(e, "current") == 0) { on = FALSE; }
+      else if (skim_callev_preset_parse(e, &pre)) { on = TRUE; }
+    }
+    if (on) {
+      p->ev = skim_callev_new_rtty(pre, ev_spot, p);
+      p->ev_batch = g_ptr_array_new_with_free_func((GDestroyNotify)skim_callev_word_free);
+      skim_decode_rtty_deep_words(TRUE);
     }
   }
   if (p->cfg.tap_path || p->cfg.gatelog_path) {
@@ -717,7 +733,8 @@ void skim_pipeline_free(SkimPipeline *p) {
   if (p->ev) {
     g_clear_pointer(&p->ev, skim_callev_free);
     g_clear_pointer(&p->ev_batch, g_ptr_array_unref);
-    skim_decode_cw_v4_words(FALSE);
+    if (p->cfg.mode == SKIM_PIPELINE_MODE_RTTY) { skim_decode_rtty_deep_words(FALSE); }
+    else { skim_decode_cw_v4_words(FALSE); }
   }
   g_clear_pointer(&p->fgate, skim_feed_gate_free);
   g_clear_pointer(&p->pairs, skim_rtty_pairs_unref);
@@ -1560,7 +1577,9 @@ static void take_text(SkimPipeline *p, guint ix, double sig_hz,
     /* the evidence extractor decides: the word (contested or not — its
      * voices sort a beat out) waits for the block's end, nothing of the
      * text extractor's path runs */
-    SkimCallevWord *w = d->word_id ? skim_decode_cw_v4_take_word(d->word_id) : NULL;
+    SkimCallevWord *w = !d->word_id ? NULL
+                        : p->cfg.mode == SKIM_PIPELINE_MODE_RTTY ? skim_decode_rtty_deep_take_word(d->word_id)
+                                                                 : skim_decode_cw_v4_take_word(d->word_id);
     if (w) {
       char hz[G_ASCII_DTOSTR_BUF_SIZE];
       w->te = p->ev_te;

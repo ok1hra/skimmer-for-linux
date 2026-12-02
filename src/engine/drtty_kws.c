@@ -164,6 +164,11 @@ gboolean skim_drtty_callread(const SkimDrttyCallreadConfig *cfg, const float *ro
   memset(res, 0, sizeof *res);
   const gsize rl = strlen(raw);
   if (rl < 3 || rl >= SKIM_CALLSIGN_NEAR_LEN) { return FALSE; }
+  /* a reading MASTER.SCP knows stands: with free ends a sure character
+   * dropped at the end costs only its filler (~1 nat), so a shorter
+   * dictionary call could take a real one's place (JARTS 40 m: EA2WT →
+   * EA2W, 9A1A → 9A1V, both readings confirmed by RBN) */
+  if (skim_callsign_dict_has(raw)) { return FALSE; }
   char cand[MAX_CAND][SKIM_CALLSIGN_NEAR_LEN];
   guint nc = skim_callsign_dict_near(raw, cand, MAX_CAND / 2);
   char alt[8][16];

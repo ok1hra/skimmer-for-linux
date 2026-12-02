@@ -190,6 +190,11 @@ typedef struct {
    * overrides both. FALSE (and any other engine): byte for byte as before. */
   gboolean     ev;
   SkimCallevPreset ev_preset;
+  /* The DeepRTTY engine the same way (rtty_ev: its words to the evidence
+   * extractor in RTTY's mode, skim_callev_new_rtty); SKIM_EXTRACT_RTTY
+   * overrides. FALSE (the classic engine always): the text extractor. */
+  gboolean     rtty_ev;
+  SkimCallevPreset rtty_ev_preset;
 } SkimPipelineConfig;
 
 typedef struct _SkimPipeline SkimPipeline;

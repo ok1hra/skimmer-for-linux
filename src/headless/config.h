@@ -294,6 +294,8 @@ typedef struct {
   gboolean         v4_guard;          /* pause v4 bands when it is late      */
   gboolean         ev;                /* [decode] extractor: v4's evidence   */
   SkimCallevPreset ev_preset;         /* extractor and its preset (callev.h) */
+  gboolean         rtty_ev;           /* [decode] rtty_extractor: DeepRTTY's  */
+  SkimCallevPreset rtty_ev_preset;    /* … words to the evidence extractor    */
   /* [feed] — 0 = the pipeline's default, < 0 = off, as SkimPipelineConfig */
   char            *feed_call;
   int              feed_port;

@@ -3412,6 +3412,8 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
     .rtty_engine = rtty ? skim_hd_band_rtty_engine(c, cb) : SKIM_RTTY_ENGINE_CLASSIC,
     .ev = c->ev,
     .ev_preset = c->ev_preset,
+    .rtty_ev = c->rtty_ev,
+    .rtty_ev_preset = c->rtty_ev_preset,
     .decode_log_path = dlog,
     /* the local feed relays to the RBN's port; without it the RBN's alone —
      * RTTY too: each one's modes ([feed] telnet, rbn) write the line or not,

@@ -59,7 +59,8 @@ static const struct { const char *name; SkimSwitchKind kind; } KNOWN[] = {
   { "SKIM_DRTTY_DEBUG", D }, { "SKIM_DRTTY_ACQ", B }, { "SKIM_DRTTY_REL", B }, { "SKIM_DRTTY_REL_S", B },
   { "SKIM_DRTTY_ISA", S },
   /* the evidence extractor (callev.c) */
-  { "SKIM_EXTRACT", B }, { "SKIM_CALLEV_TRACE", D },
+  { "SKIM_EXTRACT", B }, { "SKIM_EXTRACT_RTTY", B }, { "SKIM_CALLEV_TRACE", D },
+  { "SKIM_DRTTY_WTAP", D },
   /* RTTY, channels, the tone splitter */
   { "SKIM_TONE_FOCUS", B }, { "SKIM_TONE_SPLIT", B }, { "SKIM_TS_RATIO", B },
   { "SKIM_TS_DEBUG", D }, { "SKIM_RTTY_DEBUG", D }, { "SKIM_FLOCK_DEBUG", D },

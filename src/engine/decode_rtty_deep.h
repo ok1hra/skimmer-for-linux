@@ -29,6 +29,7 @@
  */
 #pragma once
 
+#include "callev.h"
 #include "decode.h"
 
 G_BEGIN_DECLS
@@ -46,6 +47,17 @@ double skim_decode_rtty_deep_hop(void);
 
 /* The bank's channel spacing this engine wants (Hz). */
 #define SKIM_RTTY_DEEP_CHAN_HZ 400.0
+
+/* The evidence extractor's words (callev.h, skim_callev_new_rtty), as CW
+ * v4's: a pipeline that runs it turns them on (counted); while on, each
+ * word that leaves a DeepRTTY decoder carries a word_id (SkimDecode) and
+ * waits under it for the pipeline to take it (yours to free or feed) — a
+ * word nobody takes goes after a minute. The record: the word as read (A–Z
+ * 0–9 / ? - only), the call reader's call (drtty_kws.c), the characters'
+ * frames, the network's rows under it (q = round(−4 logp), 33 classes,
+ * 66.67 frames a second), the pair's centre and level. */
+void            skim_decode_rtty_deep_words(gboolean on);
+SkimCallevWord *skim_decode_rtty_deep_take_word(guint64 id);
 
 typedef struct {
   guint64 windows;          /* networks run (both polarities: 2)       */

@@ -10,7 +10,8 @@
  *  C. Other-shift readings: JAQABC → JA1ABC among them.
  *  D. The reader (a test MASTER.SCP): rows of JA1ABC sent with the FIGS
  *     lost read as "JAQABC" — the reader gives JA1ABC; rows of OK1HRA with
- *     a clear R read as X give OK1HRA, a near tie is left as read; a call
+ *     a clear R read as Z give OK1HRA, a near tie is left as read; a known
+ *     reading is never cut to a shorter known call; a call
  *     MASTER.SCP lacks is never written; a clean dictionary call stands.
  *
  * Part of IonoSpotter. GPL-3.0-or-later.
@@ -145,12 +146,12 @@ int main(void) {
     CHECK(f1 && strcmp(res.call, "JA1ABC") == 0, "JAQABC (FIGS lost) reads JA1ABC (margin %.1f, %u candidates)",
           res.margin, res.candidates);
     g_free(r);
-    /* the text says OK1HXA, the rows hold a clear R: OK1HRA */
+    /* the text says OK1HZA (not known), the rows hold a clear R: OK1HRA */
     guint8 ok[40];
     const guint nok = skim_drtty_ita2_codes("OK1HRA", FALSE, ok, 40);
     r = rows_for(ok, nok, NULL, NULL, &T);
-    const gboolean f2 = skim_drtty_callread(&cfg, r, T, "OK1HXA", &res);
-    CHECK(f2 && strcmp(res.call, "OK1HRA") == 0, "OK1HXA on rows of a clear R gives OK1HRA (margin %.1f)", res.margin);
+    const gboolean f2 = skim_drtty_callread(&cfg, r, T, "OK1HZA", &res);
+    CHECK(f2 && strcmp(res.call, "OK1HRA") == 0, "OK1HZA on rows of a clear R gives OK1HRA (margin %.1f)", res.margin);
     g_free(r);
     /* a near tie (X 0.55, R 0.42): no correction either way */
     double weak[40] = { 0 };
@@ -169,6 +170,24 @@ int main(void) {
     const gboolean f3 = skim_drtty_callread(&cfg, r, T, "ZZ9ZZZ", &res);
     CHECK(!f3, "a call MASTER.SCP lacks is never written");
     g_free(r);
+    /* a reading MASTER.SCP knows stands, even with a shorter call in it
+     * (JA1ABC, JA1AB both known; the C read weak) */
+    {
+      char *scp2 = g_build_filename(dir, "m2.scp", NULL);
+      g_file_set_contents(scp2, "JA1ABC\nJA1AB\n", -1, NULL);
+      skim_callsign_dict_load(scp2, NULL);
+      double wk[40] = { 0 };
+      guint8 al[40] = { 0 };
+      wk[nja - 1] = 0.35;
+      al[nja - 1] = BL;
+      float *r2 = rows_for(ja, nja, wk, al, &T);
+      const gboolean f5 = skim_drtty_callread(&cfg, r2, T, "JA1ABC", &res);
+      CHECK(!f5, "JA1ABC read (known) is not cut to the known JA1AB");
+      g_free(r2);
+      g_unlink(scp2);
+      g_free(scp2);
+      skim_callsign_dict_load(scp, NULL);
+    }
     /* a clean dictionary call stands */
     r = rows_for(ja, nja, NULL, NULL, &T);
     const gboolean f4 = skim_drtty_callread(&cfg, r, T, "JA1ABC", &res);

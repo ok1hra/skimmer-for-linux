@@ -75,6 +75,9 @@ static const char DEFAULT_CONFIG[] =
   "# DeepRTTY: seconds between a station's windows (4 to 10.5): less CPU, a\n"
   "# later spot (about this + 1 s)\n"
   "#rtty_deep_hop=8\n"
+  "# who decides DeepRTTY's spots: current (the text extractor) or the evidence\n"
+  "# extractor (fast, balanced, strict) — not yet measured on RTTY\n"
+  "#rtty_extractor=current\n"
   "\n[feed]\n# telnet spot feed (validated CQ spots only); port 0 = off.\n"
   "# call = YOUR callsign: the feed stays OFF until it is set.\n"
   "call=\nport=7300\n"
@@ -977,6 +980,23 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
         g_free(ex);
         return FALSE;
       }
+    }
+    g_free(ex);
+  }
+  {
+    /* DeepRTTY's spots: the text extractor ("current", until RTTY's presets
+     * are measured against RBN — docs/EXTRACTOR.md) or the evidence one */
+    char *ex = g_key_file_get_string(kf, "decode", "rtty_extractor", NULL);
+    h->rtty_ev = FALSE;
+    h->rtty_ev_preset = SKIM_CALLEV_BALANCED;
+    if (ex) { g_strstrip(ex); }
+    if (ex && ex[0] && g_ascii_strcasecmp(ex, "current") != 0) {
+      if (!ev_preset_of(ex, &h->rtty_ev_preset)) {
+        bad(error, path, "[decode] rtty_extractor \"%s\" (fast, balanced, strict or current)", ex);
+        g_free(ex);
+        return FALSE;
+      }
+      h->rtty_ev = TRUE;
     }
     g_free(ex);
   }
@@ -1958,7 +1978,7 @@ const char *const SKIM_HD_EDITABLE[] = {
   "bands", "schedule",
   "decode.engine", "decode.log", "decode.suppress_cw_on_rtty", "decode.rtty_adaptive",
   "decode.rtty_adaptive_spots", "decode.rtty_adaptive_minutes", "decode.v4_workers", "decode.v4_guard",
-  "decode.rtty_engine", "decode.rtty_deep_hop",
+  "decode.rtty_engine", "decode.rtty_deep_hop", "decode.rtty_extractor",
   "decode.extractor",
   "feed.call", "feed.port", "feed.rtty", "feed.address", "page.banner_text",
   "feed.telnet", "feed.rbn", "feed.pskreporter", "feed.wsprnet", "feed.archive",

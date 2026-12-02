@@ -58,7 +58,8 @@ typedef struct {
  * within two edits of it and of its other-shift readings (JAQABC →
  * JA1ABC: the 1 sent, its FIGS lost).
  * TRUE when a dictionary call other than the raw reading beats it and
- * every other candidate by sep nats. */
+ * every other candidate by sep nats; a reading MASTER.SCP knows is never
+ * replaced. */
 gboolean skim_drtty_callread(const SkimDrttyCallreadConfig *cfg, const float *rows, guint n,
                              const char *raw, SkimDrttyCallreadResult *res);
 
