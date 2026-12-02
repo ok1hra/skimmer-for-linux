@@ -245,7 +245,7 @@ const Dxc = (() => {
     kmR = spanOf(shown.filter((s) => s.km != null).map((s) => s.km));
     dbR = spanOf(shown.filter((s) => Number.isFinite(s.snr)).map((s) => s.snr));
     el.querySelector('.dxc-count').textContent = `${shown.length} of ${rows.length}`;
-    el.querySelector('.dxc-clear').disabled = !Object.values(active).some((f) => f());
+    el.querySelector('.dxc-clear').disabled = !ownFiltered();
     el.querySelector('thead').innerHTML = `<tr>${vis.map(([c, n]) => c === 'play' ? '<th class="c-play"></th>' :
       c === 'phase' ? `<th class="c-phase" title="what phasing gave the spot: its SNR over the better antenna alone (+ better, − worse); a phased band's spots only">${n}</th>` :
       c === 'ab' ? `<th class="c-ab" title="how the two antennas hear the station: the bar from the middle — left ${esc(antA())} (A) stronger, right ${esc(antB())} (B) stronger, ±12 dB to the end; the triangle — its phase on B against A (up = in phase, down = opposite, turned right = B ahead); a phased band's spots only">${n}</th>` :
@@ -264,7 +264,7 @@ const Dxc = (() => {
     el.innerHTML = `
       <div class="dxc-bar"><h2>DX cluster <span class="mut">this spotter's spots · ▾ in a column filters it</span></h2>
         <span class="dxc-count mut"></span>
-        <button type="button" class="small dxc-clear">clear filters</button>
+        <button type="button" class="small dxc-clear" title="the cluster's own column filters off: DX, km and bearing, SNR, WPM, the country's words, From — the modes, bands, continents and the age stay (they are the whole page's: its clear filters by the bands)">clear column filters</button>
         <details class="dxc-colmenu"><summary class="small">columns</summary><div class="dxc-cols"></div></details></div>
       <div class="wrap"><table class="dxc"><thead></thead><tbody></tbody></table></div>`;
     el.querySelector('thead').addEventListener('click', (e) => {
@@ -285,7 +285,7 @@ const Dxc = (() => {
       marked = marked === tr.dataset.call ? '' : tr.dataset.call;
       draw();
     });
-    el.querySelector('.dxc-clear').addEventListener('click', clear);
+    el.querySelector('.dxc-clear').addEventListener('click', clearOwn);
     el.querySelector('.dxc-cols').addEventListener('change', (e) => {
       const c = e.target.dataset.col;
       if (!c) return;
@@ -325,6 +325,17 @@ const Dxc = (() => {
   function clear() {
     const hidden = F.hidden;
     Object.assign(F, JSON.parse(JSON.stringify(DEF)), { hidden });
+    save(); closeMenu();
+    if (el) draw();
+  }
+  // the cluster's own columns only (Dan, 2026-12-02: two "clear filters" on
+  // one page): the modes, bands, continents and age are the whole page's
+  // filters, cleared by the bands table's button
+  const OWN = ['call', 'regex', 'kmMin', 'kmMax', 'azMin', 'azMax', 'dbMin', 'dbMax', 'spMin', 'spMax', 'country', 'src'];
+  function ownFiltered() { return active.call() || active.km() || active.db() || active.speed() || !!F.country || active.src(); }
+  function clearOwn() {
+    const d = JSON.parse(JSON.stringify(DEF));
+    for (const k of OWN) F[k] = d[k];
     save(); closeMenu();
     if (el) draw();
   }

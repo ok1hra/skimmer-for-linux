@@ -110,6 +110,18 @@ function bannerShow() {
     el.style.setProperty('--pic', url);
     el.classList.toggle('diagram', !!d && !d.own);    // the diagram whole; a photo fills
   }
+  // the unfolded top keeps the photo whole: its height from the photo's aspect
+  const bn = $('#banner');
+  bn.classList.toggle('photo', !!d && !!d.own);
+  if (d && d.own && banner.arFor !== url) {
+    banner.arFor = url;
+    const im = new Image();
+    im.onload = () => {
+      if (im.naturalWidth && im.naturalHeight) bn.style.setProperty('--ar', (im.naturalWidth / im.naturalHeight).toFixed(4));
+      if (typeof SkMap !== 'undefined' && SkMap.redraw) SkMap.redraw();
+    };
+    im.src = `banner.img?v=${Number(d.v) || 0}`;
+  }
   $('#signin').classList.toggle('pic', !!d);
   $('#offline').classList.toggle('pic', !!d);
   $('#banner-text').textContent = (d && d.text) || '';
@@ -157,6 +169,8 @@ on('#bn-del', 'click', () => bannerPost(null, '?remove=1'));
 // ---- tabs ------------------------------------------------------------------------
 const tabs = {};
 let tab = 'status';
+// the receiver offline (offlineShow, below): want = the card is due
+const offline = { fails: 0, dismissed: false, lastSeen: 0, want: false };
 function show(name) {
   if (tab !== name && tabs[tab] && tabs[tab].leave) tabs[tab].leave();
   tab = name;
@@ -165,6 +179,7 @@ function show(name) {
   try { sessionStorage.setItem('ionospotter-tab', name); } catch (e) { /* private window */ }
   if (tabs[name] && tabs[name].enter) tabs[name].enter();
   if (typeof Tour !== 'undefined') Tour.sync();         // the "?" on the pages with a tour
+  offlineApply();                                       // the offline card never over Settings
 }
 for (const b of document.querySelectorAll('nav button[data-tab]')) b.addEventListener('click', () => show(b.dataset.tab));
 // About: a palette over whatever tab is open (Esc or a click beside it closes it)
@@ -369,11 +384,11 @@ function renderStatus(d) {
   }).join('');
   const nCols = 2 + 4 + CONT.length + 2 + 1;
   $('#ladder').innerHTML =
-    `<tr class="head-row legend-row"><th colspan="2"></th><th colspan="${nCols - 2}" class="l">${legend}` +
+    `<tr class="head-row legend-row"><th colspan="2"></th><th colspan="${nCols - 2}" class="l"><div class="lad-legend">${legend}` +
     // every filter of the page off at once (Dan, 2026-11-30): the modes, the
     // bands, the continents, the age, the DX cluster's columns
     `<button type="button" class="small lad-clear"${typeof Dxc !== 'undefined' && Dxc.filtered() ? '' : ' disabled'}` +
-    ` title="every filter off: the modes, the bands, the continents, the age (back to 30 min) and the DX cluster's columns — the map, the bands and the cluster show everything again">clear filters</button></th></tr>` +
+    ` title="every filter off: the modes, the bands, the continents, the age (back to 30 min) and the DX cluster's columns — the map, the bands and the cluster show everything again">clear filters</button></div></th></tr>` +
     '<tr class="head-row"><th title="on the map"></th><th class="l">band</th>' +
     `<th colspan="2" class="l" title="the spots of the last ${ageMin} min, mode by mode (WSPR: its stations decoded) — the age is the map's">spots ${ageMin} min</th>` +
     '<th colspan="2" class="l" title="now: CW and RTTY channel decoders reading a signal, FT8/FT4 and JS8 the senders of the last minute, WSPR the stations of its newest cycle">active decoders</th>' +
@@ -425,6 +440,23 @@ function renderStatus(d) {
   ladderHeat.rows = heatRows;
   drawLadderHeat();
   $('#wspr-link').hidden = !wsprOn;
+  // [feed] pskreporter on: the spotter's own reports on PSK Reporter's map —
+  // its call, the azimuthal map centred on its square, framed as Dan's link
+  // (2026-12-02) frames JO60: the view 27° south and 20° east of the station
+  const pk = d.pskreporter, pkOn = !!(pk && pk.on && pk.call);
+  if (pkOn) {
+    const ll = typeof SkMap !== 'undefined' && SkMap.locToLL ? SkMap.locToLL(pk.locator) : null;
+    const q = [`callsign=${encodeURIComponent(pk.call)}`, 'txrx=rx', 'hideunrec=1', 'hidelight=1', 'showsnr=1',
+      'monitorfreq=1', 'showlines=1'];
+    if (ll) {
+      q.push(`azcenter=${encodeURIComponent(String(pk.locator).toLowerCase())}`);
+      q.push(`mapCenter=${Math.min(45, Math.max(-45, ll.lat - 27.44)).toFixed(4)},${(((ll.lon + 20.1 + 540) % 360) - 180).toFixed(4)},2.31`);
+    }
+    $('#pskr-href').href = `https://pskreporter.info/pskmap#preset&${q.join('&')}`;
+    $('#pskr-href').title = `PSK Reporter: what ${pk.call} reported (receive side), live`;
+  }
+  $('#pskr-link').hidden = !pkOn;
+  $('#map-links').hidden = !wsprOn && !pkOn;
   const sumDec = (f) => decoded.reduce((a, b) => a + (f(b) || 0), 0);
   const ro = (k, v) => `<span>${k} <b>${v}</b></span>`;
   // every number says over what: now, the last half hour, or since the start
@@ -3217,7 +3249,6 @@ async function poll() {
 // over the page's picture a card with the logo says so, why, and sorry. A
 // start's first search (a few seconds) shows nothing; "show the page anyway"
 // hides it until the receiver is back.
-const offline = { fails: 0, dismissed: false, lastSeen: 0 };
 const OFFLINE_WHY = {
   busy: 'Its receiver, a Red Pitaya, is in use by another program at the moment, and IonoSpotter never takes it away from it.',
   silent: 'Its receiver, a Red Pitaya, does not answer on the network — it may be switched off, restarting or disconnected.',
@@ -3231,17 +3262,24 @@ function offlineShow(o) {
   if (!o) {
     offline.lastSeen = now;
     offline.dismissed = false;
-    $('#offline').hidden = true;
+    offline.want = false;
+    offlineApply();
     return;
   }
   // a start's first search: a few seconds, nothing to apologise for yet
-  if (o.why === 'search' && o.since && now - o.since < 20) { $('#offline').hidden = true; return; }
+  if (o.why === 'search' && o.since && now - o.since < 20) { offline.want = false; offlineApply(); return; }
   $('#offline-why').textContent = OFFLINE_WHY[o.why] || OFFLINE_WHY.search;
   const t = o.since ? new Date(o.since * 1000) : null;
   $('#offline-since').textContent = t ? `Offline since ${t.toISOString().slice(11, 16)} UTC` +
     (t.toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10) ? ` on ${t.toISOString().slice(0, 10)}` : '') +
     (o.why === 'down' ? '' : ' · IonoSpotter tries again every minute') : '';
-  $('#offline').hidden = offline.dismissed;
+  offline.want = true;
+  offlineApply();
+}
+// Settings is where the receiver is put right (an unconfigured spotter is
+// offline by nature): the card never covers it (Dan, 2026-12-02)
+function offlineApply() {
+  $('#offline').hidden = !offline.want || offline.dismissed || tab === 'settings';
 }
 on('#offline-dismiss', 'click', () => { offline.dismissed = true; $('#offline').hidden = true; });
 
@@ -3250,6 +3288,20 @@ on('#offline-dismiss', 'click', () => { offline.dismissed = true; $('#offline').
 let saved = 'status';
 try { saved = sessionStorage.getItem('ionospotter-tab') || 'status'; } catch (e) { /* private window */ }
 show(document.getElementById(`tab-${saved}`) ? saved : 'status');
+// a new spotter (no call yet) opened by a manager: straight to Settings, where
+// the setup guide opens by itself (fillSettings) — once a browser tab
+// (Dan, 2026-12-02: the first look at an unconfigured spotter is the guide)
+if (tab === 'status' && document.getElementById('tab-settings')) {
+  let asked = false;
+  try { asked = sessionStorage.getItem('ionospotter-newsetup') === '1'; } catch (e) { /* private window */ }
+  if (!asked) {
+    getJSON('api/config').then((d) => {
+      if (!d || !d.may_change || (d.values['feed.call'] || '').trim()) return;
+      try { sessionStorage.setItem('ionospotter-newsetup', '1'); } catch (e) { /* private window */ }
+      if (tab === 'status') show('settings');
+    }).catch(() => {});
+  }
+}
 bannerLoad();
 visitorCheck().then(poll);
 setInterval(poll, 2000);

@@ -18,6 +18,8 @@
 <script src="rtty/rtty-scope.js" defer></script>
 <script src="rtty/rtty-rxlog.js" defer></script>
 <script src="rtty-palette.js" defer></script>
+<script src="cw/deepcw-net.js" defer></script>
+<script src="cw-palette.js" defer></script>
 <script src="ft8-palette.js" defer></script>
 <script src="js8/js8-protocol.js" defer></script>
 <script src="js8-palette.js" defer></script>
@@ -36,7 +38,8 @@
     <h1 id="call">IONOSPOTTER</h1><span id="version"></span>
     <a id="feed-address" class="feed-address" hidden title="the spot feed: connect with telnet"></a>
     <span id="visitor" class="visitor" hidden></span>
-    <button type="button" id="banner-open" class="banner-open" hidden title="unfold the page's top: its picture and its words" aria-label="unfold the picture">▾</button>
+    <button type="button" id="banner-open" class="banner-open" hidden title="unfold the page's top: its picture and its words" aria-label="unfold the picture"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6"
+      fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
   <div class="strip">
     <span id="radio" class="radio"><span class="dot"></span><span id="radio-text">…</span></span>
@@ -66,8 +69,11 @@
 <!-- the page's top, unfolded (Dan, 2026-11-30): the station's picture (Settings → Network → The page; the block
      diagram while none is uploaded) and its words, at most 2/3 of the window — folded, the page as before -->
 <div id="banner" class="banner" hidden>
+  <div class="banner-fill" aria-hidden="true"></div>
   <div class="banner-text" id="banner-text"></div>
-  <button type="button" id="banner-close" class="banner-close" title="fold the picture away (this browser remembers it)">▴ fold</button>
+  <button type="button" id="banner-close" class="banner-close" title="fold the picture away (this browser remembers it)"
+    aria-label="fold the picture away"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 15l6-6 6 6"
+    fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 </div>
 <div id="signin" hidden><form id="signin-form">
   <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
@@ -102,8 +108,10 @@
       <div class="st-side">
         <h2>Bands <span class="mut" id="ladder-sub">spots in 30 min · active decoders · where from</span></h2>
         <table id="ladder" class="ladder"></table>
-        <p id="wspr-link" class="mut note wspr-link" hidden>WSPR on a map, live and for any call:
-          <a href="https://wspr.aprsinfo.com" target="_blank" rel="noopener noreferrer">wspr.aprsinfo.com</a></p>
+        <p id="map-links" class="mut note map-links" hidden><span id="wspr-link" hidden>WSPR on a map, live and for any call:
+          <a href="https://wspr.aprsinfo.com" target="_blank" rel="noopener noreferrer">wspr.aprsinfo.com</a></span><span
+          id="pskr-link" hidden>this spotter's reports on PSK Reporter's map:
+          <a id="pskr-href" href="https://pskreporter.info/pskmap" target="_blank" rel="noopener noreferrer">pskreporter.info</a></span></p>
         <div id="readouts" class="readouts"></div>
         <div id="workers-box" hidden>
           <h2 class="sect">Workers <span class="mut">other PCs decoding bands of this radio</span></h2>
@@ -229,6 +237,7 @@
           aria-label="the frequency heard, kHz" title="the frequency heard (kHz; Enter tunes there, on any band shown here) — or the wheel over the spectrum"><span class="wf-unit">kHz</span>
         <select id="wf-bw" title="the audio's passband"></select>
         <canvas id="wf-smeter" class="wf-smeter" width="232" height="34" aria-label="S-meter"></canvas></span>
+      <button type="button" class="wf-auto wf-cwp" id="wf-cw" title="the CW palette: DeepCW (e04's neural decoder) decodes the frequency heard, in this browser">CW</button>
       <button type="button" class="wf-auto wf-rtty" id="wf-rtty" title="the RTTY palette: decodes the frequency heard">RTTY</button>
       <button type="button" class="wf-auto wf-ft8" id="wf-ft8" hidden title="the FT8 palette: what IonoSpotter decodes on this band's FT8/FT4 dial (the view narrows to it)">FT8</button>
       <button type="button" class="wf-auto wf-js8" id="wf-js8" hidden title="the JS8 palette: what IonoSpotter decodes on this band's JS8 dial, every submode, the frames put back into messages (the dial's window in the left half, the palette in the right)">JS8</button>
@@ -873,6 +882,9 @@
       <dt>CW v4 (DeepCW v2)</dt><dd>the narrow network and its stitcher by <b>e04</b>
         (<a href="https://github.com/e04/deepcw-engine" target="_blank" rel="noopener">deepcw-engine</a>, MIT); its CPU kernel
         ported from <a href="https://github.com/bubnikv/sdriak" target="_blank" rel="noopener">SDRIAK</a> by <b>Vojtěch Bubník OK1IAK</b> (GPL-3.0)</dd>
+      <dt>CW palette</dt><dd><b>e04</b>'s DeepCW in the browser (<a href="https://deepcw.cc" target="_blank" rel="noopener">deepcw.cc</a>,
+        <a href="https://github.com/e04/web-deep-cw-decoder" target="_blank" rel="noopener">web-deep-cw-decoder</a>, MIT): its front end
+        and the narrow network, run in plain JavaScript (CW v4's weights)</dd>
       <dt>DeepCW v1</dt><dd>the model by <b>e04</b> (deepcw-engine, AGPL-3.0 — downloaded on request, never shipped), run by
         <a href="https://onnxruntime.ai" target="_blank" rel="noopener">ONNX Runtime</a> by Microsoft (MIT; its CPU runtime in the AppImage)</dd>
       <dt>FT8 · FT4</dt><dd><a href="https://wsjt.sourceforge.io" target="_blank" rel="noopener">WSJT-X</a> by <b>Joe Taylor K1JT</b>,

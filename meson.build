@@ -326,6 +326,24 @@ ionospotter_dcw4_kernel_test = executable('ionospotter-dcw4-kernel-test',
 )
 test('dcw4-kernel', ionospotter_dcw4_kernel_test, timeout : 120)
 
+# The web page's CW palette: the same network in JavaScript
+# (web/cw/deepcw-net.js) against the C kernel's plain-array encoder on
+# synthetic CW through the palette's own front end — the probabilities within
+# 1e-4, the same text. Needs node; without it the gate is not defined.
+ionospotter_dcw4_ref = executable('ionospotter-dcw4-ref',
+  ['src/dcw4_ref_main.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+node_prog = find_program('node', required : false)
+if node_prog.found()
+  test('cw-palette-net', node_prog,
+    args : [files('tests/cw-palette-net.js'), files('web/cw/deepcw-net.js'),
+            files('weights/deepcw-v4-narrow.bin'), ionospotter_dcw4_ref],
+    timeout : 120)
+endif
+
 # CW v4 from the network's output on: the normalisation, the posterior
 # stitcher on synthetic CTC streams, the CTC call reader against a test
 # MASTER.SCP, the backend on synthetic keyed IQ (inference inline).

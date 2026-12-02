@@ -326,7 +326,9 @@ here; what was done and why is in git.
   I of a novice review): class `adv` marks the expert settings, hidden
   until "advanced settings" (`advApply`, localStorage `skadv`; hidden ones
   keep their values; a tab left empty hides); the guide opens by itself
-  while `feed.call` is empty; GET `/api/radios` (managers, a broadcast, 1 s
+  while `feed.call` is empty (and a manager's new page goes straight to
+  Settings, once a browser tab; the offline card never covers Settings —
+  2026-12-02); GET `/api/radios` (managers, a broadcast, 1 s
   on the main loop) behind Settings → Radio → Find Red Pitayas and the
   guide's first step; a band ticked on with IP A full goes on IP B when the
   board has one (agent or b_host) and nothing else holds it (`b8Room`);
@@ -335,9 +337,9 @@ here; what was done and why is in git.
   the RTTY palette's ⚙ keeps its settings per browser over the
   [rtty_palette] defaults (Settings keeps open_on_spot only); CW v2 and
   DeepCW v1 are advanced choices.
-- **`meson test` = 54 gates** (DeepCW skips without the model, golden skips
+- **`meson test` = 55 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
-  only with gfortran, `js8` only with C++20 + Boost headers). `headless-mock` runs
+  only with gfortran, `cw-palette-net` only with node, `js8` only with C++20 + Boost headers). `headless-mock` runs
   the whole ionospotter on `[radio] type=mock` (no radio).
 - **Hub, workers, peers** (`docs/HUB.md`): the PC with the radio passes the
   IQ of `@name` bands as int24 over TCP :7380 (`src/headless/hub.c`) to
@@ -362,7 +364,10 @@ here; what was done and why is in git.
   and the age buttons over the map set the DX cluster's Mode and UTC
   filters (`Dxc.setMode`/`setAge`, kept in `skdxc`); a mode left out stays
   grey in the bars and leaves the numbers, the heat map, the map and the
-  cluster; the ladder's band eye IS the DX cluster's band filter
+  cluster; the ladder's "clear filters" (on the modes'
+  line) clears every filter of the page, the DX cluster's "clear column
+  filters" only its own columns (2026-12-02); the ladder's band eye IS the
+  DX cluster's band filter
   (`Dxc.setBand`, one filter for the map, the cluster, the counts and the
   heat map), the eyes over the heat map's continents are one more
   (`Dxc.setCont`, in the Country column's menu too; a call of no known
@@ -436,7 +441,9 @@ here; what was done and why is in git.
   page (`#banner`, at most 2/3 of the window, "fold" — localStorage
   `skbanner`) and behind the sign-in: the picture a manager uploads in
   Settings → Network → The page (`POST /api/banner`, PNG/JPEG/WebP/GIF by
-  magic, ≤ 4 MB, `<state>/banner.img`, at once — not part of Save), else
+  magic, ≤ 4 MB, `<state>/banner.img`, at once — not part of Save; unfolded it
+  is never cropped since 2026-12-02: as tall as its aspect allows, the sides a
+  blurred copy, the fold a round ⌃ in the middle of its lower edge), else
   the block diagram (`docs/block-diagram.svg` built in as
   `banner-default.svg` — offline, nothing from GitHub); its words
   `[page] banner_text` (≤ 600 characters, lines kept as \n). `GET
@@ -472,6 +479,21 @@ here; what was done and why is in git.
   passband, AUTOTUNE centres a steady pair once after each tuning, AFC
   follows. Its settings reach the page in status.json (`rtty_palette`);
   the engine never reads them.
+- **The CW palette** (`web/cw-palette.js`, 2026-12-02 at Dan's request —
+  "ideally the original DeepCW for the web"): CW in the waterfall's bar or a
+  click on a CW spot decodes the frequency heard in the browser with e04's
+  DeepCW v2 narrow network — CW v4's weights (`cw/deepcw-v4-narrow.bin`, an
+  alias in web.gresource.xml), the C kernel ported to plain JavaScript
+  (`web/cw/deepcw-net.js`, no ONNX Runtime/wasm/library; a Web Worker
+  `web/cw/deepcw-worker.js`), e04 web-deep-cw-decoder's front end at 8 kHz
+  (640/120: 80 ms Hann, 15 ms hop, 12.5 Hz bins, the tone's bin ± 1). The
+  last 8 s every second (or 2× the last run's time), what lies 2 s before
+  the window's end written, the rest grey; the tone = the loudest keyed bin
+  within 100 Hz of 600, AUTOTUNE once after a tuning; a new line after 2.5 s
+  key-up, a space after 0.75 s. Settings per browser (localStorage `skcw`).
+  It and the RTTY palette close each other (`apal`/`openAudioPal` in
+  waterfall.js). Gate `cw-palette-net` (needs node): JS vs the C kernel's
+  plain-array encoder, |Δp| ≤ 1e-4, the same text (`ionospotter-dcw4-ref`).
 - **The spot archive** (`[archive] dir=`, `src/headless/archive.c`): every
   spot the feed tap sees, a gzip file a UTC day (`YYYYMMDD-spots.gz`, TSV),
   one more gzip member a minute from the main loop; a refused disk keeps
@@ -644,6 +666,10 @@ here; what was done and why is in git.
   band and mode, its locator from any message it sent; under `[ft8]
   call`/`locator` (empty = [feed] call, [station] locator — needed then);
   `pskreporter=host:port` is the gates' stand-in (a datagram a second).
+  While it uploads, Status links the spotter's own PSK Reporter map beside
+  the WSPR link (status.json `pskreporter` call + square: callsign, azcenter,
+  mapCenter 27° S / 20° E of the square as Dan's JO60 link; links in the
+  links' colour, not red — 2026-12-02).
   Needs a live check on air.
 - **JS8** (`[js8] enabled`, default off — since v0.9.0 the matrix decides its bands, and it reports under [feed] call / [station] locator, see the matrix bullet; `src/headless/js8.c`, 2026-11-24
   at Dan's request — "deep detection below the noise, no compromise"; plan

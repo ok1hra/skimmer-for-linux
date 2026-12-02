@@ -608,7 +608,13 @@ edges). The skimmer computes a band only while someone watches it
 (about 0.3 % of a core) and sends each viewer just its window, a byte a
 pixel (about 7 kB/s at 1,400 px and 5 rows a second, less with the
 WebSocket's compression); each row is acknowledged, so a slow link over
-the internet gets fewer rows rather than a backlog. Eight viewers at most.
+the internet gets fewer rows rather than a backlog. Eight viewers at most. The
+**CW palette** (CW in the bar, or a click on a CW spot) decodes the signal
+heard in the browser with e04's DeepCW — the narrow network of
+[deepcw.cc](https://deepcw.cc), CW v4's own weights, run in plain JavaScript
+in a Web Worker: the last 8 s every second, the text 2 s behind written for
+good, the rest grey until the next window decides it; AUTOTUNE puts the
+keyed signal on the 600 Hz tone.
 
 **Settings** edits the radio, the bands (order, centre, CW engine, RTTY), the
 feed's call and port, the callsign filter, the spot archive, the status
@@ -747,7 +753,8 @@ written with the help of Claude Code.
 | [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved) decoder core (`vendor/js8call/`), built without Qt with [WIFILT](https://github.com/ok1hra/wifilt)'s decoder shim | the JS8 decoder (`ionospotter-js8d`) | JS8Call by Jordan Sherer KN4CRD; the C++ port by the JS8Call-improved team; the shim Dan OK1HRA | GPL-3.0 |
 | [Eigen](https://eigen.tuxfamily.org) 3.4 (the part `<Eigen/Dense>` uses, in `vendor/js8call/`) | one small solve in the JS8 decoder | Benoît Jacob, Gaël Guennebaud and the Eigen contributors | MPL-2.0 |
 | [WIFILT](https://github.com/ok1hra/wifilt) JS8 protocol module and JSC dictionary (`web/js8/`) | the JS8 palette: frames to messages, the compressed text | Dan OK1HRA; the dictionary from JS8Call | GPL-3.0 |
-| [deepcw-engine](https://github.com/e04/deepcw-engine) narrow model (`weights/deepcw-v4-narrow.bin`) | the CW v4 network's weights | e04 | MIT |
+| [deepcw-engine](https://github.com/e04/deepcw-engine) narrow model (`weights/deepcw-v4-narrow.bin`) | the CW v4 network's weights, and the CW palette's | e04 | MIT |
+| [web-deep-cw-decoder](https://github.com/e04/web-deep-cw-decoder) front end (`web/cw/deepcw-net.js`: the STFT and the narrow input, after its `spectrogramUtils.ts`) | the web page's CW palette | e04 | MIT |
 | deepcw-engine's posterior stitcher (`dcw4_stitch.c`, a port) | CW v4: the network's output to characters | e04 | MIT |
 | [SDRIAK](https://github.com/bubnikv/sdriak) fused DeepCW kernel (`dcw4_kernel.c`, `dcw4_enc_*.c`, a C port) and `tools/deepcw_narrow_extract.py` | the CW v4 forward pass on the CPU | Vojtěch Bubník OK1IAK | GPL-3.0-or-later |
 | [deepcw-engine](https://github.com/e04/deepcw-engine) model — **not shipped**, fetched on request | DeepCW v1 (`cw:deepcw`) | e04 | AGPL-3.0-only |

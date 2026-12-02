@@ -30,13 +30,22 @@ const Wf = (() => {
   // the RTTY palette (rtty-palette.js): while it is open the audio has its
   // passband, it gets every packet, and the markers stand on the scale
   const pal = () => typeof RttyPal !== 'undefined' && RttyPal.isOpen();
+  // the CW palette (cw-palette.js, DeepCW in the browser) the same way, its
+  // own passband and every packet; one audio palette at a time (apal)
+  const cwp = () => typeof CwPal !== 'undefined' && CwPal.isOpen();
+  const apal = () => (pal() ? RttyPal : cwp() ? CwPal : null);
+  function openAudioPal(P) {
+    const other = P === RttyPal ? (typeof CwPal !== 'undefined' ? CwPal : null) : (typeof RttyPal !== 'undefined' ? RttyPal : null);
+    if (other && other.isOpen()) other.close();
+    P.open();
+  }
   const ft8 = () => typeof Ft8Pal !== 'undefined' && Ft8Pal.isOpen();
   // the digital palette open over the picture (FT8, JS8 or WSPR, one at a
   // time): it draws its period lines and stamps the senders
   const DPALS = () => [typeof Ft8Pal !== 'undefined' ? Ft8Pal : null, typeof Js8Pal !== 'undefined' ? Js8Pal : null,
     typeof WsprPal !== 'undefined' ? WsprPal : null, typeof JttyPal !== 'undefined' ? JttyPal : null].filter(Boolean);
   const dpal = () => DPALS().find((p) => p.isOpen()) || null;
-  const abw = () => (pal() ? RttyPal.bandwidth() : opt.abw);
+  const abw = () => (apal() ? apal().bandwidth() : opt.abw);
 
   let ws = null, active = false, retry = 0, hello = null, band = -1, shownBand = '', leaveT = 0, away = false;
   // cv/g: the picture, a row a pixel (offscreen); vis/vg: what the page
@@ -415,7 +424,7 @@ const Wf = (() => {
   function audioTune(f) {
     au.f = f;
     au.on = true;
-    if (pal()) RttyPal.tuned();
+    if (apal()) apal().tuned();
     if (!au.ctx) au.ctx = new (window.AudioContext || window.webkitAudioContext)();
     au.ctx.resume();
     au.next = 0;
@@ -428,7 +437,7 @@ const Wf = (() => {
   let tuneT = 0;
   function audioMove(f) {
     au.f = f;
-    if (pal()) RttyPal.tuned();
+    if (apal()) apal().tuned();
     if (au.on) { clearTimeout(tuneT); tuneT = setTimeout(audioSend, 60); }
     follow(f);
     audioUi();
@@ -528,13 +537,14 @@ const Wf = (() => {
     const b = $('#wf-rtty'), bw = $('#wf-bw');
     if (!b) return;
     b.classList.toggle('on', pal());
+    if ($('#wf-cw')) $('#wf-cw').classList.toggle('on', cwp());
     // while it is open the list shows the palette's passband (one of its own if need be)
     const own = bw.querySelector('option[data-pal]');
     if (own) own.remove();
-    if (pal() && !BWS.includes(abw())) bw.insertAdjacentHTML('beforeend', `<option data-pal value="${abw()}">${abw()} Hz</option>`);
+    if (apal() && !BWS.includes(abw())) bw.insertAdjacentHTML('beforeend', `<option data-pal value="${abw()}">${abw()} Hz</option>`);
     bw.value = String(abw());
-    bw.disabled = pal();
-    bw.title = pal() ? `the RTTY palette's passband, ${abw()} Hz (Settings → RTTY palette)` : "the audio's passband";
+    bw.disabled = !!apal();
+    bw.title = pal() ? `the RTTY palette's passband, ${abw()} Hz (its ⚙)` : cwp() ? `the CW palette's passband, ${abw()} Hz (its ⚙)` : "the audio's passband";
   }
   function audioOff(forget) {
     if (au.on) { au.on = false; audioSend(); }
@@ -555,8 +565,8 @@ const Wf = (() => {
       RttyPal.samples(d);
       const t = Date.now();                            // its markers follow the AFC
       if (t - markT > 400) { markT = t; drawScale(); }
-    }
-    if (!au.ctx || (pal() && !RttyPal.sound())) return;
+    } else if (cwp()) CwPal.samples(d);
+    if (!au.ctx || (apal() && !apal().sound())) return;
     const ab = au.ctx.createBuffer(1, n, 8000);
     ab.copyToChannel(d, 0);
     const now = au.ctx.currentTime;
@@ -1103,7 +1113,9 @@ const Wf = (() => {
     else follow(p.hz);
     audioTune(p.hz);
     // an RTTY spot: the palette decodes it
-    if (p.mode === 'RTTY' && typeof RttyPal !== 'undefined' && RttyPal.onSpot()) RttyPal.open();
+    if (p.mode === 'RTTY' && typeof RttyPal !== 'undefined' && RttyPal.onSpot()) openAudioPal(RttyPal);
+    // a CW spot: DeepCW decodes it in the browser
+    if (p.mode === 'CW' && typeof CwPal !== 'undefined' && CwPal.onSpot()) openAudioPal(CwPal);
   }
   function listen(name, hz, mode) {
     mount();
@@ -1232,7 +1244,15 @@ const Wf = (() => {
         if (!au.ctx) au.ctx = new (window.AudioContext || window.webkitAudioContext)();
         au.ctx.resume();
       } catch (e) { /* no audio here */ }
-      RttyPal.toggle();
+      if (pal()) RttyPal.close(); else openAudioPal(RttyPal);
+    });
+    $('#wf-cw').addEventListener('click', () => {
+      if (typeof CwPal === 'undefined') return;
+      try {                                            // the audio may start only from a click
+        if (!au.ctx) au.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        au.ctx.resume();
+      } catch (e) { /* no audio here */ }
+      if (cwp()) CwPal.close(); else openAudioPal(CwPal);
     });
     rttyUi();
     $('#wf-ft8').addEventListener('click', () => { if (typeof Ft8Pal !== 'undefined') Ft8Pal.toggleOn(band); });

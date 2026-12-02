@@ -12,6 +12,11 @@
     <file>waterfall.js</file>
     <file>tour.js</file>
     <file>rtty-palette.js</file>
+    <file>cw-palette.js</file>
+    <file>cw/deepcw-net.js</file>
+    <file>cw/deepcw-worker.js</file>
+    <!-- the CW palette's network: CW v4's own weights (e04's DeepCW v2 narrow, MIT; weights/deepcw-v4-narrow.NOTICE) -->
+    <file alias="cw/deepcw-v4-narrow.bin">../weights/deepcw-v4-narrow.bin</file>
     <file>ft8-palette.js</file>
     <file>js8-palette.js</file>
     <file>wspr-palette.js</file>

@@ -280,8 +280,9 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 .ladder td.n.wspr { color: #e05a5a; }
 .ladder td.bar.ft8 i { background: #7d52c9 !important; }
 .ladder td.n.ft8 { color: var(--ft8); }
-.wspr-link { margin: 6px 0 0; font-size: 12px; }
-.wspr-link a { color: #e05a5a; }
+/* WSPR and PSK Reporter on others' maps: links in the links' colour, not a mode's red (Dan, 2026-12-02) */
+.map-links { margin: 6px 0 0; font-size: 12px; }
+.map-links > span:not([hidden]) + span:not([hidden])::before { content: ' · '; }
 .ladder td.bar.cw, .ladder td.bar.rtty, .ladder td.bar.spots { background: linear-gradient(var(--deep), var(--deep)) center / 100% 7px no-repeat; }
 .ladder td.n { text-align: right; color: var(--mut); font-size: 13px; width: 44px; padding-right: 4px; }
 .ladder td.bar { padding-left: 0; }
@@ -317,7 +318,9 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 .ladder tr.paused td.bar.stack i { background: var(--faint) !important; }
 /* the legend over the bars: a mode, its colour and its eye */
 .ladder tr.legend-row th { border-bottom: 0; padding-bottom: 0; cursor: default; }
-.ladder .lg { display: inline-flex; align-items: center; gap: 4px; margin: 0 10px 2px 0; padding: 1px 2px;
+/* the modes and "clear filters" on one centre line (Dan, 2026-12-02) */
+.ladder .lad-legend { display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; padding-bottom: 2px; }
+.ladder .lg { display: inline-flex; align-items: center; gap: 4px; margin: 0 10px 0 0; padding: 1px 2px;
   border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 11px; letter-spacing: .1em; cursor: pointer; }
 .ladder .lg i { display: inline-block; width: 14px; height: 8px; }
 .ladder .lg svg { color: var(--mut); }
@@ -325,7 +328,7 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 .ladder .lg.x { color: var(--faint); }
 .ladder .lg.x i { background: var(--faint) !important; opacity: .55; }
 .ladder .lg.x svg { color: var(--faint); }
-.ladder .lad-clear { margin: 0 0 2px 6px; padding: 1px 8px; font-size: 11px; vertical-align: middle; }
+.ladder .lad-clear { margin: 0 0 0 6px; padding: 1px 8px; font-size: 11px; line-height: 1.3; }
 .ladder .lad-clear:disabled { opacity: .35; cursor: default; }
 /* the map's age: 5, 10, 15 or 30 min, in the heading */
 .age-seg { vertical-align: 2px; gap: 2px; margin: 0 2px; }
@@ -518,20 +521,34 @@ button:disabled { opacity: .45; cursor: default; }
 #offline button { font: inherit; font-size: 12px; letter-spacing: .06em; margin-top: 14px; padding: 4px 12px;
                   color: var(--mut); background: none; border: 1px solid var(--ln2); cursor: pointer; }
 #offline button:hover { color: var(--hot); border-color: var(--hot); }
-/* the page's top, unfolded: the picture, its words, at most 2/3 of the window */
+/* the page's top, unfolded: the picture, its words, at most 2/3 of the window.
+   An uploaded photo is never cropped (Dan, 2026-12-02): as tall as its own
+   aspect allows (--ar, from the image), the rest of the width a blurred copy */
 .banner { position: relative; height: min(66vh, 58vw); border-bottom: 1px solid var(--ln);
-  background: var(--pic) center / cover no-repeat, #05090e; }
+  background: var(--pic) center / contain no-repeat, #05090e; }
+.banner.photo { height: min(66vh, calc(100vw / var(--ar, 1.7778))); background: #05090e; }
 .banner.diagram { background: var(--pic) center / contain no-repeat, #0b1420; }
 .banner[hidden] { display: none; }
-.banner-text { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 22px 16px; white-space: pre-line;
+.banner-fill { display: none; }
+.banner.photo .banner-fill { display: block; position: absolute; inset: 0; overflow: hidden; }
+.banner-fill::before { content: ''; position: absolute; inset: -40px; background: var(--pic) center / cover no-repeat;
+  filter: blur(28px) brightness(.45) saturate(1.1); }
+.banner.photo::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: var(--pic) center / contain no-repeat; }
+.banner-text { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 40px 22px 26px; white-space: pre-line;
   font-size: clamp(15px, 2vw, 24px); line-height: 1.3; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9);
   background: linear-gradient(transparent, rgba(5,9,14,.85)); }
 .banner-text:empty { display: none; }
-.banner-close { position: absolute; right: 14px; bottom: 12px; z-index: 1; font: inherit; font-size: 12px; letter-spacing: .08em;
-  text-transform: uppercase; color: var(--fg); background: rgba(5,9,14,.75); border: 1px solid var(--ln2); padding: 4px 10px; cursor: pointer; }
-.banner-close:hover { border-color: var(--hot); color: var(--hot); }
-.banner-open { font: inherit; font-size: 13px; color: var(--mut); background: none; border: 1px solid var(--ln2); padding: 0 6px; cursor: pointer; line-height: 1.4; }
-.banner-open:hover { color: var(--hot); border-color: var(--hot); }
+/* fold: a round tab in the middle of the picture's lower edge, an arrow only */
+.banner-close { position: absolute; left: 50%; bottom: 0; transform: translate(-50%, 50%); z-index: 3;
+  width: 38px; height: 38px; padding: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  color: var(--fg); background: rgba(13,21,32,.92); border: 1px solid var(--ln2);
+  box-shadow: 0 2px 10px rgba(0,0,0,.55); transition: color .15s, border-color .15s, transform .15s; }
+.banner-close:hover, .banner-close:focus-visible { color: var(--hot); border-color: var(--hot); outline: none;
+  transform: translate(-50%, 50%) translateY(-2px); }
+.banner-open { font: inherit; color: var(--mut); background: none; border: 1px solid var(--ln2); border-radius: 50%;
+  width: 24px; height: 24px; padding: 0; display: inline-grid; place-items: center; cursor: pointer; align-self: center; }
+.banner-open:hover, .banner-open:focus-visible { color: var(--hot); border-color: var(--hot); outline: none; }
 .banner-open[hidden] { display: none; }
 .bn-set { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 6px; }
 .bn-prev { width: 160px; height: 90px; flex: none; border: 1px solid var(--ln2); background: var(--pic) center / cover no-repeat, #0b1420; }
@@ -705,6 +722,17 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .rp-rx .rtty-diff { background: rgba(240,180,40,.17); border-radius: 2px; }
 .rp-rx .rtty-tok:hover, .rp-rx .rtty-tok.hover { text-decoration: underline; }
 .rp-rx .rtty-rx-char { color: var(--rtty-rx-char-color, inherit); }
+/* the CW palette (cw-palette.js): the RTTY palette's frame, a strip of the
+   audio around the tone, the text DeepCW reads */
+.cw-pal .cp-sub { color: var(--cw); font-size: 10px; letter-spacing: .06em; }
+.cw-strip { position: relative; flex: none; height: 56px; background: #01030d; border-bottom: 1px solid var(--line); cursor: crosshair; }
+.cw-strip canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.cw-strip .cw-ov { pointer-events: none; image-rendering: auto; }
+.cw-rx { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px; background: var(--panel2); white-space: pre-wrap;
+         word-break: break-all; font: 15px/1.45 var(--mono); color: var(--text); user-select: text; }
+.cw-rx .mid { color: #a9b8c9; }
+.cw-rx .lo { color: var(--muted); }
+.cw-rx .cw-tail { color: var(--muted); opacity: .7; }
 /* RTTY: a button of its own, in the RTTY colour; open = filled */
 /* listening from another tab: what is heard, mute, back to the waterfall */
 #wf-away { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: flex; flex-direction: column; gap: 1px;
@@ -730,6 +758,10 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
                    border: 1px solid var(--rtty); border-radius: 2px; padding: 3px 9px; background: rgba(255,184,138,.08); }
 .wf-bar .wf-rtty:hover { color: var(--fg); background: rgba(255,184,138,.2); }
 .wf-bar .wf-rtty.on { color: var(--hot-ink); background: var(--rtty); border-color: var(--rtty); }
+.wf-bar .wf-cwp { font-size: 12px; font-weight: 700; letter-spacing: .1em; color: var(--cw);
+                  border: 1px solid var(--cw); border-radius: 2px; padding: 3px 9px; background: rgba(143,185,255,.08); }
+.wf-bar .wf-cwp:hover { color: var(--fg); background: rgba(143,185,255,.2); }
+.wf-bar .wf-cwp.on { color: var(--hot-ink); background: var(--cw); border-color: var(--cw); }
 /* WSPR's passbands over the waterfall (waterfall.js placeWspr) */
 .wf-wspr > div { position: absolute; top: 0; bottom: 0; pointer-events: none; background: rgba(120,10,10,.22);
                  border-left: 1px solid rgba(160,20,20,.7); border-right: 1px solid rgba(160,20,20,.7); }
