@@ -216,7 +216,14 @@ library:
   some, `lbu status` 2026-11-25). Instead the install keeps the key on the
   card (`apps/ionospotter_rp/authorized_keys`) and the skimmer's start.sh puts
   it back at each boot. Until the install, a reboot forgets the key: the
-  password once more.
+  password once more. The install picks the key for the card by its body
+  (plus any key tagged ionospotter or skimmer-for-linux), merged into what
+  the card held — never by the comment alone: a key made before the rename
+  says `skimmer-for-linux@…`, the 0.10.0 install's `grep ionospotter`
+  wrote an empty file, and after rp-f08908 rebooted (2026-12-02 08:36Z)
+  the decoder could no longer reach it — no FPGA °C, load or Mb/s in the
+  Statistics. A password connect with the agent installed now writes the
+  key to the card too, so the one password repairs such a board.
 - **Probe.** EEPROM `hw_rev`, `uname -m`, Alpine's release, `/dev/xdevcfg`,
   Pavel's bitstream on the card, whether start.sh is ours, the agent's
   version, the stock servers, eth0's and mvl0's addresses — and Protocol 1's

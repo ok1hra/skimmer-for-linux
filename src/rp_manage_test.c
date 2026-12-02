@@ -410,8 +410,40 @@ int main(int argc, char **argv) {
   check("… and start.sh says sel=0x05,0x00", has(ss, "sel=0x05,0x00") && has(ss, "ionospotter"));
   g_free(ss);
 
+  /* a key made before the rename (its comment skimmer-for-linux@…, or
+   * anything else) and a card a buggy install left without it: the next
+   * install keeps it on the card by its body (2026-12-02) */
+  {
+    char **kp2 = g_strsplit(pub, " ", 3);
+    char *old = g_strdup_printf("%s %s old-name@pc", kp2[0], kp2[1]);
+    char *line = g_strconcat(old, "\n", NULL);
+    g_file_set_contents(pubp, line, -1, NULL);
+    put("root/.ssh/authorized_keys", line, 0600);
+    put("media/mmcblk0p1/apps/ionospotter_rp/authorized_keys", "", 0600);
+    g_free(line);
+    g_free(old);
+    g_strfreev(kp2);
+  }
   SkimHdRpArgs again = { 0 };
   check("a second install", run_job(rp, SKIM_HD_RP_INSTALL, &again));
+  {
+    char **kp2 = g_strsplit(pub, " ", 3);
+    char *card = get("media/mmcblk0p1/apps/ionospotter_rp/authorized_keys");
+    check("… keeps a key of another comment on the card, by its body", card && has(card, kp2[1]));
+    g_free(card);
+    /* the board booted from that empty card: the key gone from RAM too —
+     * the password once puts it back in RAM and on the card */
+    put("media/mmcblk0p1/apps/ionospotter_rp/authorized_keys", "", 0600);
+    put("root/.ssh/authorized_keys", "", 0600);
+    SkimHdRpArgs nopw = { 0 };
+    check("after a boot without the key: the key alone fails", !run_job(rp, SKIM_HD_RP_CONNECT, &nopw));
+    SkimHdRpArgs pw = { .host = "127.0.0.4", .password = "s3cret pass" };
+    check("… the password connects", run_job(rp, SKIM_HD_RP_CONNECT, &pw));
+    card = get("media/mmcblk0p1/apps/ionospotter_rp/authorized_keys");
+    check("… and puts the key on the card too", card && has(card, kp2[1]));
+    g_free(card);
+    g_strfreev(kp2);
+  }
   ss = get("media/mmcblk0p1/start.sh");
   check("… keeps the card's inputs when given none", has(ss, "sel=0x05,0x00"));
   g_free(ss);

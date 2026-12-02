@@ -622,12 +622,24 @@ static gboolean job_connect(Job *j, GError **error) {
       return FALSE;
     }
     char **parts = g_strsplit(pub, " ", 3);
+    /* in RAM, and — when the agent is installed — on the card too, or the
+     * board forgets it at its next boot (2026-12-02: a key made before the
+     * rename was never written to the card, and after a reboot the decoder
+     * could no longer reach the board) */
     char *script = g_strdup_printf(
         "umask 077\n"
         "mkdir -p $R/root/.ssh\n"
         "touch $R/root/.ssh/authorized_keys\n"
-        "grep -qF '%s' $R/root/.ssh/authorized_keys || echo '%s' >> $R/root/.ssh/authorized_keys\n",
-        parts[1] ? parts[1] : pub, pub);
+        "grep -qF '%s' $R/root/.ssh/authorized_keys || echo '%s' >> $R/root/.ssh/authorized_keys\n"
+        "D=$R" RP_DIR "\n"
+        "if [ -d $D ] && ! grep -qF '%s' $D/authorized_keys 2>/dev/null; then\n"
+        "  mount -o remount,rw $R" RP_CARD " 2>/dev/null || true\n"
+        "  echo '%s' >> $D/authorized_keys || true\n"
+        "  sync\n"
+        "  mount -o remount,ro $R" RP_CARD " 2>/dev/null || true\n"
+        "fi\n"
+        "true\n",
+        parts[1] ? parts[1] : pub, pub, parts[1] ? parts[1] : pub, pub);
     g_strfreev(parts);
     g_free(pub);
     gboolean ok = ssh_password(rp, j->host, j->pw, script, error);
@@ -827,6 +839,10 @@ static gboolean job_install(Job *j, GError **error) {
 
   set_step(rp, "writing the card");
   char *ss = start_sh(j->sel_a, j->sel_b, ionospotter_bit);
+  char *pub = read_pub(rp);
+  char **kp = pub && g_str_has_prefix(pub, "ssh-ed25519 ") && !strchr(pub, '\'')
+                  ? g_strsplit(pub, " ", 3) : NULL;
+  const char *body = kp && kp[1] ? kp[1] : NULL;
   char *script = g_strdup_printf(
       "set -e\n"
       "ro() { mount -o remount,ro $C 2>/dev/null || true; }\n"
@@ -843,7 +859,12 @@ static gboolean job_install(Job *j, GError **error) {
       "mv $D/ionospotter-rp.new $D/ionospotter-rp\n"
       "printf '#! /bin/sh\\nkillall ionospotter-rp 2>/dev/null\\nexit 0\\n' > $D/stop.sh\n"
       "chmod 755 $D/stop.sh 2>/dev/null || true\n"
-      "[ -f $R/root/.ssh/authorized_keys ] && grep " RP_TAG " $R/root/.ssh/authorized_keys > $D/authorized_keys || true\n"
+      /* the decoder's keys onto the card: this decoder's own by its body
+       * (a key made before the rename says skimmer-for-linux@…), any other
+       * IonoSpotter's by its tag, and what the card held — never emptied */
+      "{ cat $D/authorized_keys 2>/dev/null; grep -F -e " RP_TAG " -e skimmer-for-linux%s%s%s "
+      "$R/root/.ssh/authorized_keys 2>/dev/null; } | sort -u > $D/authorized_keys.new || true\n"
+      "mv $D/authorized_keys.new $D/authorized_keys\n"
       "mkdir -p $D/hostkeys && cp $R/etc/ssh/ssh_host_*_key $R/etc/ssh/ssh_host_*_key.pub $D/hostkeys/ 2>/dev/null || true\n"
       "if [ ! -f $C/start.sh.pavel ] && ! grep -q " RP_TAG " $C/start.sh; then cp $C/start.sh $C/start.sh.pavel; fi\n"
       "cat > $C/start.sh.new <<'SKIMMER_EOF'\n%sSKIMMER_EOF\n"
@@ -852,8 +873,10 @@ static gboolean job_install(Job *j, GError **error) {
       "sync\n"
       "rm -f $R/tmp/ionospotter-rp.new\n"
       "echo written\n",
-      ss);
+      body ? " -e '" : "", body ? body : "", body ? "'" : "", ss);
   g_free(ss);
+  g_strfreev(kp);
+  g_free(pub);
   const gboolean ok = ssh_script(rp, j->host, script, 60, NULL, error);
   g_free(script);
   return ok && switch_and_wait(j, TRUE, error);
