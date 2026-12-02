@@ -196,7 +196,13 @@ streaming from unless told to (`--take-over`).
   matrix below keeps them off it). It costs about 7.5 % of one core per band
   at 96 kHz. `[decode] suppress_cw_on_rtty=true` keeps the band's CW
   decoders off the RTTY stations it copies (an FSK tone reads as junk CW);
-  off until measured live.
+  off until measured live. **DeepRTTY** (`rtty:deep` on a band, or
+  `[decode] rtty_engine=deep` for all) reads RTTY with e04's neural network
+  ([e04/DeepRTTY](https://github.com/e04/DeepRTTY), MIT) as a C forward pass
+  on the CPU, its weights built in: about 4 dB below what the classic
+  decoder copies, at about 1/75 of a core for each station it reads (the
+  last 12 s every `[decode] rtty_deep_hop` seconds, 8 by default; a busy
+  contest band takes one to two cores) — [`docs/DEEPRTTY.md`](docs/DEEPRTTY.md).
 - **Which band decodes what, and when:** Settings → Bands → *Modes and
   schedules* is a band × mode matrix (CW, RTTY, FT8, FT4, JS8, WSPR, JTTY; a
   new band has every mode on). In the file each `[bands]` line names its modes
@@ -756,7 +762,8 @@ written with the help of Claude Code.
 | [deepcw-engine](https://github.com/e04/deepcw-engine) narrow model (`weights/deepcw-v4-narrow.bin`) | the CW v4 network's weights, and the CW palette's | e04 | MIT |
 | [web-deep-cw-decoder](https://github.com/e04/web-deep-cw-decoder) front end (`web/cw/deepcw-net.js`: the STFT and the narrow input, after its `spectrogramUtils.ts`) | the web page's CW palette | e04 | MIT |
 | deepcw-engine's posterior stitcher (`dcw4_stitch.c`, a port) | CW v4: the network's output to characters | e04 | MIT |
-| [SDRIAK](https://github.com/bubnikv/sdriak) fused DeepCW kernel (`dcw4_kernel.c`, `dcw4_enc_*.c`, a C port) and `tools/deepcw_narrow_extract.py` | the CW v4 forward pass on the CPU | Vojtěch Bubník OK1IAK | GPL-3.0-or-later |
+| [SDRIAK](https://github.com/bubnikv/sdriak) fused DeepCW kernel (`dcw4_kernel.c`, `dcw4_enc_*.c`, a C port; its encoder now `conformer.inc`, shared with DeepRTTY) and `tools/deepcw_narrow_extract.py` | the CW v4 forward pass on the CPU | Vojtěch Bubník OK1IAK | GPL-3.0-or-later |
+| [DeepRTTY](https://github.com/e04/DeepRTTY) model (`weights/deeprtty.bin`) and its stream read-out (`drtty_merge.c`: the tokens, the overlap merger, ITA2 — a port of `rtty_stream.py`) | the DeepRTTY engine (`rtty:deep`) | e04 | MIT |
 | [deepcw-engine](https://github.com/e04/deepcw-engine) model — **not shipped**, fetched on request | DeepCW v1 (`cw:deepcw`) | e04 | AGPL-3.0-only |
 | [WebRTC](https://webrtc.googlesource.com/src) NetEq (`modules/audio_coding/neteq/`) and the signal-processing routines it calls (`common_audio/signal_processing/`, `third_party/spl_sqrt_floor/`), translated to JavaScript (`web/neteq/neteq.js`; pinned in `web/neteq/VENDOR.md`, checked bit for bit against the C++ by `tools/neteq-ref/`) | the waterfall's audio: the adaptive jitter buffer, time stretching and concealment between the socket and the loudspeaker | the WebRTC project authors; WebRtcSpl_SqrtFloor Wilco Dijkstra | BSD-3-Clause + the WebRTC patent grant (`web/neteq/LICENSE`, `PATENTS`); SqrtFloor public domain |
 | [WIFILT](https://github.com/ok1hra/wifilt) RTTY-ICOM modules (`web/rtty/`) | the web page's RTTY palette | Dan OK1HRA | GPL-3.0 |

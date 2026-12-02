@@ -1,0 +1,72 @@
+# DeepRTTY (rtty:deep)
+
+e04's neural RTTY decoder ([e04/DeepRTTY](https://github.com/e04/DeepRTTY), MIT) as an RTTY engine beside the
+classic one: `rtty:deep` on a band, or `[decode] rtty_engine=deep` for every band that says plain `rtty`. The
+default stays the classic decoder until DeepRTTY is proven on the air. Built the way CW v4 was
+([DEEPCW-V4.md](DEEPCW-V4.md)): our own C forward pass, no ONNX Runtime, the weights built in, every step held to
+e04's reference.
+
+## Provenance
+
+- Model: `model.onnx` of e04/DeepRTTY `8374bf8c41babdbbcedcc92196036fc2f51f3317`, sha256 `0a77a50d…c8e6`, MIT.
+- `tools/deeprtty_extract.py` → `weights/deeprtty.bin` (sha256 `f40416f1…`, the model's sha256 inside, the
+  licence as its `notice` tensor; `weights/deeprtty.NOTICE`). `--check`: a NumPy forward pass against ONNX
+  Runtime; `--decode`: synthetic RTTY through e04's front end; `--fixture tests/drtty`: the C gate's answers.
+- The read-out (`drtty_merge.c`) is a port of `examples/python/rtty_stream.py` (greedy CTC tokens with sample
+  times, `_align`, `OverlapMerger`, the ITA2 decoder).
+
+## The network
+
+A Conformer like DeepCW v2 narrow, larger: QDQ uint8 input (scale 0.018831) → conv 1→24 stride (2, 2) +
+GroupNorm 8 + ReLU → QDQ (0.025360) → conv 24→48 stride (1, 2) + GroupNorm 8 + ReLU (13 bins → 7 → 4) → 192 →
+linear 144 + LayerNorm + sinusoidal position code → 4 blocks (d 144, FFN 288 at a half step, 4 heads of 36 with
+q and k each scaled by 1/√6, a GLU + depthwise k15 + SiLU conv module, final LayerNorm) → LayerNorm → 33 classes
+(32 ITA2 codes + blank) → log-softmax; 1 311 657 parameters, one output frame per 15 ms.
+
+Its input: 3200 S/s audio, the pair centred at 800 Hz with the mark at 715 and the space at 885 Hz (LSB audio:
+the mark low), STFT of 128 points with a periodic Hann of 96 centred in it, a frame every 24 samples (7.5 ms),
+the 13 bins of 650–950 Hz; e04's normalisation `noise_q25_active_log1p`. 45.45 Bd and 170 Hz only.
+
+The encoder is CW v4's, shared: `conformer.inc` takes the model's shapes as macros (`dcw4_cf.h`, `drtty_cf.h`);
+a head of 36 is padded to 40 lanes (zero values, zero outputs, out_proj's weight given 4 zero rows a head), so
+every loop stays on whole 8-lane vectors. DeepCW's encoders give the same bits as before the change (all three
+ISAs, windows of 9 to 2100 frames; golden byte-identical).
+
+## From IQ, not audio
+
+The DeepRTTY pipeline takes a bank of 400 Hz spacing: complex channels at **800 S/s = 3200 / 4**, passband
+±360 Hz. A pair's centre is within ±200 Hz of some channel's (a channel owns ±220), so the model's ±150 Hz view
+stays inside the passband — a 250 Hz bank (500 S/s) would cut a straddler's edge bins. On 800 S/s the model's
+window is exact: a periodic Hann of 24 is the Hann of 96 sampled every 4th point, a frame every 6 samples is
+7.5 ms, a 32-point DFT gives 25 Hz bins; the channel is mixed to the pair's centre and the 13 bins k = −6…+6 are
+laid out as the model wants them (a normal station's mark, the higher RF tone, to the low bin).
+
+Measured (gate `drtty-front`): the same FSK as IQ and as audio through e04's own front end — the normalised
+features 0.0066 apart on average (a third of the input QDQ step), 0.053 at most, where a keying transition's
+splatter reaches the edge bins.
+
+## The engine
+
+`decode_rtty_deep.c`, per channel: a pair finder (`rtty_pairscan.c`: the classic engine's, with its numbers as
+parameters — acquired at a weaker tone 7 dB over the median, the classic 9 dB; released after 3 s under 4 dB);
+the channel's last 16 s of IQ kept; once a pair is acquired, windows of the last 12 s (from 1 s before the
+acquisition) every `[decode] rtty_deep_hop` s (4–10.5, default 8 — e04's; the merger needs two characters of
+overlap past both 0.5-s edge guards, so 10.67 at most), one more when the pair is let go; the tokens through the
+merger and one ITA2 decoder a pair. The first window runs both polarities and keeps the one whose confident
+tokens weigh more: the model does not read a reversed station (CER 82 % at −6 dB). Windows run on the worker pool
+CW v4 uses (`nn_pool.c`, `[decode] v4_workers`), inline with `SKIM_DRTTY_SYNC=1` (replays, gates).
+
+Not built, on purpose: a hybrid with the classic decoder (Dan, 2026-12-02).
+
+## Measured
+
+- **Against ONNX Runtime 1.32** (gate `drtty-kernel`): |Δp| ≤ 6.9e-7 on every ISA, the same greedy path on every
+  frame — also on the −6 dB tile where a NumPy reference had moved one QDQ step.
+- **Against `rtty_stream.py`** (`tools/deeprtty-ref/compare.sh`, ONNX Runtime): the same ITA2 codes and text on
+  both synthetic recordings tried (47.5 s, overs from +10 to −10 dB).
+- **Synthetic AWGN**, e04's front end, SNR in 2500 Hz: CER 0 % to −6 dB, 0.3 % at −8, 4.6 % at −10, 12.4 % at −11
+  (10 % near −10.7 dB; e04's benchmark −11.1 dB against fldigi −7.4, MMTTY −6.5).
+- **Cost** (`ionospotter-drtty-bench`, hra2 i5-1135G7, turbo off, the live service beside it): a 12-s window
+  107 ms on AVX2 (SSE2 ~300, plain arrays ~790); 4 threads 19 windows/s — 156 stations at a window every 8 s,
+  20 ms of CPU per station-second. An 8-s window 71 ms. JARTS 40 m held ~23 pairs at once (the classic engine,
+  10 min): one busy band ≈ 0.5–1 core here, a 16-core desktop carries a contest on every band.

@@ -97,6 +97,7 @@
 #include "engine/callsign.h"
 #include "engine/decode_deepcw.h"
 #include "engine/decode_cw_v4.h"
+#include "engine/decode_rtty_deep.h"
 #include "engine/dcw4_kernel.h"
 #include "engine/pipeline.h"
 #include "engine/band_combine.h"
@@ -2280,6 +2281,10 @@ static char *web_config(GHashTable *q, SkimHdWebWho who, guint *st, const char *
                              b->phased && !b->same_ip ? "ab" : b->ip ? "b" : "a",
                              b->phased && b->same_ip ? 12u : b->input + 1u, b->own_rate,
                              b->phase_mode >= 0 ? skim_phase_mode_name((SkimPhaseMode)b->phase_mode) : "");
+      /* "" = [decode] rtty_engine's; else the band's own (rtty:deep, rtty:classic) */
+      g_string_append_printf(o, ",\"rtty_engine\":\"%s\"",
+                             !b->rtty_named ? "" : b->rtty_engine == SKIM_RTTY_ENGINE_DEEP ? "deep"
+                                                                                       : "classic");
       g_string_append_printf(o, ",\"ft8\":%s,\"ft4\":%s,\"js8\":%s,\"wspr\":%s,\"jtty\":%s,\"sched\":{",
                              b->ft8 ? "true" : "false", b->ft4 ? "true" : "false",
                              b->js8 ? "true" : "false", b->wspr ? "true" : "false", b->jtty ? "true" : "false");
@@ -3404,6 +3409,7 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
     .center_hz = b->centre_hz,
     .mode = rtty ? SKIM_PIPELINE_MODE_RTTY : SKIM_PIPELINE_MODE_CW,
     .cw_engine = cb->cw_engine,
+    .rtty_engine = rtty ? skim_hd_band_rtty_engine(c, cb) : SKIM_RTTY_ENGINE_CLASSIC,
     .ev = c->ev,
     .ev_preset = c->ev_preset,
     .decode_log_path = dlog,
@@ -3918,6 +3924,7 @@ int main(int argc, char **argv) {
   if (c->feed_learn) { g_mkdir_with_parents(learndir, 0755); }
   h->nb = c->nb;
   skim_decode_cw_v4_set_workers(c->v4_workers);   /* before the first v4 channel */
+  skim_decode_rtty_deep_set_hop(c->rtty_deep_hop); /* … and the first DeepRTTY one */
   for (guint i = 0; i < h->nb; i++) {
     Band *b = &h->band[i];
     const SkimHdBand *cb = &c->band[i];

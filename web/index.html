@@ -415,7 +415,7 @@
           <div class="wrap"><table class="grid mx" id="matrix"></table></div>
           <div id="mx-pop" class="mx-pop" hidden role="dialog" aria-label="a cell's settings">
             <div class="mx-pop-h"><b id="mx-pop-title"></b><button type="button" class="ab-close" id="mx-pop-close" title="close" aria-label="close">×</button></div>
-            <label id="mx-pop-eng">CW engine <select id="mx-pop-engine"></select></label>
+            <label id="mx-pop-eng"><span id="mx-pop-eng-l">CW engine</span> <select id="mx-pop-engine"></select></label>
             <label>Schedule <input id="mx-pop-sched" placeholder="always" spellcheck="false" autocomplete="off">
               <small>windows, "," between them: <code>2000-0600</code> (UTC), <code>sunset-60..sunrise+60</code>,
               <code>night</code>, <code>day</code>, <code>grayline</code>; empty = always</small></label>
@@ -457,6 +457,14 @@
           </fieldset>
           <fieldset>
             <legend>RTTY</legend>
+            <label>RTTY engine <select name="decode.rtty_engine" data-default="classic">
+              <option value="classic">classic (demodulator, framers)</option><option value="deep">DeepRTTY (neural, on the CPU)</option></select>
+              <small>for the bands that do not name one (a band's own: ⏱ in its RTTY cell). DeepRTTY is e04's network:
+              about 4 dB deeper than the classic decoder in noise, about 1/75 of a CPU core for each station it reads
+              (a busy contest band: one to two cores)</small></label>
+            <label class="adv">DeepRTTY window step <input name="decode.rtty_deep_hop" inputmode="decimal" placeholder="8">
+              <small>seconds between the network's readings of a station (4 to 10.5): longer = less CPU, its spot about
+              that much later</small></label>
             <label class="adv check"><input type="checkbox" name="decode.suppress_cw_on_rtty"> CW off the RTTY stations
               (bands with CW and RTTY)</label>
             <label class="adv check"><input type="checkbox" name="decode.rtty_adaptive"> adaptive RTTY — the RTTY
@@ -885,6 +893,8 @@
       <dt>CW v4 (DeepCW v2)</dt><dd>the narrow network and its stitcher by <b>e04</b>
         (<a href="https://github.com/e04/deepcw-engine" target="_blank" rel="noopener">deepcw-engine</a>, MIT); its CPU kernel
         ported from <a href="https://github.com/bubnikv/sdriak" target="_blank" rel="noopener">SDRIAK</a> by <b>Vojtěch Bubník OK1IAK</b> (GPL-3.0)</dd>
+      <dt>DeepRTTY</dt><dd>the network and its stream read-out by <b>e04</b>
+        (<a href="https://github.com/e04/DeepRTTY" target="_blank" rel="noopener">DeepRTTY</a>, MIT), run on the CPU by CW v4's kernel</dd>
       <dt>CW palette</dt><dd><b>e04</b>'s DeepCW in the browser (<a href="https://deepcw.cc" target="_blank" rel="noopener">deepcw.cc</a>,
         <a href="https://github.com/e04/web-deep-cw-decoder" target="_blank" rel="noopener">web-deep-cw-decoder</a>, MIT): its front end
         and the narrow network, run in plain JavaScript (CW v4's weights)</dd>

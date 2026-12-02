@@ -110,6 +110,41 @@ int main(void) {
     g_clear_error(&err);
   }
 
+  printf("== the RTTY engine\n");
+  {
+    SkimHdConfig c;
+    GError *err = NULL;
+    gboolean ok = parse(&c, "[bands]\n40m=7045500 cw,rtty\n", NULL);
+    check("no [decode] rtty_engine: classic, hop 8 s",
+          ok && c.rtty_engine == SKIM_RTTY_ENGINE_CLASSIC && c.rtty_deep_hop == 8.0 &&
+          skim_hd_band_rtty_engine(&c, &c.band[0]) == SKIM_RTTY_ENGINE_CLASSIC);
+    ok = parse(&c, "[decode]\nrtty_engine=deep\nrtty_deep_hop=10\n[bands]\n40m=7045500 cw,rtty\n"
+               "20m=14045500 rtty:classic\n15m=21045500 rtty:deep\n", &err);
+    if (!ok) { printf("       (%s)\n", err->message); }
+    check("rtty_engine=deep, hop 10: a plain rtty band runs deep",
+          ok && c.rtty_engine == SKIM_RTTY_ENGINE_DEEP && c.rtty_deep_hop == 10.0 &&
+          skim_hd_band_rtty_engine(&c, &c.band[0]) == SKIM_RTTY_ENGINE_DEEP);
+    check("rtty:classic and rtty:deep are the bands' own",
+          ok && c.band[1].rtty && skim_hd_band_rtty_engine(&c, &c.band[1]) == SKIM_RTTY_ENGINE_CLASSIC &&
+          c.band[2].rtty && skim_hd_band_rtty_engine(&c, &c.band[2]) == SKIM_RTTY_ENGINE_DEEP);
+    char *m0 = ok ? skim_hd_band_modes(&c.band[0], c.engine) : NULL;
+    char *m1 = ok ? skim_hd_band_modes(&c.band[1], c.engine) : NULL;
+    char *m2 = ok ? skim_hd_band_modes(&c.band[2], c.engine) : NULL;
+    check("written back: \"cw,rtty\", \"rtty:classic\", \"rtty:deep\"",
+          m0 && strcmp(m0, "cw,rtty") == 0 && m1 && strcmp(m1, "rtty:classic") == 0 &&
+          m2 && strcmp(m2, "rtty:deep") == 0);
+    g_free(m0); g_free(m1); g_free(m2);
+    g_clear_error(&err);
+    check("rtty_engine=fast is refused, the message names deep",
+          !parse(&c, "[decode]\nrtty_engine=fast\n[bands]\n40m=7045500\n", &err) && err &&
+          strstr(err->message, "deep"));
+    g_clear_error(&err);
+    check("rtty_deep_hop 11 is refused (the merger's overlap)",
+          !parse(&c, "[decode]\nrtty_deep_hop=11\n[bands]\n40m=7045500\n", NULL));
+    check("rtty_deep_hop 3 is refused", !parse(&c, "[decode]\nrtty_deep_hop=3\n[bands]\n40m=7045500\n", NULL));
+    skim_hd_config_clear(&c);
+  }
+
   printf("== bands and modes\n");
   {
     SkimHdConfig c;

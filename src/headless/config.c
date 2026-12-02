@@ -68,6 +68,13 @@ static const char DEFAULT_CONFIG[] =
   "# than rtty_adaptive_spots RTTY spots in the first rtty_adaptive_minutes,\n"
   "# they stay off until the next full hour\n"
   "#rtty_adaptive=false\n#rtty_adaptive_spots=100\n#rtty_adaptive_minutes=2\n"
+  "# the RTTY engine of a band that says plain rtty (a band's rtty:deep or\n"
+  "# rtty:classic is its own): classic or deep (DeepRTTY, e04's network on the\n"
+  "# CPU: ~4 dB more sensitive, ~1/75 of a core per station heard)\n"
+  "#rtty_engine=classic\n"
+  "# DeepRTTY: seconds between a station's windows (4 to 10.5): less CPU, a\n"
+  "# later spot (about this + 1 s)\n"
+  "#rtty_deep_hop=8\n"
   "\n[feed]\n# telnet spot feed (validated CQ spots only); port 0 = off.\n"
   "# call = YOUR callsign: the feed stays OFF until it is set.\n"
   "call=\nport=7300\n"
@@ -473,6 +480,16 @@ static const char *phase_mode_name(SkimPhaseMode m) {
   return (guint)m < G_N_ELEMENTS(PHASE_MODES) ? PHASE_MODES[m] : "?";
 }
 
+static gboolean rtty_engine_of(const char *s, SkimRttyEngine *out) {
+  if (g_strcmp0(s, "classic") == 0) { *out = SKIM_RTTY_ENGINE_CLASSIC; return TRUE; }
+  if (g_strcmp0(s, "deep") == 0) { *out = SKIM_RTTY_ENGINE_DEEP; return TRUE; }
+  return FALSE;
+}
+
+SkimRttyEngine skim_hd_band_rtty_engine(const SkimHdConfig *h, const SkimHdBand *b) {
+  return b->rtty_named ? b->rtty_engine : h->rtty_engine;
+}
+
 static const char *engine_name(SkimCwEngine e) {
   return e == SKIM_CW_ENGINE_DEEPCW ? "deepcw" : e == SKIM_CW_ENGINE_V1 ? "v1"
          : e == SKIM_CW_ENGINE_V3 ? "v3" : e == SKIM_CW_ENGINE_V4 ? "v4" : "v2";
@@ -484,7 +501,12 @@ char *skim_hd_band_modes(const SkimHdBand *b, SkimCwEngine dflt) {
     g_string_append(s, "cw");
     if (b->cw_engine != dflt) { g_string_append_printf(s, ":%s", engine_name(b->cw_engine)); }
   }
-  if (b->rtty) { g_string_append_printf(s, "%srtty", s->len ? "," : ""); }
+  if (b->rtty) {
+    g_string_append_printf(s, "%srtty", s->len ? "," : "");
+    if (b->rtty_named) {
+      g_string_append(s, b->rtty_engine == SKIM_RTTY_ENGINE_DEEP ? ":deep" : ":classic");
+    }
+  }
   if (b->ft8) { g_string_append_printf(s, "%sft8", s->len ? "," : ""); }
   if (b->ft4) { g_string_append_printf(s, "%sft4", s->len ? "," : ""); }
   if (b->js8) { g_string_append_printf(s, "%sjs8", s->len ? "," : ""); }
@@ -648,6 +670,9 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
         b->cw = TRUE;
       } else if (g_strcmp0(t, "rtty") == 0) {
         b->rtty = TRUE;
+        b->rtty_named = FALSE;
+      } else if (g_str_has_prefix(t, "rtty:") && rtty_engine_of(t + 5, &b->rtty_engine)) {
+        b->rtty = b->rtty_named = TRUE;
       } else if (g_strcmp0(t, "ft8") == 0) {
         b->ft8 = b->digi_named = TRUE;
       } else if (g_strcmp0(t, "ft4") == 0) {
@@ -901,6 +926,20 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     return FALSE;
   }
   g_free(eng);
+  {
+    char *re = g_key_file_get_string(kf, "decode", "rtty_engine", NULL);
+    if (re) { g_strstrip(re); }
+    h->rtty_engine = SKIM_RTTY_ENGINE_CLASSIC;
+    if (re && re[0] && !rtty_engine_of(re, &h->rtty_engine)) {
+      bad(error, path, "[decode] rtty_engine \"%s\" (classic or deep)", re);
+      g_free(re);
+      return FALSE;
+    }
+    g_free(re);
+    if (!opt_num(kf, "decode", "rtty_deep_hop", 8, 4, 10.5, FALSE, &h->rtty_deep_hop, path, error)) {
+      return FALSE;
+    }
+  }
   h->decode_log = given(kf, "decode", "log", NULL) &&
                   g_key_file_get_boolean(kf, "decode", "log", NULL);
   if (!opt_bool(kf, "decode", "suppress_cw_on_rtty", FALSE, &h->suppress_cw_on_rtty, path,
@@ -1919,6 +1958,7 @@ const char *const SKIM_HD_EDITABLE[] = {
   "bands", "schedule",
   "decode.engine", "decode.log", "decode.suppress_cw_on_rtty", "decode.rtty_adaptive",
   "decode.rtty_adaptive_spots", "decode.rtty_adaptive_minutes", "decode.v4_workers", "decode.v4_guard",
+  "decode.rtty_engine", "decode.rtty_deep_hop",
   "decode.extractor",
   "feed.call", "feed.port", "feed.rtty", "feed.address", "page.banner_text",
   "feed.telnet", "feed.rbn", "feed.pskreporter", "feed.wsprnet", "feed.archive",

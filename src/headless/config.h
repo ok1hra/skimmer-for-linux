@@ -14,7 +14,8 @@
  *                    384 kHz) — IP A's receivers; IP B's is [rp] b_rate
  *            clock_ppm  for the radios without @ppm
  *   [bands]  <name>=<centre Hz> [modes], in receiver order (RX1 first);
- *            modes a comma list of cw, cw:v3, cw:v4, cw:v2, cw:deepcw, rtty — none = cw
+ *            modes a comma list of cw, cw:v3, cw:v4, cw:v2, cw:deepcw, rtty,
+ *            rtty:classic, rtty:deep — none = cw
  *            with [decode] engine; off = the band is kept, not received;
  *            @name = received here, decoded by the worker "name" (hub.h);
  *            ip=b = from the board's second IP (mvl0, DDC 8–15; default
@@ -196,6 +197,8 @@ typedef struct {
   gboolean     cw;                    /* decode CW on this band              */
   SkimCwEngine cw_engine;             /* … with this engine                  */
   gboolean     rtty;                  /* decode RTTY beside it               */
+  gboolean     rtty_named;            /* "rtty:<engine>": … with its own …   */
+  SkimRttyEngine rtty_engine;         /* … engine, else [decode] rtty_engine */
   gboolean     off;                   /* listed, not received ("off")        */
   char         worker[32];            /* "@name": decoded there; "" = here   */
   guint8       ip;                    /* 0 = IP A ([radio] host: eth0, DDC
@@ -280,6 +283,8 @@ typedef struct {
   guint            nlisted;
   /* [decode] */
   SkimCwEngine     engine;            /* default for bands that name none    */
+  SkimRttyEngine   rtty_engine;       /* the RTTY engine of a plain "rtty"   */
+  double           rtty_deep_hop;     /* DeepRTTY: s between a pair's windows */
   gboolean         decode_log;
   gboolean         suppress_cw_on_rtty; /* CW off the RTTY pairs copied     */
   gboolean         rtty_adaptive;     /* RTTY only while a contest runs      */
@@ -482,6 +487,9 @@ char *skim_hd_config_worker_fragment(const char *hub_text, gsize len, const char
  * worker's. NULL + error when either is no key file. */
 char *skim_hd_config_worker_merge(const char *own, gsize own_len, const char *frag,
                                   gsize frag_len, GError **error);
+
+/* The RTTY engine a band runs: its own ("rtty:deep"), else [decode]'s. */
+SkimRttyEngine skim_hd_band_rtty_engine(const SkimHdConfig *h, const SkimHdBand *b);
 
 /* "cw", "cw:deepcw,rtty,ft8", "none,off" … — the band's modes as the ini writes them
  * (its schedules are [schedule]'s, not on the line). */
