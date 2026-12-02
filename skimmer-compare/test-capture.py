@@ -267,7 +267,7 @@ def run1():
     inh0 = inhibitors()
     out = tempfile.mkdtemp(prefix="capture-test1-")
     lp, rp, bp, sp = free_port(), free_port(), free_port(), free_port()
-    local = Feed("L", lp, "skimmer-for-linux telnet feed\r\n", "Please enter your call: ",
+    local = Feed("L", lp, "ionospotter telnet feed\r\n", "Please enter your call: ",
                  "OK1HRA-#: Hello OK1HRA, spots follow.")
     remote = Feed("R", rp, "Welcome to the Skimmer Server Telnet cluster port!\r\n",
                   "Please enter your callsign:", "OK1HRA de SKIMMER 2026-09-30 10:00Z CwSkimmer >")
@@ -331,7 +331,7 @@ def run2():
     print("=== run 2 — the alarms")
     out = tempfile.mkdtemp(prefix="capture-test2-")
     lp, rp, sp = free_port(), free_port(), free_port()
-    local = Feed("L", lp, "skimmer-for-linux telnet feed\r\n", "Please enter your call: ",
+    local = Feed("L", lp, "ionospotter telnet feed\r\n", "Please enter your call: ",
                  "OK1HRA-#: Hello OK1HRA, spots follow.", burst=50, more=0)
     remote = Feed("R", rp, "Welcome\r\n", "Please enter your callsign:", "OK1HRA de SKIMMER >",
                   burst=50, more=0)
@@ -385,7 +385,7 @@ def run3():
     local = Feed("R", lp, "Welcome to the Skimmer Server Telnet cluster port!\r\n",
                  "Please enter your callsign:", "OK1HRA de SKIMMER 2026-09-30 10:00Z CwSkimmer >",
                  burst=50, more=50)
-    remote = Feed("L", rp, "skimmer-for-linux telnet feed\r\n", "Please enter your call: ",
+    remote = Feed("L", rp, "ionospotter telnet feed\r\n", "Please enter your call: ",
                   "OK1HRA-#: Hello OK1HRA, spots follow.", burst=50, more=50)
     httpd = http.server.HTTPServer(("127.0.0.1", sp), StatusFeedOff)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -413,7 +413,7 @@ def run3():
 
 
 def local_feed(tag, port):
-    return Feed(tag, port, "skimmer-for-linux telnet feed\r\n", "Please enter your call: ",
+    return Feed(tag, port, "ionospotter telnet feed\r\n", "Please enter your call: ",
                 "OK1HRA-#: Hello OK1HRA, spots follow.", burst=20, more=20)
 
 

@@ -48,7 +48,7 @@ from skimcmp.match import analyze                              # noqa: E402
 from skimcmp.windows import loose_bands                        # noqa: E402
 
 TREE = os.path.dirname(os.path.dirname(HERE))
-LEARN = os.path.expanduser("~/.local/share/skimmer-for-linux/headless/learn")
+LEARN = os.path.expanduser("~/.local/share/ionospotter/headless/learn")
 FLATPAK = os.path.expanduser("~/.cache/skimmer-flatpak")
 CONFIRM_S = 10 * 60          # compare's referee window: the last stretch of a
                              # tap has no evidence yet, so it is not scored

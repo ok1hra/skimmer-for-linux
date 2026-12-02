@@ -150,8 +150,8 @@ class Config:
             return v if os.path.isabs(v) else os.path.join(here, v)
 
         self.logs = p("logs", "logs")
-        self.headless_ini = p("headless_ini", "~/.config/skimmer-for-linux/headless.ini")
-        self.scp = p("scp", "~/.config/skimmer-for-linux/master.scp")
+        self.headless_ini = p("headless_ini", "~/.config/ionospotter/headless.ini")
+        self.scp = p("scp", "~/.config/ionospotter/master.scp")
         self.local_windows = load_local(self.headless_ini)
         self.remote_windows = remote_plan(cp)          # [(since, [(lo, hi)])]
         if not self.local_windows or not self.remote_windows:

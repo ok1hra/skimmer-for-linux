@@ -756,7 +756,7 @@ def bad_filter():
           % [g for g, k in zip(got, known) if g != k])
     # the port call by call against the C build, when one is at hand
     exe = os.environ.get("SKIM_DXCC_TEST") or os.path.join(HERE, "..", "builddir", "skimmer-dxcc-test")
-    scp = os.path.expanduser("~/.config/skimmer-for-linux/master.scp")
+    scp = os.path.expanduser("~/.config/ionospotter/master.scp")
     if os.access(exe, os.X_OK) and os.path.exists(scp):
         calls = sorted({l.strip().upper() for l in open(scp, errors="replace")
                         if l.strip() and not l.startswith(("#", "!!"))})

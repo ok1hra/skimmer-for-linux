@@ -106,7 +106,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("events", nargs="+")
     ap.add_argument("--taps", default=os.path.expanduser(
-        "~/.local/share/skimmer-for-linux/headless/learn"))
+        "~/.local/share/ionospotter/headless/learn"))
     ap.add_argument("--examples", type=int, default=12)
     ap.add_argument("--dump", help="write every miss with its basket (JSON lines)")
     a = ap.parse_args()

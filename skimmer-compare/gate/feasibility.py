@@ -211,7 +211,7 @@ def label(ep, rbn, Rs, r_heard):
 
 # ---- what L decoded around a spot (headless [decode] log=true) -----------------------
 
-DECODE_DIR = os.path.expanduser("~/.local/share/skimmer-for-linux/headless")
+DECODE_DIR = os.path.expanduser("~/.local/share/ionospotter/headless")
 # decoded text around the first spot: the call was read BEFORE it went out
 CTX_BEFORE_S, CTX_AFTER_S, CTX_KHZ = 90, 20, 0.1
 CTX_GAP_S = 5                              # a pause this long shows as " ¦ "

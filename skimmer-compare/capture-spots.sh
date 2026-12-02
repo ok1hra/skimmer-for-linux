@@ -17,7 +17,7 @@
 #   -r HOST:PORT  remote feed                       (default 127.0.0.1:7301)
 #   -b HOST:PORT  RBN feed, "" = off      (default telnet.reversebeacon.net:7000)
 #   -L REGEX      the local feed's greeting must match this (case-insensitive),
-#                 "" = no check                (default skimmer-for-linux)
+#                 "" = no check                (default ionospotter)
 #   -R REGEX      the same for the remote feed
 #                                  (default "skimmer server|de skimmer")
 #   -w URL        local skimmer status JSON, "" = off
@@ -71,7 +71,7 @@ OUT="$(cd "$(dirname "$0")" && pwd)/logs"
 DURATION=0
 LOCAL=127.0.0.1:7373
 REMOTE=127.0.0.1:7301
-LOCAL_ID=skimmer-for-linux
+LOCAL_ID=ionospotter
 REMOTE_ID="skimmer server|de skimmer"
 RBN=telnet.reversebeacon.net:7000
 STATUS_URL=http://127.0.0.1:8074/status.json
@@ -337,7 +337,7 @@ snapshot() {          # [status JSON already fetched]
     PAUSE_SIG=$(pause_sig "$j")
     check_feed_port "$j"
   elif ((!SNAP_FAILED)); then
-    note "local skimmer status $STATUS_URL unavailable (is skimmer-headless running?)"
+    note "local skimmer status $STATUS_URL unavailable (is ionospotter running?)"
     SNAP_FAILED=1
   fi
 }

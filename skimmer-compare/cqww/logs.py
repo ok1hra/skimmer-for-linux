@@ -46,7 +46,7 @@ def band_of(khz):
 
 
 def get(url, timeout=60):
-    req = urllib.request.Request(url, headers={"User-Agent": "skimmer-for-linux cqww referee"})
+    req = urllib.request.Request(url, headers={"User-Agent": "ionospotter cqww referee"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
