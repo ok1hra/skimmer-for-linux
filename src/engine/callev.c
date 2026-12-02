@@ -13,10 +13,10 @@
 
 #include "callsign.h"
 #include "dcw4_callread.h"
+#include "drtty_kws.h"
 
-#define NC     42
-#define BLANK  41
-#define FPS    31.25                   /* v4 output frames a second          */
+#define NC     42                      /* CW v4's classes, its blank 41:     */
+#define FPS    31.25                   /* … a word's own nc / fps say (RTTY) */
 
 /* ---- the knobs (ev.py DEF, l2.py DEF) ----------------------------------------- */
 
@@ -32,6 +32,9 @@ typedef struct {
   /* the call evidence */
   double rho, prior_nonscp, prior_invalid, tau, cons, kws;
   int    max_occ, near_n, join_short;
+  /* the mode: CW v4's words or DeepRTTY's */
+  gboolean rtty;
+  const double *pcal;                  /* the calibration's weights          */
 } Knobs;
 
 static const Knobs BASE = {
@@ -53,6 +56,13 @@ static const double PCAL_W[6] = {
   1.6638169370067024, 0.41311032957922056, 0.6881439010596779,
 };
 
+/* RTTY's calibration: CW's until fitted on RTTY band-hours against RBN
+ * (plan F8; docs/EXTRACTOR.md, RTTY) */
+static const double PCAL_W_RTTY[6] = {
+  -2.9662630886575436, 3.416994034940059, 1.0282489510413775,
+  1.6638169370067024, 0.41311032957922056, 0.6881439010596779,
+};
+
 static const char *const PRESET_NAME[SKIM_CALLEV_N_PRESETS] = { "fast", "balanced", "strict" };
 
 const char *skim_callev_preset_name(SkimCallevPreset p) {
@@ -68,6 +78,7 @@ gboolean skim_callev_preset_parse(const char *s, SkimCallevPreset *out) {
 
 static Knobs preset_knobs(SkimCallevPreset p) {
   Knobs k = BASE;
+  k.pcal = PCAL_W;
   switch (p) {
   case SKIM_CALLEV_FAST:   k.dom = 3; k.dom_ratio = 3.0; k.scp_tau = 0.85; break;   /* q13 */
   case SKIM_CALLEV_STRICT: k.dom = 3; k.dom_ratio = 3.0; k.scp_tau = 0.95; break;   /* q10 */
@@ -76,11 +87,25 @@ static Knobs preset_knobs(SkimCallevPreset p) {
   return k;
 }
 
+/* RTTY's presets q13 / q12 / q10: CW's (the same proof a call read once
+ * needs, the same dominance) on a wider track — an RTTY signal is 250 Hz
+ * wide, two runners sit ≥ 300 Hz apart — until tuned on RTTY band-hours
+ * against RBN (plan F8). */
+static Knobs preset_knobs_rtty(SkimCallevPreset p) {
+  Knobs k = preset_knobs(p);
+  k.rtty = TRUE;
+  k.pcal = PCAL_W_RTTY;
+  k.track_hz = 100.0;
+  return k;
+}
+
 /* ---- words --------------------------------------------------------------------- */
 
 SkimCallevWord *skim_callev_word_new(void) {
   SkimCallevWord *w = g_new0(SkimCallevWord, 1);
   w->lvl = w->flo = w->off = w->dit = NAN;
+  w->nc = NC;
+  w->fps = FPS;
   for (guint i = 0; i < SKIM_CALLEV_MAXCH; i++) { w->cl[i] = w->co[i] = NAN; }
   return w;
 }
@@ -156,6 +181,9 @@ SkimCallevWord *skim_callev_word_parse(const char *l) {
   w->dit = num(l, "dit");
   arr(l, "cl", w->cl, SKIM_CALLEV_MAXCH);
   arr(l, "co", w->co, SKIM_CALLEV_MAXCH);
+  const double nc = num(l, "nc"), fps = num(l, "fps");
+  if (isfinite(nc) && nc >= 2 && nc <= 64) { w->nc = (guint)nc; }
+  if (isfinite(fps) && fps > 0) { w->fps = fps; }
   const double r0 = num(l, "r0");
   w->r0 = isfinite(r0) ? (gint32)r0 : -4;
   const char *rp = field(l, "rows");
@@ -165,7 +193,7 @@ SkimCallevWord *skim_callev_word_parse(const char *l) {
     char *b64 = g_strndup(rp, e ? (gsize)(e - rp) : strlen(rp));
     gsize qn = 0;
     w->q = g_base64_decode(b64, &qn);
-    w->nrows = (guint)(qn / NC);
+    w->nrows = (guint)(qn / w->nc);
     g_free(b64);
   }
   if (!w->text[0]) { skim_callev_word_free(w); return NULL; }
@@ -205,15 +233,16 @@ static float *span_rows(const SkimCallevWord *w, guint a, guint b, guint *n) {
   const gint64 lo = MAX(f0, 0), hi = MIN(f1 + 1, (gint64)w->nrows);
   if (hi <= lo) { return NULL; }
   *n = (guint)(hi - lo);
-  float *r = g_new(float, (gsize)*n * NC);
+  const guint nc = w->nc;
+  float *r = g_new(float, (gsize)*n * nc);
   for (guint i = 0; i < *n; i++) {
-    const guint8 *q = w->q + (gsize)(lo + i) * NC;
-    float *o = r + (gsize)i * NC;
+    const guint8 *q = w->q + (gsize)(lo + i) * nc;
+    float *o = r + (gsize)i * nc;
     if (q[0] == 255) {
-      for (int k = 0; k < NC; k++) { o[k] = -30.0f; }
-      o[BLANK] = 0.0f;
+      for (guint k = 0; k < nc; k++) { o[k] = -30.0f; }
+      o[nc - 1] = 0.0f;                /* the blank */
     } else {
-      for (int k = 0; k < NC; k++) { o[k] = -(float)q[k] / 4.0f; }
+      for (guint k = 0; k < nc; k++) { o[k] = -(float)q[k] / 4.0f; }
     }
   }
   return r;
@@ -233,8 +262,8 @@ static void piece_times(Piece *p) {
   const SkimCallevWord *w = p->w->w;
   const guint ncs = 2 * w->n;
   if (!ncs) { p->t0 = w->t0; p->t1 = w->t1; p->te = w->te; return; }
-  p->t0 = w->t0 + (w->cs[MIN(2 * p->a, ncs - 2)] - w->cs[0]) / FPS;
-  p->t1 = w->t0 + (w->cs[MIN(2 * p->b + 1, ncs - 1)] - w->cs[0]) / FPS;
+  p->t0 = w->t0 + (w->cs[MIN(2 * p->a, ncs - 2)] - w->cs[0]) / w->fps;
+  p->t1 = w->t0 + (w->cs[MIN(2 * p->b + 1, ncs - 1)] - w->cs[0]) / w->fps;
   p->te = w->te;
 }
 
@@ -469,6 +498,7 @@ static int lev(const char *a, const char *b) {
 typedef struct {
   float *rows;
   guint  n;
+  gboolean rtty;                       /* DeepRTTY's rows: ITA2 code space   */
   GHashTable *memo;                    /* hypothesis → its score here        */
 } Occ;
 
@@ -515,7 +545,8 @@ static double occ_score(Occ *o, const char *h, double pen) {
   gpointer v;
   if (g_hash_table_lookup_extended(o->memo, h, NULL, &v)) { return *(double *)v; }
   double *s = g_new(double, 1);
-  *s = skim_dcw4_kws_score(o->rows, o->n, h, pen);
+  *s = o->rtty ? skim_drtty_kws_score(o->rows, o->n, h, pen, 3.0)
+              : skim_dcw4_kws_score(o->rows, o->n, h, pen);
   g_hash_table_insert(o->memo, g_strdup(h), s);
   return *s;
 }
@@ -557,6 +588,7 @@ static void group_add(Group *g, const Knobs *K, float *rows, guint n, GPtrArray 
   Occ *o = g_new0(Occ, 1);
   o->rows = rows;
   o->n = n;
+  o->rtty = K->rtty;
   o->memo = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
   for (guint i = 0; i < g->hyps->len; i++) {
     g_array_index(g->sum, double, i) += occ_score(o, g_ptr_array_index(g->hyps, i), K->kws);
@@ -601,11 +633,11 @@ static void group_add(Group *g, const Knobs *K, float *rows, guint n, GPtrArray 
   g_free(z);
 }
 
-static double pcal(const Group *g) {
+static double pcal(const Knobs *K, const Group *g) {
   const double sc = skim_callsign_dict_has(g->best) ? 1.0 : 0.0;
   const double m = CLAMP(g->margin, -5.0, 30.0) / 10.0;
   const double ln = log(MAX(g->reads, 1));
-  const double *w = PCAL_W;
+  const double *w = K->pcal;
   const double z = w[0] + w[1] * sc + w[2] * (1 - sc) * m + w[3] * sc * m +
                    w[4] * (1 - sc) * ln + w[5] * sc * ln;
   return 1.0 / (1.0 + exp(-z));
@@ -801,6 +833,16 @@ static Group *hear(Track *t, const Knobs *K, const char *raw, const char *fix, f
     const guint k2 = skim_callsign_dict_near(raw, near2, nn);
     for (guint i = 0; i < k2; i++) { ADD_HYP(near2[i]); }
   }
+  /* RTTY: a lost shift leaves "JAQABC" for JA1ABC — the dictionary's calls
+   * near the reading's other-shift forms are candidates too */
+  char alt[8][16], near3[8][4][SKIM_CALLSIGN_NEAR_LEN];
+  if (K->rtty) {
+    const guint na = skim_drtty_other_shift(raw, alt, 8);
+    for (guint a = 0; a < na; a++) {
+      const guint k3 = skim_callsign_dict_near(alt[a], near3[a], 4);
+      for (guint i = 0; i < k3; i++) { ADD_HYP(near3[a][i]); }
+    }
+  }
 #undef ADD_HYP
   group_add(g, K, rows, n, hyps, tm, raw, fix);
   g_ptr_array_unref(hyps);
@@ -995,7 +1037,7 @@ static void close_turn(SkimCallev *x, Track *t) {
           skim_callsign_dict_has(g->best)) {
         g_strlcpy(call, g->best, sizeof call);   /* its voice keeps sending another */
       } else if (K->scp_tau > 0 && g && ki->reads <= K->scp_n &&
-                 !(strcmp(g->best, call) == 0 && pcal(g) >= K->scp_tau)) {
+                 !(strcmp(g->best, call) == 0 && pcal(K, g) >= K->scp_tau)) {
         continue;                      /* read once and not clearly          */
       }
     } else {
@@ -1072,14 +1114,22 @@ static void track_prune(Track *t, double now) {
   }
 }
 
-SkimCallev *skim_callev_new(SkimCallevPreset preset, SkimCallevSpotFn fn, gpointer user) {
+static SkimCallev *callev_new(Knobs K, SkimCallevSpotFn fn, gpointer user) {
   SkimCallev *x = g_new0(SkimCallev, 1);
-  x->K = preset_knobs(preset);
+  x->K = K;
   x->fn = fn;
   x->user = user;
   x->tracks = g_ptr_array_new_with_free_func(track_free);
   x->recent = g_ptr_array_new_with_free_func((GDestroyNotify)word_unref);
   return x;
+}
+
+SkimCallev *skim_callev_new(SkimCallevPreset preset, SkimCallevSpotFn fn, gpointer user) {
+  return callev_new(preset_knobs(preset), fn, user);
+}
+
+SkimCallev *skim_callev_new_rtty(SkimCallevPreset preset, SkimCallevSpotFn fn, gpointer user) {
+  return callev_new(preset_knobs_rtty(preset), fn, user);
 }
 
 void skim_callev_free(SkimCallev *x) {

@@ -56,7 +56,12 @@ typedef struct {
   gint32  r0;                          /* first row's frame (from the first) */
   guint   nrows;
   guint8 *q;                           /* rows: q = round(−4·logp), 255 = a
-                                        * row gone; nrows × 42, owned        */
+                                        * row gone; nrows × nc, owned        */
+  guint   nc;                          /* classes a row (CW v4 42, DeepRTTY
+                                        * 33; the last the blank) — the
+                                        * record's "nc", else 42             */
+  double  fps;                         /* output frames a second (31.25,
+                                        * DeepRTTY 66.67) — "fps", else 31.25 */
 } SkimCallevWord;
 
 SkimCallevWord *skim_callev_word_new(void);
@@ -94,6 +99,11 @@ typedef struct _SkimCallev SkimCallev;
 /* One a band (a pipeline). MASTER.SCP is the engine's dictionary
  * (skim_callsign_dict_*). */
 SkimCallev *skim_callev_new(SkimCallevPreset preset, SkimCallevSpotFn fn, gpointer user);
+/* The same for DeepRTTY's words (33 classes in ITA2 code space, the calls
+ * scored by drtty_kws.c, a lost shift's other reading among the
+ * hypotheses) with RTTY's own presets and calibration (docs/EXTRACTOR.md,
+ * RTTY). */
+SkimCallev *skim_callev_new_rtty(SkimCallevPreset preset, SkimCallevSpotFn fn, gpointer user);
 void        skim_callev_free(SkimCallev *x);
 
 /* The words that reached it together (one pipeline block: one te), in the
