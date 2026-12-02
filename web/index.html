@@ -26,6 +26,9 @@
 <script src="wspr-palette.js" defer></script>
 <script src="jtty/jtty-rxlog.js" defer></script>
 <script src="jtty-palette.js" defer></script>
+<script src="neteq/neteq.js" defer></script>
+<script src="neteq/puller.js" defer></script>
+<script src="neteq/player.js" defer></script>
 <script src="waterfall.js" defer></script>
 <script src="tour.js" defer></script>
 </head>
@@ -911,6 +914,9 @@
         <a href="https://www.sm5bsz.com/linuxdsp/linrad.htm" target="_blank" rel="noopener">Linrad</a> by <b>Leif Åsbrink SM5BSZ</b> (the idea; no code taken)</dd>
       <dt>Waterfall</dt><dd>the fast top (the newest rows drawn taller) modelled on the waterfall of
         <a href="https://james.ahlstrom.name/quisk/" target="_blank" rel="noopener">Quisk</a> by <b>James Ahlstrom N2ADR</b> (the idea; no code taken)</dd>
+      <dt>Waterfall audio</dt><dd>NetEq, the jitter buffer and packet-loss concealment of
+        <a href="https://webrtc.org" target="_blank" rel="noopener">WebRTC</a> by <b>the WebRTC project authors</b> (BSD-3-Clause and
+        the WebRTC patent grant), translated to JavaScript — bit for bit, checked against the original</dd>
       <dt>Receiver</dt><dd><a href="https://github.com/pavel-demin/red-pitaya-notes" target="_blank" rel="noopener">red-pitaya-notes</a>'
         <code>sdr_receiver_hpsdr</code> by <b>Pavel Demin</b> — the Red Pitaya's stock receiver bitstream and its Protocol 1 servers (MIT)</dd>
       <dt>Decoder bitstream</dt><dd>our modification of Pavel Demin's receiver: 24 slots, each its own input, frequency and rate,

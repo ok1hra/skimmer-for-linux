@@ -337,9 +337,9 @@ here; what was done and why is in git.
   the RTTY palette's ⚙ keeps its settings per browser over the
   [rtty_palette] defaults (Settings keeps open_on_spot only); CW v2 and
   DeepCW v1 are advanced choices.
-- **`meson test` = 55 gates** (DeepCW skips without the model, golden skips
+- **`meson test` = 56 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
-  only with gfortran, `cw-palette-net` only with node, `js8` only with C++20 + Boost headers). `headless-mock` runs
+  only with gfortran, `cw-palette-net` and `neteq-js` only with node, `js8` only with C++20 + Boost headers). `headless-mock` runs
   the whole ionospotter on `[radio] type=mock` (no radio).
 - **Hub, workers, peers** (`docs/HUB.md`): the PC with the radio passes the
   IQ of `@name` bands as int24 over TCP :7380 (`src/headless/hub.c`) to
@@ -469,7 +469,17 @@ here; what was done and why is in git.
   the Red Pitaya's full scale; S9 = −73 dBm). Listening from another tab,
   the pill in the corner carries a live cut-out (±1 kHz, the passband's
   edges): meanwhile the socket asks for that window only, and back on the
-  tab `hist` redraws the full picture.
+  tab `hist` redraws the full picture. The audio (2026-12-02, Dan; `docs/NETEQ.md`): packet v4 (byte 3 is
+  the history) every 20 ms with a u32 timestamp — one count a viewer across
+  retunings, over 2 s waiting drops the oldest and the count jumps — played
+  through WebRTC's NetEq translated to JavaScript (`web/neteq/neteq.js`,
+  bit-exact with the C++: `tools/neteq-ref/compare.sh`, VENDOR.md; its clock
+  NetEq's TickTimer = 10 ms pulled); `puller.js` pulls it at the card's rate,
+  `player.js` runs it in an AudioWorklet (`player-worklet.js`) where the
+  page is a secure context, else a ScriptProcessor on the page's thread;
+  the AudioContext at 8 kHz where allowed. The RTTY/CW palettes get the
+  samples unstretched. The speaker's tip shows NetEq's buffer, target and
+  shares. Gate `neteq-js` (node). Needs a live check.
 - **The RTTY palette** (`web/rtty-palette.js`, `[rtty_palette]`): decodes
   the waterfall's audio (8 kHz µ-law, the tuned frequency at the 600 Hz BFO,
   so mark = +85 Hz) in the browser with WIFILT's RTTY-ICOM modules, copied
@@ -794,7 +804,10 @@ src/headless/ the product layer: config (headless.ini, one parser), source
               over ssh: key, install, inputs, status)
 rp/agent/     ionospotter-rp: the agent on the Red Pitaya (C, POSIX, static armhf)
 rp/spike/     rp-spike: measurements on the board (F0), its PC-side scripts
-web/          the web page (HTML, CSS, JS — built in as a GResource)
+web/          the web page (HTML, CSS, JS — built in as a GResource);
+              web/neteq/ = WebRTC's NetEq in JS (the waterfall's audio)
+tools/neteq-ref/  upstream NetEq built from the pin with stubs: compare.sh
+              checks web/neteq/neteq.js against it bit for bit
 logo/         the IonoSpotter logo (SVG); the GResource serves the icon (top
               left, a card on hover) and -logo-dark (the sign-in) as logo/…
 src/headless_main.c  ionospotter: multi-band, no GUI (HPSDR P1 → N pipelines)

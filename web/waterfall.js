@@ -334,9 +334,25 @@ const Wf = (() => {
 
   // ---- the audio --------------------------------------------------------------------
   // A click in the waterfall tunes the skimmer's demodulator there; its audio
-  // (µ-law, 8 kHz, ~8 kB/s) is played as it comes, a little ahead, the delay
-  // kept short (a backlog is dropped). The speaker mutes: the skimmer stops.
-  const au = { f: 0, on: false, ctx: null, next: 0 };
+  // (µ-law, 8 kHz, ~8 kB/s, a packet each 20 ms with the timestamp of its
+  // first sample) goes through WebRTC's NetEq (neteq/player.js): a jitter
+  // buffer that keeps as little delay as the link allows, stretches or
+  // shortens the sound by a pitch period where the clocks drift, and
+  // conceals what came too late. The palettes get the samples as they came.
+  // The speaker mutes: the skimmer stops.
+  const au = { f: 0, on: false, ctx: null, player: null };
+  // the audio context (made in a click: a browser starts audio only from
+  // one) at 8 kHz where the browser allows it, and NetEq's player on it
+  function audioCtx() {
+    try {
+      if (!au.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        try { au.ctx = new AC({ sampleRate: 8000 }); } catch (e) { au.ctx = new AC(); }
+      }
+      au.ctx.resume();
+      if (!au.player && typeof NeteqPlayer !== 'undefined') au.player = NeteqPlayer.create(au.ctx, { maxDelayMs: 2000 });
+    } catch (e) { /* no audio here */ }
+  }
   let markT = 0;
 
   // ---- the S-meter ------------------------------------------------------------------
@@ -383,9 +399,9 @@ const Wf = (() => {
       x.fillRect(px, 19, 2, 11);
     }
   }
-  function smLevel(dbfs) {
+  function smLevel(dbfs, n) {                        // n: the packet's samples (8 kHz)
     const dbm = dbfs + SM_CAL, now = Date.now();
-    sm.v = sm.v == null || dbm > sm.v ? dbm : Math.max(dbm, sm.v - 1.2);   // a packet = 100 ms
+    sm.v = sm.v == null || dbm > sm.v ? dbm : Math.max(dbm, sm.v - 12 * n / 8000);   // falls 12 dB a second
     if (sm.peak == null || dbm >= sm.peak || now - sm.peakT > 1000) { sm.peak = Math.max(dbm, sm.v); sm.peakT = now; }
     smDraw();
     if (now - sm.tipT > 700) {
@@ -412,10 +428,23 @@ const Wf = (() => {
     if (!ws || ws.readyState !== 1) return;
     ws.send(au.on && au.f ? `audio=1&af=${au.f.toFixed(1)}&bw=${abw()}` : 'audio=0');
   }
+  // what NetEq does, for the speaker's tip: the delay it keeps and what it
+  // had to do since the tuning (a share of the sound played)
+  function neteqText() {
+    const s = au.player && au.player.stats();
+    if (!s || !s.output) return '';
+    const pc = (x) => (100 * Math.max(0, x) / s.output).toFixed(1);
+    return `\nNetEq (on the ${au.player.kind === 'worklet' ? 'audio' : "page's"} thread): ${Math.round(s.bufferMs)} ms buffered, `
+      + `target ${s.targetMs} ms · sped up ${pc(s.accelerated)} %, slowed ${pc(s.preemptive)} %, concealed ${pc(s.expanded)} %`;
+  }
+  function audioTitle() {
+    $('#wf-audio').title = au.on ? `listening on ${fmtKhz(au.f / 1000, 2)} kHz — click to mute${neteqText()}`
+      : (au.f ? 'muted — click to listen' : 'click in the waterfall to listen there');
+  }
   function audioUi() {
     const b = $('#wf-audio');
     b.classList.toggle('on', au.on);
-    b.title = au.on ? `listening on ${fmtKhz(au.f / 1000, 2)} kHz — click to mute` : (au.f ? 'muted — click to listen' : 'click in the waterfall to listen there');
+    audioTitle();
     const fi = $('#wf-freq');
     if (fi && document.activeElement !== fi) fi.value = au.f ? fmtKhz(au.f / 1000, 2) : '';
     if (fi) fi.classList.toggle('on', au.on);
@@ -425,9 +454,8 @@ const Wf = (() => {
     au.f = f;
     au.on = true;
     if (apal()) apal().tuned();
-    if (!au.ctx) au.ctx = new (window.AudioContext || window.webkitAudioContext)();
-    au.ctx.resume();
-    au.next = 0;
+    audioCtx();
+    if (au.player) au.player.reset();               // a new stream: NetEq starts afresh
     audioSend();
     audioUi();
   }
@@ -548,17 +576,20 @@ const Wf = (() => {
   }
   function audioOff(forget) {
     if (au.on) { au.on = false; audioSend(); }
+    if (au.player) au.player.reset();               // nothing left to play
     smOff();
     if (forget) au.f = 0;
     audioUi();
     if (away) { awayUi(); clearTimeout(leaveT); leaveT = setTimeout(close, 30000); }   // muted away: stop as away does
   }
-  function onAudio(buf) {
+  let titleT = 0;
+  function onAudio(buf) {                          // waterfall.h: u8 4, band, u16 n, u32 seq, u32 ts, n µ-law, f32
     if (!au.on) return;
     const dv = new DataView(buf), n = dv.getUint16(2, true);
     if (dv.getUint8(1) !== band || !n) return;
-    if (buf.byteLength >= 8 + n + 4) smLevel(dv.getFloat32(8 + n, true));   // the S-meter
-    const u = new Uint8Array(buf, 8, n), d = new Float32Array(n);
+    const ts = dv.getUint32(8, true);
+    if (buf.byteLength >= 12 + n + 4) smLevel(dv.getFloat32(12 + n, true), n);   // the S-meter
+    const u = new Uint8Array(buf, 12, n), d = new Float32Array(n);
     for (let i = 0; i < n; i++) d[i] = ULAW[u[i]];
     bytes += buf.byteLength;
     if (pal()) {
@@ -566,14 +597,11 @@ const Wf = (() => {
       const t = Date.now();                            // its markers follow the AFC
       if (t - markT > 400) { markT = t; drawScale(); }
     } else if (cwp()) CwPal.samples(d);
-    if (!au.ctx || (apal() && !apal().sound())) return;
-    const ab = au.ctx.createBuffer(1, n, 8000);
-    ab.copyToChannel(d, 0);
-    const now = au.ctx.currentTime;
-    if (au.next < now + 0.05 || au.next > now + 0.8) au.next = now + 0.2;   // start, or drop a backlog
-    const src = au.ctx.createBufferSource();
-    src.buffer = ab; src.connect(au.ctx.destination); src.start(au.next);
-    au.next += n / 8000;
+    if (!au.player) return;
+    au.player.mute(!!(apal() && !apal().sound()));  // muted, NetEq still runs: its buffer stays right
+    au.player.push(ts, d);
+    const t = Date.now();
+    if (t - titleT > 1000) { titleT = t; audioTitle(); }
   }
   // The strip over the scale: the spectrum's envelope (an option) and the
   // calls spotted on the band while the picture below was drawn (at most
@@ -1008,7 +1036,7 @@ const Wf = (() => {
     ws.onmessage = (e) => {
       if (typeof e.data !== 'string') {
         const kind = new DataView(e.data).getUint8(0);
-        if (kind === 2) onAudio(e.data); else if (kind === 3) onHistory(e.data); else onRow(e.data);
+        if (kind === 4) onAudio(e.data); else if (kind === 3) onHistory(e.data); else if (kind === 1) onRow(e.data);
         return;
       }
       let m = null;
@@ -1121,8 +1149,7 @@ const Wf = (() => {
     mount();
     // made now, in the click: a browser lets the audio start only from one
     try {
-      if (!au.ctx) au.ctx = new (window.AudioContext || window.webkitAudioContext)();
-      au.ctx.resume();
+      audioCtx();
     } catch (e) { /* no audio here */ }
     pending = { name, hz: Math.round(hz), mode: mode || '' };
     if (hello && ws && ws.readyState === 1) applyPending();
@@ -1241,16 +1268,14 @@ const Wf = (() => {
       if (typeof RttyPal === 'undefined') return;
       // made in the click: a browser lets the audio start only from one
       try {
-        if (!au.ctx) au.ctx = new (window.AudioContext || window.webkitAudioContext)();
-        au.ctx.resume();
+        audioCtx();
       } catch (e) { /* no audio here */ }
       if (pal()) RttyPal.close(); else openAudioPal(RttyPal);
     });
     $('#wf-cw').addEventListener('click', () => {
       if (typeof CwPal === 'undefined') return;
       try {                                            // the audio may start only from a click
-        if (!au.ctx) au.ctx = new (window.AudioContext || window.webkitAudioContext)();
-        au.ctx.resume();
+        audioCtx();
       } catch (e) { /* no audio here */ }
       if (cwp()) CwPal.close(); else openAudioPal(CwPal);
     });

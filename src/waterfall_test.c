@@ -129,7 +129,9 @@ int main(void) {
         skim_wf_audio_feed(au, iq + 2 * off, n);
         off += n;
       }
-      GByteArray *pcm = skim_wf_audio_take(au);
+      guint32 ts0 = 99;
+      GByteArray *pcm = skim_wf_audio_take(au, &ts0);
+      if (k == 0) check("the first packet's timestamp is 0", ts0 == 0);
       const double lv = skim_wf_audio_level(au);
       if (k == 0) {
         g_snprintf(what, sizeof(what), "the S-meter's level on the -40 dBFS tone: %.1f dBFS", lv);
@@ -166,6 +168,32 @@ int main(void) {
      * test is the tone at the BFO (600 Hz) falling far below the tuned case */
     g_snprintf(what, sizeof(what), "300 Hz off, 100 Hz wide: the 600 Hz tone gone (%.4f vs %.2f)", lvl[1], lvl[0]);
     check(what, lvl[1] < lvl[0] / 30);
+  }
+
+  printf("== the audio's timestamps (the page's NetEq orders and conceals by them)\n");
+  {
+    SkimWfAudio *au = skim_wf_audio_new(rate, 12000, 100);
+    guint fed = 0;                                /* 8 kHz samples made */
+    for (int s = 0; s < 3; s++) {                 /* 3 s, nobody taking */
+      for (guint off = 0; off < frames;) {
+        const guint n = MIN(1023u, frames - off);
+        skim_wf_audio_feed(au, iq + 2 * off, n);
+        off += n;
+      }
+    }
+    guint32 ts = 0;
+    GByteArray *a = skim_wf_audio_take(au, &ts);
+    fed = ts + a->len;
+    g_snprintf(what, sizeof(what), "3 s untaken: the newest 2 s wait (%u bytes), ts past the dropped (%u)", a->len, ts);
+    check(what, a->len == SKIM_WF_AUDIO_RATE * 2 && ts == fed - a->len && ts >= SKIM_WF_AUDIO_RATE * 0.9);
+    skim_wf_audio_feed(au, iq, frames / 10);
+    guint32 ts2 = 0;
+    GByteArray *b = skim_wf_audio_take(au, &ts2);
+    g_snprintf(what, sizeof(what), "the next packet follows on (ts %u = %u)", ts2, fed);
+    check(what, ts2 == fed && b->len > 0);
+    g_byte_array_unref(a);
+    g_byte_array_unref(b);
+    skim_wf_audio_free(au);
   }
 
   skim_wf_analyser_free(an);

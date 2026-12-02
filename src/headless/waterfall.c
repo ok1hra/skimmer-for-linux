@@ -149,6 +149,7 @@ struct _SkimWfAudio {
   double  agc;                         /* the level followed                    */
   double  pmax;                        /* the loudest 10 ms since the last take  */
   GByteArray *pcm;                     /* µ-law waiting for the main loop       */
+  guint32 ts;                          /* the 8 kHz sample index of pcm[0]      */
 };
 typedef SkimWfAudio Audio;
 
@@ -221,7 +222,13 @@ static void audio_feed(Audio *a, const float *iq, guint n) {
       u[k] = ulaw(0.35 * y / a->agc);
     }
     a->pmax = MAX(a->pmax, p / 80);                 /* the S-meter: before the AGC */
-    if (a->pcm->len < SKIM_WF_AUDIO_RATE * 2) { g_byte_array_append(a->pcm, u, 80); }  /* ≤ 2 s */
+    /* at most 2 s wait: past that the oldest 10 ms go, and the timestamp
+     * moves on with them — the page sees a gap (its NetEq conceals it) */
+    if (a->pcm->len >= SKIM_WF_AUDIO_RATE * 2) {
+      g_byte_array_remove_range(a->pcm, 0, 80);
+      a->ts += 80;
+    }
+    g_byte_array_append(a->pcm, u, 80);
   }
 }
 
@@ -236,11 +243,15 @@ static double level_take(Audio *a) {
   return db;
 }
 double skim_wf_audio_level(SkimWfAudio *a) { return level_take(a); }
-GByteArray *skim_wf_audio_take(SkimWfAudio *a) {
+/* What waits (and the sample index of its first byte, when ts is not NULL). */
+static GByteArray *pcm_take(Audio *a, guint32 *ts) {
   GByteArray *p = a->pcm;
+  if (ts) { *ts = a->ts; }
+  a->ts += p->len;
   a->pcm = g_byte_array_new();
   return p;
 }
+GByteArray *skim_wf_audio_take(SkimWfAudio *a, guint32 *ts) { return pcm_take(a, ts); }
 
 typedef struct {
   GMutex          lock;
@@ -289,6 +300,7 @@ typedef struct {
   double                   af, bw;    /* the tuned frequency, the passband   */
   guint                    audio_timer;
   guint32                  aseq;
+  guint32                  ats;        /* the audio's next timestamp: on across retunings */
 } Viewer;
 
 static void frame_cb(const float *power, guint n, gpointer user) {
@@ -361,32 +373,38 @@ static void audio_stop(Viewer *v) {
   v->au = NULL;
 }
 
-/* What was demodulated since the last time, to the viewer (every 100 ms):
- * u8 version (2), u8 band, u16 n, u32 seq, then n µ-law bytes at 8 kHz. */
+/* What was demodulated since the last time, to the viewer (every
+ * SKIM_WF_AUDIO_TICK_MS): u8 version (4), u8 band, u16 n, u32 seq, u32 ts
+ * (the 8 kHz sample index of the first byte — one count for the viewer,
+ * going on across retunings, so a retune is no jump to the page's NetEq),
+ * then n µ-law bytes at 8 kHz, then f32 the level. */
 static gboolean audio_tick(gpointer user) {
   Viewer *v = user;
   if (!v->au) { return G_SOURCE_CONTINUE; }
   WfBand *b = &v->w->band[v->band];
   g_mutex_lock(&b->lock);
-  GByteArray *pcm = v->au->pcm;
-  v->au->pcm = g_byte_array_new();
+  guint32 ts = 0;
+  GByteArray *pcm = pcm_take(v->au, &ts);
   const float lv = (float)level_take(v->au);
+  v->ats = v->au->ts;
   g_mutex_unlock(&b->lock);
   if (pcm->len) {
     const guint n = MIN(pcm->len, 65535u);
-    guint8 *msg = g_malloc(8 + n + 4);
+    guint8 *msg = g_malloc(12 + n + 4);
     const guint16 nl = GUINT16_TO_LE((guint16)n);
     const guint32 sq = GUINT32_TO_LE(++v->aseq);
-    msg[0] = 2;
+    const guint32 tl = GUINT32_TO_LE(ts + (pcm->len - n));
+    msg[0] = 4;
     msg[1] = (guint8)v->band;
     memcpy(msg + 2, &nl, 2);
     memcpy(msg + 4, &sq, 4);
-    memcpy(msg + 8, pcm->data + pcm->len - n, n);
+    memcpy(msg + 8, &tl, 4);
+    memcpy(msg + 12, pcm->data + pcm->len - n, n);
     guint32 lb;
     memcpy(&lb, &lv, 4);
     lb = GUINT32_TO_LE(lb);
-    memcpy(msg + 8 + n, &lb, 4);
-    soup_websocket_connection_send_binary(v->c, msg, 8 + n + 4);
+    memcpy(msg + 12 + n, &lb, 4);
+    soup_websocket_connection_send_binary(v->c, msg, 12 + n + 4);
     g_free(msg);
   }
   g_byte_array_unref(pcm);
@@ -403,11 +421,12 @@ static void audio_start(Viewer *v) {
   }
   WfBand *b = &v->w->band[v->band];
   v->au = audio_new(v->w->rates[v->band], v->af - v->w->centres[v->band], v->bw);
+  v->au->ts = v->ats;                                 /* the count goes on */
   g_mutex_lock(&b->lock);
   if (!b->audio) { b->audio = g_ptr_array_new(); }
   g_ptr_array_add(b->audio, v->au);
   g_mutex_unlock(&b->lock);
-  v->audio_timer = g_timeout_add(100, audio_tick, v);
+  v->audio_timer = g_timeout_add(SKIM_WF_AUDIO_TICK_MS, audio_tick, v);
 }
 
 static void detach(Viewer *v) {

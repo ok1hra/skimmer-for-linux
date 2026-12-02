@@ -342,6 +342,12 @@ if node_prog.found()
     args : [files('tests/cw-palette-net.js'), files('web/cw/deepcw-net.js'),
             files('weights/deepcw-v4-narrow.bin'), ionospotter_dcw4_ref],
     timeout : 120)
+  # The waterfall's audio through WebRTC's NetEq in JavaScript (web/neteq/):
+  # drift, stalls, gaps, the tone across stretches, and its DSP parts
+  # bit-exact with upstream's C++ (tools/neteq-ref/compare.sh).
+  test('neteq-js', node_prog,
+    args : [files('tests/neteq-js.js'), files('web/neteq/neteq.js')],
+    timeout : 120)
 endif
 
 # CW v4 from the network's output on: the normalisation, the posterior

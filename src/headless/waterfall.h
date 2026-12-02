@@ -21,11 +21,13 @@
  *   the viewer's own demodulator to af with a passband of bw (50–500 Hz) —
  *   the band shifted, WDSP's resampler to 8 kHz, a second one at 8 kHz as
  *   the narrow filter, a 600 Hz BFO, an AGC — and "audio=0" stops it; the
- *   audio goes out every 100 ms as binary: u8 version (2), u8 band, u16 n,
- *   u32 seq, n bytes of G.711 µ-law at 8 kHz (8 kB/s), then f32 the
- *   passband's level in dBFS (the loudest 10 ms of the packet, before the
- *   AGC: the page's S-meter). It runs only while on;
- *   SKIM_WF_MAX_LISTENERS at once.
+ *   audio goes out every SKIM_WF_AUDIO_TICK_MS as binary: u8 version (4),
+ *   u8 band, u16 n, u32 seq, u32 ts (the 8 kHz sample index of the first
+ *   byte, one count for the viewer across retunings; more than 2 s waiting
+ *   drops the oldest and ts jumps over them), n bytes of G.711 µ-law at 8 kHz (8 kB/s), then f32
+ *   the passband's level in dBFS (the loudest 10 ms of the packet, before
+ *   the AGC: the page's S-meter). The page plays it through WebRTC's NetEq
+ *   (web/neteq/). It runs only while on; SKIM_WF_MAX_LISTENERS at once.
  * History: the band keeps a full-resolution row every 0.2 s for 4 minutes
  *   while watched; "hist=ROWS" (with a new window) asks for the picture so
  *   far at the new window and width — binary: u8 version (3), u8 band, u16
@@ -50,6 +52,7 @@ G_BEGIN_DECLS
 #define SKIM_WF_DB_FLOOR     (-160.0) /* byte 0                               */
 #define SKIM_WF_AUDIO_RATE   8000     /* the audio's sample rate               */
 #define SKIM_WF_AUDIO_BFO    600.0    /* Hz: the tone a carrier is heard at   */
+#define SKIM_WF_AUDIO_TICK_MS 20      /* an audio packet each (NetEq's frame)  */
 #define SKIM_WF_MAX_LISTENERS 4
 
 typedef struct _SkimHdWaterfall SkimHdWaterfall;
@@ -108,7 +111,8 @@ typedef struct _SkimWfAudio SkimWfAudio;
 SkimWfAudio *skim_wf_audio_new(double rate, double offset, double bw);
 void         skim_wf_audio_free(SkimWfAudio *a);
 void         skim_wf_audio_feed(SkimWfAudio *a, const float *iq, guint n);
-GByteArray  *skim_wf_audio_take(SkimWfAudio *a);         /* the caller unrefs */
+/* what waits (the caller unrefs); ts (may be NULL) = its first sample's index */
+GByteArray  *skim_wf_audio_take(SkimWfAudio *a, guint32 *ts);
 /* the passband's level, dBFS: its loudest 10 ms since the last call */
 double       skim_wf_audio_level(SkimWfAudio *a);
 
