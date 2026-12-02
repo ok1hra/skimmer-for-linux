@@ -251,8 +251,19 @@ library:
   the agent with no client change, 0 FIFO overflows, the agent ≈ 38 % of a
   core for 13 × 96 kHz. A rule: after development on the board, run this
   again before a release (Dan, 2026-11-25).
-- **Uninstall**: start.sh.pavel back, the agent and its directory gone,
-  Pavel's start.sh run. The key stays in RAM until the next boot.
+- **Uninstall**: start.sh.pavel back, the agent stopped and waited for
+  (killed after 5 s), its directory gone, the agent's `mvl0` deleted, then
+  Pavel's start.sh run. The key stays in RAM until the next boot; the host
+  keys kept on the card go, so after the next boot the board shows a new
+  host key and the next connect asks for the root password (it trusts the
+  new key on the password's word).
+  Why `mvl0` goes first (rp-f08908, 2026-12-02, uninstall from 0.9.2): his
+  start.sh adds `mvl0` unconditionally; on top of the agent's it hung in
+  state D (`ip link add … macvlan mode passthru`), every later `ip` behind
+  it — the skimmer's status and probe too, the board's load ~7 — and his
+  servers never started, until a reboot. Not deleted when the uninstall's
+  own session came in on `mvl0`'s address (that would cut it). If his
+  servers still do not come up, the job says to reboot the board.
 - **Inputs** (`sel`): live through `ctl sel`, and into start.sh's `sel=`
   when kept.
 - **Status**: `ctl status` every 10 s while the agent runs the board.

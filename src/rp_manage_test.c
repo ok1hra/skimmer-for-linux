@@ -98,6 +98,7 @@ static const char fake_ssh[] =
     "  script=$(cat)\n"
     "  case \"$script\" in\n"
     "    *setsid*start.sh*)\n"
+    "      echo 'start.sh run' >> \"$R/ip.log\"\n"
     "      for f in agent stock; do [ -f \"$R/$f.pid\" ] && kill $(cat \"$R/$f.pid\") 2>/dev/null; rm -f \"$R/$f.pid\"; done\n"
     "      rm -f \"$R/stock\"\n"
     "      sleep 0.3\n"
@@ -181,6 +182,7 @@ int main(int argc, char **argv) {
   /* the board: Pavel's card, the EEPROM, Alpine */
   static const char pavel_start[] =
       "#! /bin/sh\n\napps_dir=/media/mmcblk0p1/apps\n\nsource $apps_dir/stop.sh\n"
+      "ip link add mvl0 link eth0 address 00:26:32:f0:FF:08 type macvlan mode passthru\n"
       "$apps_dir/sdr_receiver_hpsdr_122_88/sdr-receiver-hpsdr eth0 1 1 1 1 1 1 1 1 &\n";
   put("media/mmcblk0p1/start.sh", pavel_start, 0755);
   put("media/mmcblk0p1/apps/sdr_receiver_hpsdr_122_88/sdr_receiver_hpsdr_122_88.bit", "bit", 0);
@@ -211,9 +213,11 @@ int main(int argc, char **argv) {
   shim("ssh-fake", fake_ssh);
   shim("mount", "echo \"mount $*\" >> \"$R/mount.log\"\n");
   shim("uname", "echo armv7l\n");
-  shim("pidof", "[ \"$1\" = sdr-receiver-hpsdr ] && [ -f \"$R/stock\" ] && exit 0\nexit 1\n");
+  shim("pidof", "[ \"$1\" = sdr-receiver-hpsdr ] && [ -f \"$R/stock\" ] && exit 0\n"
+                "[ \"$1\" = ionospotter-rp ] && [ -f \"$R/agent.pid\" ] && exit 0\nexit 1\n");
   shim("killall", "[ \"$1\" = ionospotter-rp ] && [ -f \"$R/agent.pid\" ] && kill $(cat \"$R/agent.pid\") && rm -f \"$R/agent.pid\"\nexit 0\n");
-  shim("ip", "case \"$5\" in eth0) echo '2: eth0    inet 127.0.0.4/8 scope host eth0';; "
+  shim("ip", "[ \"$1\" = link ] && echo \"ip $*\" >> \"$R/ip.log\"\n"
+             "case \"$5\" in eth0) echo '2: eth0    inet 127.0.0.4/8 scope host eth0';; "
              "mvl0) echo '4: mvl0    inet 127.0.0.5/8 scope host mvl0';; esac\n");
 
   char *ssh = g_build_filename(bin, "ssh-fake", NULL);
@@ -462,6 +466,16 @@ int main(int argc, char **argv) {
             !exists("media/mmcblk0p1/apps/ionospotter_rp"));
   g_free(ss);
   check("the agent stopped", !exists("agent.pid"));
+  {
+    /* the agent's mvl0 deleted before Pavel's start.sh adds it anew: on top
+     * of the old one his `ip link add` hung the board (2026-12-02) */
+    char *il = get("ip.log");
+    const char *del = il ? g_strrstr(il, "ip link del mvl0") : NULL;
+    const char *run = il ? g_strrstr(il, "start.sh run") : NULL;
+    check("uninstall: mvl0 deleted before Pavel's start.sh runs (and makes it anew)",
+          del && run && del < run);
+    g_free(il);
+  }
   j = skim_hd_rp_json(rp);
   check("the board reads stock again", has(j, "\"stock\":true") && has(j, "\"installed\":false"));
   g_free(j);
