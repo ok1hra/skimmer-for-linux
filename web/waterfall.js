@@ -55,6 +55,10 @@ const Wf = (() => {
   let floorB = null, envelope = null, rowTimes = [];
   let spots = [], spotsAt = 0, callHits = [];
   let bytes = 0, bytesAt = Date.now(), sendT = 0;
+  // the latency (Dan, 2026-12-02): a ping over the socket every 2 s, its
+  // round trip smoothed — beside the kB/s, with the sound's buffer while
+  // listening
+  const lat = { seq: 0, sent: new Map(), rtt: null };
 
   // ---- colours: dark → blue → cyan → yellow → red → white ----------------------
   const LUT = (() => {
@@ -436,6 +440,23 @@ const Wf = (() => {
     const pc = (x) => (100 * Math.max(0, x) / s.output).toFixed(1);
     return `\nNetEq (on the ${au.player.kind === 'worklet' ? 'audio' : "page's"} thread): ${Math.round(s.bufferMs)} ms buffered, `
       + `target ${s.targetMs} ms · sped up ${pc(s.accelerated)} %, slowed ${pc(s.preemptive)} %, concealed ${pc(s.expanded)} %`;
+  }
+  // the latency beside the kB/s: the round trip; listening, the sound's
+  // delay = half of it + what NetEq holds
+  function latText() {
+    if (lat.rtt == null) return '';
+    const s = au.on && au.player && au.player.stats();
+    const audio = s && s.output ? ` · audio ${Math.round(lat.rtt / 2 + s.bufferMs)} ms` : '';
+    return ` · ${Math.round(lat.rtt)} ms${audio}`;
+  }
+  function latTitle() {
+    if (lat.rtt == null) return 'data from IonoSpotter to this page';
+    const s = au.on && au.player && au.player.stats();
+    return `data from IonoSpotter to this page, per second\n` +
+      `${Math.round(lat.rtt)} ms: the round trip to IonoSpotter and back (a ping over the waterfall's socket, smoothed) — ` +
+      `a row or a sound packet takes about half of it to get here` +
+      (s && s.output ? `\naudio ${Math.round(lat.rtt / 2 + s.bufferMs)} ms: that half + ${Math.round(s.bufferMs)} ms NetEq holds ` +
+        `(target ${s.targetMs} ms) — from the receiver's IQ to the speaker add the sound card's own buffer` : '');
   }
   function audioTitle() {
     $('#wf-audio').title = au.on ? `listening on ${fmtKhz(au.f / 1000, 2)} kHz — click to mute${neteqText()}`
@@ -1042,6 +1063,15 @@ const Wf = (() => {
       let m = null;
       try { m = JSON.parse(e.data); } catch (err) { return; }
       if (m.type === 'audio' && m.error) { audioOff(false); netStatus(m.error, true); return; }
+      if (m.type === 'pong') {
+        const t0 = lat.sent.get(m.p);
+        lat.sent.delete(m.p);
+        if (t0 != null) {
+          const r = performance.now() - t0;
+          lat.rtt = lat.rtt == null ? r : lat.rtt + 0.3 * (r - lat.rtt);
+        }
+        return;
+      }
       if (m.type !== 'hello') return;
       hello = m;
       retry = 0;
@@ -1066,6 +1096,7 @@ const Wf = (() => {
     };
     ws.onclose = (e) => {
       ws = null;
+      lat.sent.clear(); lat.rtt = null;
       if (!active) { netStatus(''); return; }
       netStatus(e.reason ? `closed: ${e.reason}` : 'reconnecting…', true);
       retry = Math.min(retry + 1, 6);
@@ -1345,7 +1376,14 @@ const Wf = (() => {
     setInterval(() => {                              // kB/s, the spots
       if (!active) return;
       const now = Date.now();
-      if (ws && ws.readyState === 1) netStatus(`${((bytes / 1024) / ((now - bytesAt) / 1000)).toFixed(1)} kB/s`);
+      if (ws && ws.readyState === 1) {
+        netStatus(`${((bytes / 1024) / ((now - bytesAt) / 1000)).toFixed(1)} kB/s${latText()}`);
+        $('#wf-net').title = latTitle();
+        // the next ping; one lost (never answered) is forgotten after 10 s
+        for (const [k, t] of lat.sent) if (performance.now() - t > 10000) lat.sent.delete(k);
+        lat.sent.set(++lat.seq, performance.now());
+        ws.send(`p=${lat.seq}`);
+      }
       bytes = 0; bytesAt = now;
       if (opt.calls) fetchSpots();
       ft8Ui();                                       // [ft8] on or off: the status says

@@ -554,6 +554,15 @@ static void on_message(SoupWebsocketConnection *c, gint type, GBytes *message, g
     g_free(text);
     return;
   }
+  if (g_str_has_prefix(text, "p=")) {                 /* a ping: back at once,
+                                                       * the page's latency */
+    const guint64 p = g_ascii_strtoull(text + 2, NULL, 10);
+    char *pong = g_strdup_printf("{\"type\":\"pong\",\"p\":%" G_GUINT64_FORMAT "}", p);
+    soup_websocket_connection_send_text(v->c, pong);
+    g_free(pong);
+    g_free(text);
+    return;
+  }
   GHashTable *f = soup_form_decode(text);
   g_free(text);
   const char *sb = g_hash_table_lookup(f, "band"), *sl = g_hash_table_lookup(f, "lo");

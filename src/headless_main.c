@@ -160,6 +160,7 @@ typedef struct {
   volatile gint remote_spots[M_N]; /* … the spots it sent, CW / RTTY (link thread) */
   gint          remote_prev[M_N];   /* main loop: at the last minute's end    */
   guint         shed_s;        /* main loop: the minute's s the thermal guard had it off */
+  guint         load_shed_s;   /* … the CW v4 guard had its CW off (the CPU behind) */
   volatile gint ft8_paused;    /* the thermal guard has the band off: no FT8 (nor JS8) either */
   /* the FT8/FT4, JS8 and WSPR front ends' own thread (digi_*): its queue of
    * IQ blocks, the frames in it, the frames dropped because it fell behind */
@@ -239,6 +240,7 @@ typedef struct {
   double          temp_c;      /* the hottest of them now; NAN = none        */
   float           temp_peak;   /* … the minute's hottest (the history)       */
   guint           guard_s;     /* the minute's s the thermal guard watched   */
+  guint           load_s;      /* … the CW v4 guard watched                  */
   guint           ticks;
 
   SkimStats *stats;            /* the 7-day history (stats.h)                 */
@@ -1720,6 +1722,9 @@ static void stats_minute(Hd *h) {
       /* … and how much of it the thermal guard had the band off (red in the
        * Statistics; NaN while the guard is off) */
       if (h->guard_s) { v[SKIM_SM_THERMAL] = (float)rb->shed_s / (float)h->guard_s; }
+      /* … and the CW v4 guard (the CPU behind; Dan, 2026-12-02: its pauses
+       * were nowhere in the Statistics) */
+      if (h->load_s && k == M_CW) { v[SKIM_SM_LOAD] = (float)rb->load_shed_s / (float)h->load_s; }
     }
     /* FT8 + FT4 ([ft8]): the spots, the senders that appeared, as "active"
      * the senders heard, the median SNR of the decodes; a band the thermal
@@ -1746,8 +1751,10 @@ static void stats_minute(Hd *h) {
       if (h->guard_s) { v[SKIM_SM_THERMAL] = (float)rb->shed_s / (float)h->guard_s; }
     }
     rb->shed_s = 0;
+    rb->load_shed_s = 0;
   }
   h->guard_s = 0;
+  h->load_s = 0;
   if (h->gov && skim_hd_governor_minute(h->gov, h->minute, rtty_spots, band_spots)) { pause_apply(h); }
   if (h->gov_fpga && skim_hd_governor_minute(h->gov_fpga, h->minute, 0, band_spots)) { pause_apply(h); }
   {                                            /* CW v4: the minute's late share */
@@ -1955,6 +1962,12 @@ static gboolean tick(gpointer data) {
   if ((h->gov && h->cfg.thermal) || h->gov_fpga) {     /* its share, a minute   */
     h->guard_s++;
     for (guint i = 0; i < h->nb; i++) { h->band[i].shed_s += band_shed(h, i); }
+  }
+  if (h->gov && h->cfg.v4_guard) {                     /* the CW v4 guard's     */
+    h->load_s++;
+    for (guint i = 0; i < h->nb; i++) {
+      h->band[i].load_shed_s += skim_hd_governor_band_load_shed(h->gov, i);
+    }
   }
 
   const gint64 minute = g_get_real_time() / (60 * G_USEC_PER_SEC);

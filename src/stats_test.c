@@ -25,6 +25,7 @@ enum { SM4 = 6 };                   /* versions 1–4's band metrics */
 enum { OM = 2 };                    /* versions 1–5's modes: CW, RTTY */
 enum { OB = 8 };                    /* versions 1–7's bands */
 enum { G7 = 9 };                    /* versions 6–7's global metrics */
+enum { SM7 = 7 };                   /* versions 5–10's band metrics */
 
 static int fails, checks;
 static void check(const char *what, int ok) {
@@ -484,10 +485,10 @@ int main(void) {
       char    names[OB][16];
       guint32 ntier, tier_res[3], tier_len[3], pad;
     } H6;
-    enum { M6 = 3, N6 = OB * M6 * SKIM_SM_N + G7 };
+    enum { M6 = 3, N6 = OB * M6 * SM7 + G7 };
     typedef struct {
       gint64 start;
-      float  band[OB][M6][SKIM_SM_N];
+      float  band[OB][M6][SM7];
       float  glob[G7];
       guint8 n[N6];
     } S6;
@@ -500,7 +501,7 @@ int main(void) {
     h->version = 6;
     h->bands = OB;
     h->modes = M6;
-    h->sm_n = SKIM_SM_N;
+    h->sm_n = SM7;
     h->sg_n = G7;
     h->ntier = 3;
     for (int t = 0; t < 3; t++) { h->tier_res[t] = res[t]; h->tier_len[t] = tl[t]; }
@@ -512,22 +513,22 @@ int main(void) {
       for (guint i = 0; i < tl[t]; i++) {
         for (guint b = 0; b < OB; b++)
           for (guint k = 0; k < M6; k++)
-            for (guint j = 0; j < SKIM_SM_N; j++) sl[i].band[b][k][j] = NAN;
+            for (guint j = 0; j < SM7; j++) sl[i].band[b][k][j] = NAN;
         for (guint j = 0; j < G7; j++) sl[i].glob[j] = NAN;
       }
       S6 *one = &sl[(now / res[t]) % tl[t]];
       one->start = now - now % res[t];
       /* 20m FT8 (band 0, mode 2): 7 spots; 40m RTTY (band 1, mode 1): 3 */
       one->band[0][2][SKIM_SM_SPOTS] = 7;
-      one->n[(0 * M6 + 2) * SKIM_SM_N + SKIM_SM_SPOTS] = 1;
+      one->n[(0 * M6 + 2) * SM7 + SKIM_SM_SPOTS] = 1;
       one->band[0][2][SKIM_SM_ACTIVE] = 11;
-      one->n[(0 * M6 + 2) * SKIM_SM_N + SKIM_SM_ACTIVE] = 1;
+      one->n[(0 * M6 + 2) * SM7 + SKIM_SM_ACTIVE] = 1;
       one->band[1][1][SKIM_SM_SPOTS] = 3;
-      one->n[(1 * M6 + 1) * SKIM_SM_N + SKIM_SM_SPOTS] = 1;
+      one->n[(1 * M6 + 1) * SM7 + SKIM_SM_SPOTS] = 1;
       one->band[1][1][SKIM_SM_ACTIVE] = 1;
-      one->n[(1 * M6 + 1) * SKIM_SM_N + SKIM_SM_ACTIVE] = 1;
+      one->n[(1 * M6 + 1) * SM7 + SKIM_SM_ACTIVE] = 1;
       one->glob[SKIM_SG_CPU_HELPERS] = 9;
-      one->n[OB * M6 * SKIM_SM_N + SKIM_SG_CPU_HELPERS] = 1;
+      one->n[OB * M6 * SM7 + SKIM_SG_CPU_HELPERS] = 1;
       off += tl[t] * sizeof(S6);
     }
     g_file_set_contents(path, buf, (gssize)len, NULL);
@@ -579,10 +580,10 @@ int main(void) {
       char    names[OB][16];
       guint32 ntier, tier_res[3], tier_len[3], pad;
     } H7;
-    enum { M6 = 4, N6 = OB * M6 * SKIM_SM_N + G7 };
+    enum { M6 = 4, N6 = OB * M6 * SM7 + G7 };
     typedef struct {
       gint64 start;
-      float  band[OB][M6][SKIM_SM_N];
+      float  band[OB][M6][SM7];
       float  glob[G7];
       guint8 n[N6];
     } S7;
@@ -595,7 +596,7 @@ int main(void) {
     h->version = 7;
     h->bands = OB;
     h->modes = M6;
-    h->sm_n = SKIM_SM_N;
+    h->sm_n = SM7;
     h->sg_n = G7;
     h->ntier = 3;
     for (int t = 0; t < 3; t++) { h->tier_res[t] = res[t]; h->tier_len[t] = tl[t]; }
@@ -607,22 +608,22 @@ int main(void) {
       for (guint i = 0; i < tl[t]; i++) {
         for (guint b = 0; b < OB; b++)
           for (guint k = 0; k < M6; k++)
-            for (guint j = 0; j < SKIM_SM_N; j++) sl[i].band[b][k][j] = NAN;
+            for (guint j = 0; j < SM7; j++) sl[i].band[b][k][j] = NAN;
         for (guint j = 0; j < G7; j++) sl[i].glob[j] = NAN;
       }
       S7 *one = &sl[(now / res[t]) % tl[t]];
       one->start = now - now % res[t];
       /* 20m FT8 (band 0, mode 2): 7 spots; 40m RTTY (band 1, mode 1): 3 */
       one->band[0][2][SKIM_SM_SPOTS] = 7;
-      one->n[(0 * M6 + 2) * SKIM_SM_N + SKIM_SM_SPOTS] = 1;
+      one->n[(0 * M6 + 2) * SM7 + SKIM_SM_SPOTS] = 1;
       one->band[0][2][SKIM_SM_ACTIVE] = 11;
-      one->n[(0 * M6 + 2) * SKIM_SM_N + SKIM_SM_ACTIVE] = 1;
+      one->n[(0 * M6 + 2) * SM7 + SKIM_SM_ACTIVE] = 1;
       one->band[1][1][SKIM_SM_SPOTS] = 3;
-      one->n[(1 * M6 + 1) * SKIM_SM_N + SKIM_SM_SPOTS] = 1;
+      one->n[(1 * M6 + 1) * SM7 + SKIM_SM_SPOTS] = 1;
       one->band[1][1][SKIM_SM_ACTIVE] = 1;
-      one->n[(1 * M6 + 1) * SKIM_SM_N + SKIM_SM_ACTIVE] = 1;
+      one->n[(1 * M6 + 1) * SM7 + SKIM_SM_ACTIVE] = 1;
       one->glob[SKIM_SG_CPU_HELPERS] = 9;
-      one->n[OB * M6 * SKIM_SM_N + SKIM_SG_CPU_HELPERS] = 1;
+      one->n[OB * M6 * SM7 + SKIM_SG_CPU_HELPERS] = 1;
       off += tl[t] * sizeof(S7);
     }
     g_file_set_contents(path, buf, (gssize)len, NULL);
@@ -670,7 +671,7 @@ int main(void) {
 
   printf("== a version 8 file (16 bands, no Red Pitaya overflows, peaks or clips)\n");
   {
-    enum { G8 = 13, NB8 = SKIM_STATS_BANDS, M8 = SKIM_STATS_MODES, N8 = NB8 * M8 * SKIM_SM_N + G8 };
+    enum { G8 = 13, NB8 = SKIM_STATS_BANDS, M8 = SKIM_STATS_MODES, N8 = NB8 * M8 * SM7 + G8 };
     typedef struct {
       char    magic[8];
       guint32 version, minutes, bands, modes, sm_n, sg_n;
@@ -679,7 +680,7 @@ int main(void) {
     } H8;
     typedef struct {
       gint64 start;
-      float  band[NB8][M8][SKIM_SM_N];
+      float  band[NB8][M8][SM7];
       float  glob[G8];
       guint8 n[N8];
     } S8;
@@ -692,7 +693,7 @@ int main(void) {
     h->version = 8;
     h->bands = NB8;
     h->modes = M8;
-    h->sm_n = SKIM_SM_N;
+    h->sm_n = SM7;
     h->sg_n = G8;
     h->ntier = 3;
     for (int t = 0; t < 3; t++) { h->tier_res[t] = res[t]; h->tier_len[t] = tl[t]; }
@@ -704,16 +705,16 @@ int main(void) {
       for (guint i = 0; i < tl[t]; i++) {
         for (guint b = 0; b < NB8; b++)
           for (guint k = 0; k < M8; k++)
-            for (guint j = 0; j < SKIM_SM_N; j++) sl[i].band[b][k][j] = NAN;
+            for (guint j = 0; j < SM7; j++) sl[i].band[b][k][j] = NAN;
         for (guint j = 0; j < G8; j++) sl[i].glob[j] = NAN;
       }
       S8 *one = &sl[(now / res[t]) % tl[t]];
       one->start = now - now % res[t];
       /* 40m CW (band 1, mode 0): 5 spots; the board's FPGA at 61 °C */
       one->band[1][0][SKIM_SM_SPOTS] = 5;
-      one->n[(1 * M8 + 0) * SKIM_SM_N + SKIM_SM_SPOTS] = 1;
+      one->n[(1 * M8 + 0) * SM7 + SKIM_SM_SPOTS] = 1;
       one->glob[SKIM_SG_RP_TEMP] = 61;
-      one->n[NB8 * M8 * SKIM_SM_N + SKIM_SG_RP_TEMP] = 1;
+      one->n[NB8 * M8 * SM7 + SKIM_SG_RP_TEMP] = 1;
       off += tl[t] * sizeof(S8);
     }
     g_file_set_contents(path, buf, (gssize)len, NULL);
@@ -753,7 +754,7 @@ int main(void) {
 
   printf("== a version 9 file (no losses)\n");
   {
-    enum { G9 = 18, NB9 = SKIM_STATS_BANDS, M9 = SKIM_STATS_MODES, N9 = NB9 * M9 * SKIM_SM_N + G9 };
+    enum { G9 = 18, NB9 = SKIM_STATS_BANDS, M9 = SKIM_STATS_MODES, N9 = NB9 * M9 * SM7 + G9 };
     typedef struct {
       char    magic[8];
       guint32 version, minutes, bands, modes, sm_n, sg_n;
@@ -762,7 +763,7 @@ int main(void) {
     } H9;
     typedef struct {
       gint64 start;
-      float  band[NB9][M9][SKIM_SM_N];
+      float  band[NB9][M9][SM7];
       float  glob[G9];
       guint8 n[N9];
     } S9;
@@ -775,7 +776,7 @@ int main(void) {
     h->version = 9;
     h->bands = NB9;
     h->modes = M9;
-    h->sm_n = SKIM_SM_N;
+    h->sm_n = SM7;
     h->sg_n = G9;
     h->ntier = 3;
     for (int t = 0; t < 3; t++) { h->tier_res[t] = res[t]; h->tier_len[t] = tl[t]; }
@@ -787,18 +788,18 @@ int main(void) {
       for (guint i = 0; i < tl[t]; i++) {
         for (guint b = 0; b < NB9; b++)
           for (guint k = 0; k < M9; k++)
-            for (guint j = 0; j < SKIM_SM_N; j++) sl[i].band[b][k][j] = NAN;
+            for (guint j = 0; j < SM7; j++) sl[i].band[b][k][j] = NAN;
         for (guint j = 0; j < G9; j++) sl[i].glob[j] = NAN;
       }
       S9 *one = &sl[(now / res[t]) % tl[t]];
       one->start = now - now % res[t];
       /* 20m FT8 (band 0, mode 2): 7 spots; IN2 clipped twice (the last version 9 series) */
       one->band[0][SKIM_STATS_FT8][SKIM_SM_SPOTS] = 7;
-      one->n[(0 * M9 + SKIM_STATS_FT8) * SKIM_SM_N + SKIM_SM_SPOTS] = 1;
+      one->n[(0 * M9 + SKIM_STATS_FT8) * SM7 + SKIM_SM_SPOTS] = 1;
       one->band[0][SKIM_STATS_FT8][SKIM_SM_ACTIVE] = 3;   /* a mode is in the answer once it ran */
-      one->n[(0 * M9 + SKIM_STATS_FT8) * SKIM_SM_N + SKIM_SM_ACTIVE] = 1;
+      one->n[(0 * M9 + SKIM_STATS_FT8) * SM7 + SKIM_SM_ACTIVE] = 1;
       one->glob[SKIM_SG_RP_CLIP2] = 2;
-      one->n[NB9 * M9 * SKIM_SM_N + SKIM_SG_RP_CLIP2] = 1;
+      one->n[NB9 * M9 * SM7 + SKIM_SG_RP_CLIP2] = 1;
       off += tl[t] * sizeof(S9);
     }
     g_file_set_contents(path, buf, (gssize)len, NULL);
@@ -835,6 +836,92 @@ int main(void) {
     char *keep = g_strconcat(path, ".v9", NULL);
     GStatBuf kb;
     check("… the version 9 file kept beside it, as it was (for an older build)",
+          g_stat(keep, &kb) == 0 && (gsize)kb.st_size == len);
+    g_remove(keep);
+    g_free(keep);
+    g_remove(path);
+  }
+
+  printf("== a version 10 file (no CW v4 guard's pauses)\n");
+  {
+    enum { G10 = SKIM_SG_N, NB = SKIM_STATS_BANDS, M = SKIM_STATS_MODES, N10 = NB * M * SM7 + G10 };
+    typedef struct {
+      char    magic[8];
+      guint32 version, minutes, bands, modes, sm_n, sg_n;
+      char    names[NB][16];
+      guint32 ntier, tier_res[3], tier_len[3], pad;
+    } H10;
+    typedef struct {
+      gint64 start;
+      float  band[NB][M][SM7];
+      float  glob[G10];
+      guint8 n[N10];
+    } S10;
+    const guint res[3] = { 1, 15, 60 }, tl[3] = { SKIM_STATS_MINUTES, 90 * 24 * 4, 2 * 365 * 24 };
+    gsize len = sizeof(H10);
+    for (int t = 0; t < 3; t++) { len += tl[t] * sizeof(S10); }
+    char *buf = g_malloc0(len);
+    H10 *h = (H10 *)buf;
+    memcpy(h->magic, "SKIMSTAT", 8);
+    h->version = 10;
+    h->bands = NB;
+    h->modes = M;
+    h->sm_n = SM7;
+    h->sg_n = G10;
+    h->ntier = 3;
+    for (int t = 0; t < 3; t++) { h->tier_res[t] = res[t]; h->tier_len[t] = tl[t]; }
+    g_strlcpy(h->names[0], "20m", 16);
+    g_strlcpy(h->names[1], "40m", 16);
+    gsize off = sizeof(H10);
+    for (int t = 0; t < 3; t++) {
+      S10 *sl = (S10 *)(buf + off);
+      for (guint i = 0; i < tl[t]; i++) {
+        for (guint b = 0; b < NB; b++)
+          for (guint k = 0; k < M; k++)
+            for (guint j = 0; j < SM7; j++) sl[i].band[b][k][j] = NAN;
+        for (guint j = 0; j < G10; j++) sl[i].glob[j] = NAN;
+      }
+      S10 *one = &sl[(now / res[t]) % tl[t]];
+      one->start = now - now % res[t];
+      /* 40m CW (band 1, mode 0): 5 spots, a quarter of it thermal; v4 late 12 % */
+      one->band[1][0][SKIM_SM_SPOTS] = 5;
+      one->n[(1 * M + 0) * SM7 + SKIM_SM_SPOTS] = 1;
+      one->band[1][0][SKIM_SM_THERMAL] = 0.25f;
+      one->n[(1 * M + 0) * SM7 + SKIM_SM_THERMAL] = 1;
+      one->glob[SKIM_SG_V4_LATE] = 12;
+      one->n[NB * M * SM7 + SKIM_SG_V4_LATE] = 1;
+      off += tl[t] * sizeof(S10);
+    }
+    g_file_set_contents(path, buf, (gssize)len, NULL);
+    g_free(buf);
+    const char *bands[] = { "20m", "40m" };
+    SkimStats *s = skim_stats_open(path, bands, 2);
+    char *j = skim_stats_json(s, now, 1, 60);
+    char *sp = series_of(j, "spots", "40m"), *th = series_of(j, "thermal", "40m"),
+         *ld = series_of(j, "load_shed", "40m");
+    check("40m CW's spots, its thermal share and the v4 late share carried over",
+          sp && strcmp(sp, "5") == 0 && th && strcmp(th, "0.25") == 0 && strstr(j, "\"v4_late\":[12]"));
+    check("… the CW v4 guard's share empty", ld && strcmp(ld, "null") == 0);
+    g_free(sp); g_free(th); g_free(ld); g_free(j);
+    for (int i = 0; i < 2; i++) {                 /* from now on: the guard's share */
+      SkimStatsMinute m = minute_of(0, 0, 0, NAN);
+      m.band[1][0][SKIM_SM_LOAD] = i ? 1.0f : 0.0f;
+      m.glob[SKIM_SG_V4_LATE] = i ? 0 : 6;
+      skim_stats_put(s, now + 1 + i, &m);
+    }
+    skim_stats_free(s);                          /* written as this version  */
+    s = skim_stats_open(path, bands, 2);
+    j = skim_stats_json(s, now + 2, 1, 60);
+    ld = series_of(j, "load_shed", "40m");
+    check("saved as this version and reopened: the guard's share averaged (0.5)",
+          ld && strcmp(ld, "0.5") == 0);
+    check("… v4 late: the worst minute (12) and the mean of the minutes (6)",
+          strstr(j, "\"v4_late\":[12]") && strstr(j, "\"v4_late_mean\":[6]"));
+    g_free(ld); g_free(j);
+    skim_stats_free(s);
+    char *keep = g_strconcat(path, ".v10", NULL);
+    GStatBuf kb;
+    check("… the version 10 file kept beside it, as it was (for an older build)",
           g_stat(keep, &kb) == 0 && (gsize)kb.st_size == len);
     g_remove(keep);
     g_free(keep);

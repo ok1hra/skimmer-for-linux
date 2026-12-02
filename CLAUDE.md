@@ -388,7 +388,13 @@ here; what was done and why is in git.
   the table's status column says what a worker or a guard does
   with the band; statistics (`stats.c`, three
   rings: 1 min × 7 d, 15 min × 90 d, 1 h × 2 y, saved in place; file
-  version 10 (2026-11-28, Dan) = what the decoders let go a minute:
+  version 11 (2026-12-02, Dan) = the CW v4 guard's pauses a band
+  (`load_shed`, the share of the minute its CW was off — amber over the
+  CW strip in "active decoders"; the thermal guard's stay red); the Losses
+  table's % is of its column's whole time (the `lost_mean`,
+  `digi_drop_mean`, `v4_late_mean` twins in stats.json), the worst minute
+  and the busiest bucket in each value's tip; version
+  10 (2026-11-28, Dan) = what the decoders let go a minute:
   `digi_drop` (% of the FT8/JS8/WSPR front ends' IQ dropped, worst),
   `pipe_drop` (CW/RTTY pipeline blocks), `ft8_skip`, `js8_skip` (cycles,
   periods), `v4_late` (% of CW v4 windows late, worst) — the LAN only, as
@@ -404,7 +410,7 @@ here; what was done and why is in git.
   ionospotter-wsprd — outside the process's own); version 5 added the thermal
   guard's pauses per band (`thermal`, the share of the bucket off — red in
   "active decoders by band"), 6 FT8; a version 3–6 file is carried over and
-  kept as `stats.bin.v3` … `.v9` for an older build; ≈ 84 MB), settings (one parser:
+  kept as `stats.bin.v3` … `.v10` for an older build; ≈ 97 MB), settings (one parser:
   `skim_hd_config_apply_form` → `skim_hd_config_parse` → save with a
   backup → restart: exit 75 under `SKIM_SUPERVISED=1`, else exec) in
   tabs of related settings, each a page (Radio = source + hosts,
@@ -453,7 +459,9 @@ here; what was done and why is in git.
   while nobody watches it; a watched band runs FFTs of 8192 (16384 at
   192 kHz), half overlapping, into a 32-frame ring; each viewer asks for
   band/lo/hi/w/rate and gets bytes (0.5 dB from -160 dBFS), acks each row
-  (no ack → fewer rows). The fast top (Quisk's waterfall_scroll_mode, 2026-11-28 at
+  (no ack → fewer rows); `p=N` every 2 s is answered `{"type":"pong"}` at
+  once — the bar shows kB/s · the round trip (smoothed) · while listening
+  the sound's delay (half of it + NetEq's buffer; 2026-12-02, Dan). The fast top (Quisk's waterfall_scroll_mode, 2026-11-28 at
   Dan's request; `opt.fast`, "fast top" in the bar, off by default since
   2026-11-30, localStorage v3): the ramp as deep as the spectrum (`SPEC_H`,
   K = 14 px a row at the top down to 1); while it is on the page asks

@@ -28,7 +28,7 @@
  *     "first": <unix s of the oldest record kept> | null,
  *     "bands": ["160m", …],
  *     "cw":   { "spots": { "160m": [v|null × N], … }, "stations": …, "active": …,
- *               "folded": …, "gate_below": …, "snr": … },
+ *               "folded": …, "gate_below": …, "snr": …, "thermal": …, "load_shed": … },
  *     "rtty": { … } | null              (null while no band decoded RTTY)
  *     "ft8":  { … } | null              (FT8 + FT4; null while none decoded)
  *     "js8":  { … } | null              (all submodes; null while none decoded)
@@ -36,11 +36,13 @@
  *                 "cpu_cw": …, "cpu_rtty": …, "cpu_temp": …, "cpu_helpers": …,
  *                 "rp_temp": …, "rp_load": …, "rp_mbps_a": …, "rp_mbps_b": …,
  *                 "rp_ovf": …, "rp_peak1": …, "rp_peak2": …, "rp_clip1": …, "rp_clip2": …,
- *                 "digi_drop": …, "pipe_drop": …, "ft8_skip": …, "js8_skip": …, "v4_late": … } }
+ *                 "digi_drop": …, "pipe_drop": …, "ft8_skip": …, "js8_skip": …, "v4_late": …,
+ *                 "lost_mean": …, "digi_drop_mean": …, "v4_late_mean": … } }
  *   A bucket sums the counts (spots, stations, folded, gate_below), averages
  *   the levels (active, cpu, clients, snr, streaming = the share of minutes
  *   streamed) over the minutes that had them, takes the worst lost, the
- *   hottest CPU temperature and the last radio. null = no record. The answer comes from the finest ring that
+ *   hottest CPU temperature and the last radio; lost, digi_drop and v4_late
+ *   are the worst minute, their _mean twins the mean of the minutes. null = no record. The answer comes from the finest ring that
  *   covers the span; its step is a whole number of that ring's slots.
  */
 #include "stats.h"
@@ -55,14 +57,16 @@
 #include "json.h"
 
 #define MAGIC   "SKIMSTAT"
-#define VERSION 10                   /* 3: the 15-minute and hour rings;
+#define VERSION 11                   /* 3: the 15-minute and hour rings;
                                       * 4: the CPU temperature;
                                       * 5: the thermal guard's pauses;
                                       * 6: FT8, the helpers' CPU;
                                       * 7: JS8;
                                       * 8: 16 bands, the Red Pitaya's series;
                                       * 9: its overflows, ADC peaks and clips;
-                                      * 10: what the decoders let go       */
+                                      * 10: what the decoders let go;
+                                      * 11: the CW v4 guard's pauses       */
+#define V10_SM_N 7                   /* versions 5–10's band metrics         */
 #define V8_SG_N 13                   /* version 8's global metrics           */
 #define V9_SG_N 18                   /* version 9's                          */
 #define OLD_BANDS 8                  /* versions 1–7                         */
@@ -89,7 +93,7 @@ static const struct { const char *name; Agg agg; } BAND_M[SKIM_SM_N] = {
   [SKIM_SM_SPOTS] = { "spots", AGG_SUM },       [SKIM_SM_STATIONS] = { "stations", AGG_SUM },
   [SKIM_SM_ACTIVE] = { "active", AGG_MEAN },    [SKIM_SM_FOLDED] = { "folded", AGG_SUM },
   [SKIM_SM_GATE_BELOW] = { "gate_below", AGG_SUM }, [SKIM_SM_SNR] = { "snr", AGG_MEAN },
-  [SKIM_SM_THERMAL] = { "thermal", AGG_MEAN },
+  [SKIM_SM_THERMAL] = { "thermal", AGG_MEAN },  [SKIM_SM_LOAD] = { "load_shed", AGG_MEAN },
 };
 static const struct { const char *name; Agg agg; } GLOB_M[SKIM_SG_N] = {
   [SKIM_SG_CPU] = { "cpu", AGG_MEAN },          [SKIM_SG_LOST] = { "lost", AGG_MAX },
@@ -118,7 +122,7 @@ typedef struct {
   guint32 ntier, tier_res[NTIER], tier_len[NTIER], pad;
 } Header3;
 
-/* Versions 8–10: the same, with 16 band names. */
+/* Versions 8–11: the same, with 16 band names. */
 typedef struct {
   char    magic[8];
   guint32 version, minutes, bands, modes, sm_n, sg_n;
@@ -150,10 +154,10 @@ typedef struct {
 
 /* Version 5: CW and RTTY with this version's band metrics, 8 global ones. */
 typedef struct {
-  float band[OLD_BANDS][OLD_MODES][SKIM_SM_N];
+  float band[OLD_BANDS][OLD_MODES][V10_SM_N];
   float glob[V5_SG_N];
 } MinuteV5;
-#define NV5 (OLD_BANDS * OLD_MODES * SKIM_SM_N + V5_SG_N)
+#define NV5 (OLD_BANDS * OLD_MODES * V10_SM_N + V5_SG_N)
 typedef struct {
   gint64   start;
   MinuteV5 m;
@@ -167,10 +171,10 @@ typedef struct {
 
 /* Version 6: CW, RTTY, FT8 with this version's metrics. */
 typedef struct {
-  float band[OLD_BANDS][V6_MODES][SKIM_SM_N];
+  float band[OLD_BANDS][V6_MODES][V10_SM_N];
   float glob[V7_SG_N];
 } MinuteV6;
-#define NV6 (OLD_BANDS * V6_MODES * SKIM_SM_N + V7_SG_N)
+#define NV6 (OLD_BANDS * V6_MODES * V10_SM_N + V7_SG_N)
 typedef struct {
   gint64   start;
   MinuteV6 m;
@@ -179,10 +183,10 @@ typedef struct {
 
 /* Version 7: 8 bands, CW, RTTY, FT8, JS8, 9 global metrics. */
 typedef struct {
-  float band[OLD_BANDS][SKIM_STATS_MODES][SKIM_SM_N];
+  float band[OLD_BANDS][SKIM_STATS_MODES][V10_SM_N];
   float glob[V7_SG_N];
 } MinuteV7;
-#define NV7 (OLD_BANDS * SKIM_STATS_MODES * SKIM_SM_N + V7_SG_N)
+#define NV7 (OLD_BANDS * SKIM_STATS_MODES * V10_SM_N + V7_SG_N)
 typedef struct {
   gint64   start;
   MinuteV7 m;
@@ -191,10 +195,10 @@ typedef struct {
 
 /* Version 8: 16 bands, 13 global metrics. */
 typedef struct {
-  float band[SKIM_STATS_BANDS][SKIM_STATS_MODES][SKIM_SM_N];
+  float band[SKIM_STATS_BANDS][SKIM_STATS_MODES][V10_SM_N];
   float glob[V8_SG_N];
 } MinuteV8;
-#define NV8 (SKIM_STATS_BANDS * SKIM_STATS_MODES * SKIM_SM_N + V8_SG_N)
+#define NV8 (SKIM_STATS_BANDS * SKIM_STATS_MODES * V10_SM_N + V8_SG_N)
 typedef struct {
   gint64   start;
   MinuteV8 m;
@@ -203,15 +207,27 @@ typedef struct {
 
 /* Version 9: 16 bands, 18 global metrics. */
 typedef struct {
-  float band[SKIM_STATS_BANDS][SKIM_STATS_MODES][SKIM_SM_N];
+  float band[SKIM_STATS_BANDS][SKIM_STATS_MODES][V10_SM_N];
   float glob[V9_SG_N];
 } MinuteV9;
-#define NV9 (SKIM_STATS_BANDS * SKIM_STATS_MODES * SKIM_SM_N + V9_SG_N)
+#define NV9 (SKIM_STATS_BANDS * SKIM_STATS_MODES * V10_SM_N + V9_SG_N)
 typedef struct {
   gint64   start;
   MinuteV9 m;
   guint8   n[NV9];
 } SlotV9;
+
+/* Version 10: 16 bands, 7 band metrics (no CW v4 guard), 23 global ones. */
+typedef struct {
+  float band[SKIM_STATS_BANDS][SKIM_STATS_MODES][V10_SM_N];
+  float glob[SKIM_SG_N];
+} MinuteV10;
+#define NV10 (SKIM_STATS_BANDS * SKIM_STATS_MODES * V10_SM_N + SKIM_SG_N)
+typedef struct {
+  gint64    start;
+  MinuteV10 m;
+  guint8    n[NV10];
+} SlotV10;
 
 /* Version 3: a ring slot of those. */
 typedef struct {
@@ -317,14 +333,14 @@ static gsize ring_offset8_of(guint t, gsize slot) {
 }
 static gsize ring_offset(guint t) { return ring_offset8_of(t, sizeof(Slot)); }
 
-/* A version 1–7 record (8 bands; and its merge counts, NULL: none) as this
+/* An older record (`bands` bands; and its merge counts, NULL: none) as this
  * version's: its `modes` modes' sm_n band metrics and sg_n globals in
  * place, the newer bands, modes and metrics empty. */
-static void from_old(SkimStatsMinute *o, guint8 *on, const float *band, guint sm_n,
-                     const float *glob, guint sg_n, const guint8 *in_n, guint modes) {
+static void from_older(SkimStatsMinute *o, guint8 *on, guint bands, const float *band, guint sm_n,
+                       const float *glob, guint sg_n, const guint8 *in_n, guint modes) {
   empty_minute(o);
   if (on) { memset(on, 0, NV); }
-  for (guint b = 0; b < OLD_BANDS; b++) {
+  for (guint b = 0; b < bands; b++) {
     for (guint k = 0; k < modes; k++) {
       const guint c = b * modes + k, d = b * SKIM_STATS_MODES + k;
       memcpy(o->band[b][k], band + c * sm_n, sm_n * sizeof(float));
@@ -334,8 +350,13 @@ static void from_old(SkimStatsMinute *o, guint8 *on, const float *band, guint sm
   memcpy(o->glob, glob, sg_n * sizeof(float));
   if (on) {
     memcpy(on + SKIM_STATS_BANDS * SKIM_STATS_MODES * SKIM_SM_N,
-           in_n + OLD_BANDS * modes * sm_n, sg_n);
+           in_n + bands * modes * sm_n, sg_n);
   }
+}
+/* … a version 1–7 one: 8 bands */
+static void from_old(SkimStatsMinute *o, guint8 *on, const float *band, guint sm_n,
+                     const float *glob, guint sg_n, const guint8 *in_n, guint modes) {
+  from_older(o, on, OLD_BANDS, band, sm_n, glob, sg_n, in_n, modes);
 }
 
 /* The file's band column (of its nfile) for each of ours (by name), -1 = none. */
@@ -422,7 +443,7 @@ static gboolean load(SkimStats *s) {
                            h->bands == (h->version >= 8 ? SKIM_STATS_BANDS : OLD_BANDS) &&
                            h->modes == (h->version >= 7 ? SKIM_STATS_MODES
                                         : h->version == 6 ? V6_MODES : OLD_MODES) &&
-                           h->sm_n == (h->version >= 5 ? SKIM_SM_N : V4_SM_N);
+                           h->sm_n == (h->version >= 11 ? SKIM_SM_N : h->version >= 5 ? V10_SM_N : V4_SM_N);
   const gboolean v1 = head_ok && h->version == 1 && h->sg_n == V1_SG_N &&
                       h->minutes == SKIM_STATS_MINUTES &&
                       len == sizeof(Header) + SKIM_STATS_MINUTES * sizeof(SlotV1);
@@ -453,7 +474,9 @@ static gboolean load(SkimStats *s) {
                       len == file_len8_of(sizeof(SlotV8));
   const gboolean v9 = head_ok && rings8_ok && h->version == 9 && h->sg_n == V9_SG_N &&
                       len == file_len8_of(sizeof(SlotV9));
-  const gboolean v10 = head_ok && rings8_ok && h->version == VERSION && h->sg_n == SKIM_SG_N &&
+  const gboolean v10 = head_ok && rings8_ok && h->version == 10 && h->sg_n == SKIM_SG_N &&
+                       len == file_len8_of(sizeof(SlotV10));
+  const gboolean v11 = head_ok && rings8_ok && h->version == VERSION && h->sg_n == SKIM_SG_N &&
                        len == file_len();
   gboolean same = FALSE;
   if (v1 || v2) {
@@ -479,11 +502,11 @@ static gboolean load(SkimStats *s) {
         } else if (v4) {
           from_old(&m, n, &in4[i].m.band[0][0][0], V4_SM_N, in4[i].m.glob, V4_SG_N, in4[i].n, OLD_MODES);
         } else if (v5) {
-          from_old(&m, n, &in5[i].m.band[0][0][0], SKIM_SM_N, in5[i].m.glob, V5_SG_N, in5[i].n, OLD_MODES);
+          from_old(&m, n, &in5[i].m.band[0][0][0], V10_SM_N, in5[i].m.glob, V5_SG_N, in5[i].n, OLD_MODES);
         } else if (v6) {
-          from_old(&m, n, &in6[i].m.band[0][0][0], SKIM_SM_N, in6[i].m.glob, V7_SG_N, in6[i].n, V6_MODES);
+          from_old(&m, n, &in6[i].m.band[0][0][0], V10_SM_N, in6[i].m.glob, V7_SG_N, in6[i].n, V6_MODES);
         } else {
-          from_old(&m, n, &in7[i].m.band[0][0][0], SKIM_SM_N, in7[i].m.glob, V7_SG_N, in7[i].n,
+          from_old(&m, n, &in7[i].m.band[0][0][0], V10_SM_N, in7[i].m.glob, V7_SG_N, in7[i].n,
                    SKIM_STATS_MODES);
         }
         Slot *o = &s->ring[t][i];
@@ -510,11 +533,9 @@ static gboolean load(SkimStats *s) {
       const SlotV8 *in = (const SlotV8 *)(data + ring_offset8_of(t, sizeof(SlotV8)));
       for (guint i = 0; i < TIER[t].len; i++) {
         SkimStatsMinute m;
-        guint8 n[NV] = { 0 };
-        empty_minute(&m);
-        memcpy(m.band, in[i].m.band, sizeof(m.band));
-        memcpy(m.glob, in[i].m.glob, sizeof(in[i].m.glob));
-        memcpy(n, in[i].n, NV8);
+        guint8 n[NV];
+        from_older(&m, n, SKIM_STATS_BANDS, &in[i].m.band[0][0][0], V10_SM_N, in[i].m.glob, V8_SG_N,
+                   in[i].n, SKIM_STATS_MODES);
         Slot *o = &s->ring[t][i];
         o->start = in[i].start;
         remap(&o->m, &m, from, s->nb, o->n, n);
@@ -534,11 +555,9 @@ static gboolean load(SkimStats *s) {
       const SlotV9 *in = (const SlotV9 *)(data + ring_offset8_of(t, sizeof(SlotV9)));
       for (guint i = 0; i < TIER[t].len; i++) {
         SkimStatsMinute m;
-        guint8 n[NV] = { 0 };
-        empty_minute(&m);
-        memcpy(m.band, in[i].m.band, sizeof(m.band));
-        memcpy(m.glob, in[i].m.glob, sizeof(in[i].m.glob));
-        memcpy(n, in[i].n, NV9);
+        guint8 n[NV];
+        from_older(&m, n, SKIM_STATS_BANDS, &in[i].m.band[0][0][0], V10_SM_N, in[i].m.glob, V9_SG_N,
+                   in[i].n, SKIM_STATS_MODES);
         Slot *o = &s->ring[t][i];
         o->start = in[i].start;
         remap(&o->m, &m, from, s->nb, o->n, n);
@@ -550,7 +569,28 @@ static gboolean load(SkimStats *s) {
     g_message("stats: %s is a version 9 history — carried over, the decoders' losses start "
               "now (the old file kept as %s, for an older build)", s->path, kept);
     g_free(kept);
-  } else if (v10) {
+  } else if (v10) {                            /* slot by slot, the CW v4 guard empty */
+    int from[SKIM_STATS_BANDS];
+    columns(h8->names, SKIM_STATS_BANDS, s, from);
+    for (guint t = 0; t < NTIER; t++) {
+      const SlotV10 *in = (const SlotV10 *)(data + ring_offset8_of(t, sizeof(SlotV10)));
+      for (guint i = 0; i < TIER[t].len; i++) {
+        SkimStatsMinute m;
+        guint8 n[NV];
+        from_older(&m, n, SKIM_STATS_BANDS, &in[i].m.band[0][0][0], V10_SM_N, in[i].m.glob, SKIM_SG_N,
+                   in[i].n, SKIM_STATS_MODES);
+        Slot *o = &s->ring[t][i];
+        o->start = in[i].start;
+        remap(&o->m, &m, from, s->nb, o->n, n);
+      }
+    }
+    s->dirty = TRUE;                           /* written as this version   */
+    char *kept;
+    keep_old(s, data, len, h->version, &kept);
+    g_message("stats: %s is a version 10 history — carried over, the CW v4 guard's pauses start "
+              "now (the old file kept as %s, for an older build)", s->path, kept);
+    g_free(kept);
+  } else if (v11) {
     int from[SKIM_STATS_BANDS];
     columns(h8->names, SKIM_STATS_BANDS, s, from);
     for (guint t = 0; t < NTIER; t++) {
@@ -718,11 +758,11 @@ static void bucket_out(GString *o, const Bucket *k, Agg agg, guint i) {
   g_string_append(o, num);
 }
 
-/* One series from ring t: value index v. */
-static void series(GString *o, SkimStats *s, guint t, gint64 first, guint step, guint n,
-                   guint v) {
+/* One series from ring t: value index v, aggregated as its kind is (or as
+ * `as`: a worst-minute series' mean). */
+static void series_as(GString *o, SkimStats *s, guint t, gint64 first, guint step, guint n,
+                      guint v, Agg agg) {
   Bucket *bk = g_new0(Bucket, n);
-  const Agg agg = agg_of(v);
   const gint64 end = first + (gint64)step * n;
   for (guint i = 0; i < TIER[t].len; i++) {
     const Slot *sl = &s->ring[t][i];
@@ -733,6 +773,10 @@ static void series(GString *o, SkimStats *s, guint t, gint64 first, guint step, 
   for (guint i = 0; i < n; i++) { bucket_out(o, &bk[i], agg, i); }
   g_string_append_c(o, ']');
   g_free(bk);
+}
+static void series(GString *o, SkimStats *s, guint t, gint64 first, guint step, guint n,
+                   guint v) {
+  series_as(o, s, t, first, step, n, v, agg_of(v));
 }
 
 static gboolean mode_used(SkimStats *s, guint t, guint k) {
@@ -805,6 +849,13 @@ char *skim_stats_json(SkimStats *s, gint64 now_minute, guint hours, guint step) 
   for (guint j = 0; j < SKIM_SG_N; j++) {
     g_string_append_printf(o, "%s\"%s\":", j ? "," : "", GLOB_M[j].name);
     series(o, s, t, first, step, n, gb + j);
+  }
+  /* the losses' shares as the bucket's mean too, beside its worst minute:
+   * the Losses table's 1 h and 24 h say how much of that time was lost */
+  static const guint MEAN_OF[] = { SKIM_SG_LOST, SKIM_SG_DIGI_DROP, SKIM_SG_V4_LATE };
+  for (guint k = 0; k < G_N_ELEMENTS(MEAN_OF); k++) {
+    g_string_append_printf(o, ",\"%s_mean\":", GLOB_M[MEAN_OF[k]].name);
+    series_as(o, s, t, first, step, n, gb + MEAN_OF[k], AGG_MEAN);
   }
   g_string_append(o, "}}");
   return g_string_free(o, FALSE);

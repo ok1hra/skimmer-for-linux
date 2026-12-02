@@ -306,7 +306,8 @@ const Charts = (() => {
   // one block, its parts stacked inside it with no gap (CW over RTTY), a gap
   // between bands. Each part label has its own ramp and its own maximum. off: per
   // bucket the share (0–1) the band was paused (the thermal guard) — a faint red
-  // over the whole block (0.1–0.3), the deeper the longer.
+  // over the whole block (0.1–0.3), the deeper the longer; load: the same for
+  // the CW v4 guard, amber over the CW strip alone.
   // A band: its name over its block with a rule across (the bands never run
   // together), then a strip a mode, the mode named left of it (Dan,
   // 2026-11-30: which strip is which was not to be seen)
@@ -372,6 +373,23 @@ const Charts = (() => {
         c.addEventListener('pointerenter', () => {
           tt.show(m.l + (i + 1) * cw, yy, `${r.name} · ${x.label(i)}`,
                   [{ value: `${Math.round(100 * f)} %`, label: 'of the time off — the thermal guard' }]);
+          c.setAttribute('stroke', css('--fg'));
+        });
+        c.addEventListener('pointerleave', () => { tt.hide(); c.removeAttribute('stroke'); });
+      });
+    });
+    // the CW v4 guard's pauses: amber over the CW strip alone (it pauses CW only)
+    rows.forEach((r, j) => {
+      const k = r.parts.findIndex((p) => p.label === 'CW');
+      if (!r.load || k < 0) return;
+      const py = m.t + j * rowH + headH + k * partH;
+      r.load.forEach((f, i) => {
+        if (!(f > 0)) return;
+        const c = el('rect', { x: m.l + i * cw, y: py, width: Math.max(0.5, cw - gap), height: partH,
+                               fill: css('--warn'), opacity: (0.25 + 0.35 * Math.min(1, f)).toFixed(2) }, svg);
+        c.addEventListener('pointerenter', () => {
+          tt.show(m.l + (i + 1) * cw, py, `${r.name} CW · ${x.label(i)}`,
+                  [{ value: `${Math.round(100 * f)} %`, label: 'of the time off — the CW v4 guard (the CPU behind)' }]);
           c.setAttribute('stroke', css('--fg'));
         });
         c.addEventListener('pointerleave', () => { tt.hide(); c.removeAttribute('stroke'); });

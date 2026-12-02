@@ -1074,18 +1074,46 @@ function renderStatsSummary(dd) {
 // What the decoders let go (Dan, 2026-11-28) in the last hour and the last
 // 24 h, whatever range the charts show (Dan, 2026-11-30): a decoder that
 // cannot keep up shows here — 0 everywhere is a machine that keeps up. Two
-// small questions of their own (5-minute and hourly buckets; worst minutes
-// and sums read the same in any bucket); from outside the LAN the series
-// come empty, and then nothing more is asked.
+// small questions of their own (5-minute and hourly buckets); from outside
+// the LAN the series come empty, and then nothing more is asked. A share
+// (%) is of the column's whole time — the mean of its minutes (Dan,
+// 2026-12-02), its worst minute in the value's tip; a count is the sum.
 const lossH = { at: 0, h1: null, h24: null, busy: false };
 function fetchLoss(force) {
   const g = stats.data && stats.data.global;
   if (!g || g.lost === null || lossH.busy || (!force && Date.now() - lossH.at < 30000)) return;
   lossH.busy = true;
   getJSON('stats.json?hours=1&step=5')
-    .then((a) => getJSON('stats.json?hours=24&step=60').then((b) => { lossH.h1 = a.global; lossH.h24 = b.global; lossH.at = Date.now(); }))
+    .then((a) => getJSON('stats.json?hours=24&step=60').then((b) => { lossH.h1 = a; lossH.h24 = b; lossH.at = Date.now(); }))
     .catch(() => {})
     .finally(() => { lossH.busy = false; renderLossSummary(); });
+}
+// one cell of the Losses table: the value and what it says, for its tip
+function lossCell(d, row, span) {
+  const g = d.global, a = g[row.key];
+  const idx = (a || []).map((v, i) => [v, i]).filter(([v]) => v != null);
+  if (!idx.length) return null;
+  // the bucket the worst of it fell in, in words
+  const at = (i) => {
+    const t = d.t0 + i * d.step_min * 60;
+    return d.step_min >= 60 ? `in the hour from ${hmUtc(t)} UTC` : `in the ${d.step_min} min from ${hmUtc(t)} UTC`;
+  };
+  const [wv, wi] = idx.reduce((m, x) => (x[0] > m[0] ? x : m));
+  const lines = [row.tip, ''];
+  let v;
+  if (row.pct) {
+    const mm = (g[`${row.key}_mean`] || []).filter((x) => x != null);
+    v = mm.length ? mean(mm) : wv;                     // an older build: the worst minute
+    lines.push(`${span}: ${fmt(v, row.dp)} % of the time${mm.length ? ' (the mean of its minutes)' : ' — the worst minute'}`);
+    if (wv > 0) lines.push(`the worst minute: ${fmt(wv, row.dp)} % (${at(wi)})`);
+  } else {
+    v = sum(idx.map(([x]) => x));
+    lines.push(`${span}: ${fmt(v)} ${row.unit} in all`);
+    if (wv > 0 && wv < v) lines.push(`the most: ${fmt(wv)} ${at(wi)}`);
+    else if (wv > 0) lines.push(`all of it ${at(wi)}`);
+  }
+  if (v > 0 && row.why) lines.push('', row.why);
+  return { v, tip: lines.join('\n') };
 }
 function renderLossSummary() {
   const box = $('#stats-losses');
@@ -1094,18 +1122,28 @@ function renderLossSummary() {
     box.innerHTML = '<div class="k">Losses</div><div class="mut small">the machine\'s readings are shown on the LAN only</div>';
     return;
   }
-  const has = (a) => a && a.some((v) => v != null);
-  const worst = (a) => (has(a) ? Math.max(...a.filter((v) => v != null)) : null);
-  const total = (a) => (has(a) ? sum(a.filter((v) => v != null)) : null);
   const ROWS = [
-    ['IQ lost on the wire', 'lost', worst, (v) => `${fmt(v, 3)}<small>%</small>`, 'IQ frames lost between the radio and this PC — the worst minute'],
-    ['FT8/JS8/WSPR front ends dropped', 'digi_drop', worst, (v) => `${fmt(v, 2)}<small>%</small>`,
-      'IQ the FT8, JS8 and WSPR front ends could not take: their queue was more than 2 s behind — the worst minute'],
-    ['CW/RTTY decoders dropped', 'pipe_drop', total, (v) => `${fmt(v)}<small>blocks</small>`, 'IQ blocks the CW and RTTY pipelines dropped because their thread was behind'],
-    ['CW v4 windows late', 'v4_late', worst, (v) => `${fmt(v, 1)}<small>%</small>`, 'CW v4 windows its workers could not run in time and skipped — the worst minute (the v4 guard acts on it)'],
-    ['FT8/FT4 cycles skipped', 'ft8_skip', total, (v) => fmt(v), 'cycles not decoded: the next one was ready while it still waited for a decoder'],
-    ['JS8 periods skipped', 'js8_skip', total, (v) => fmt(v), 'periods not decoded: the next one was ready while it still waited for a decoder'],
-    ['Red Pitaya FIFO overflows', 'rp_ovf', total, (v) => fmt(v), 'the board\'s FIFO ran over: it could not send the IQ in time'],
+    { label: 'IQ lost on the wire', key: 'lost', pct: true, dp: 3,
+      tip: 'IQ frames lost between the radio and this PC, % of all frames',
+      why: 'the network, the PC\'s UDP receive buffer (net.core.rmem_max) or a stall of the receiving thread' },
+    { label: 'FT8/JS8/WSPR front ends dropped', key: 'digi_drop', pct: true, dp: 2,
+      tip: 'IQ the FT8, JS8 and WSPR front ends could not take — their queue more than 2 s behind; % of their IQ (the worst front end of each minute)',
+      why: 'the PC was too busy to filter the digital dials in time' },
+    { label: 'CW/RTTY decoders dropped', key: 'pipe_drop', unit: 'blocks',
+      tip: 'IQ blocks the CW and RTTY pipelines dropped because their thread was behind — a gap in that band\'s decoding',
+      why: 'the PC was too busy (other programs, or too many bands and modes for its CPU)' },
+    { label: 'CW v4 windows late', key: 'v4_late', pct: true, dp: 1,
+      tip: 'CW v4 windows its workers could not run in time and skipped, % of all windows; the CW v4 guard pauses the quietest band when it lasts',
+      why: 'more CW signals than the v4 workers manage ([decode] v4_workers), or the CPU busy with something else' },
+    { label: 'FT8/FT4 cycles skipped', key: 'ft8_skip', unit: 'cycles',
+      tip: 'FT8/FT4 cycles not decoded: the next one was ready while it still waited for a decoder',
+      why: 'more FT8/FT4 dials than the decoders keep up with — [ft8] threads, or fewer dials (FT4) in Settings → Bands' },
+    { label: 'JS8 periods skipped', key: 'js8_skip', unit: 'periods',
+      tip: 'JS8 periods not decoded: the next one was ready while it still waited for a decoder',
+      why: 'the JS8 helpers behind — the CPU busy' },
+    { label: 'Red Pitaya FIFO overflows', key: 'rp_ovf', unit: 'overflows',
+      tip: 'the board\'s FIFO ran over: it could not send the IQ in time',
+      why: 'the board\'s CPU or its network link' },
   ];
   const a = lossH.h1, b = lossH.h24;
   if (!a || !b) {
@@ -1113,13 +1151,18 @@ function renderLossSummary() {
     fetchLoss(true);
     return;
   }
-  const rows = ROWS.map(([k, key, f, show, tip]) => [k, f(a[key]), f(b[key]), show, tip]).filter(([, x, y]) => x != null || y != null);
-  const cell = (v, show) => `<b class="${v == null ? '' : v === 0 ? 'ok' : 'warn'}">${v == null ? '–' : show(v)}</b>`;
-  const clean = rows.every(([, x, y]) => !x && !y);
+  const rows = ROWS.map((r) => [r, lossCell(a, r, 'the last hour'), lossCell(b, r, 'the last 24 h')])
+    .filter(([, x, y]) => x || y);
+  const show = (r, v) => (r.pct ? `${v === 0 ? '0' : fmt(v, v < 0.1 ? r.dp : 1)}<small>%</small>` : `${fmt(v)}${r.unit === 'blocks' ? '<small>blocks</small>' : ''}`);
+  const cell = (r, c) => (c
+    ? `<b class="${c.v === 0 ? 'ok' : 'warn'}" title="${esc(c.tip)}">${show(r, c.v)}</b>`
+    : '<b title="nothing recorded in this time">–</b>');
+  const clean = rows.every(([, x, y]) => !(x && x.v) && !(y && y.v));
   box.innerHTML = '<div class="k">Losses</div>' + (rows.length
-    ? '<div class="sum-kv sum-kv3"><i></i><em>1 h</em><em>24 h</em>' +
-      rows.map(([k, x, y, show, tip]) => `<span title="${esc(tip)}">${esc(k)}</span>${cell(x, show)}${cell(y, show)}`).join('') + '</div>' +
-      (clean ? '<div class="small ok">nothing let go — the machine keeps up</div>' : '')
+    ? '<div class="sum-kv sum-kv3"><i></i><em title="the last 60 minutes">1 h</em><em title="the last 24 hours">24 h</em>' +
+      rows.map(([r, x, y]) => `<span title="${esc(r.tip)}">${esc(r.label)}</span>${cell(r, x)}${cell(r, y)}`).join('') + '</div>' +
+      (clean ? '<div class="small ok">nothing let go — the machine keeps up</div>'
+        : '<div class="small mut">a share (%) is of the column\'s whole time; the worst minute is in its tip</div>')
     : '<div class="mut small">nothing recorded yet</div>');
 }
 // the ladder's rows: the highest band on top, 160 m at the bottom (as a
@@ -1383,7 +1426,14 @@ function renderStats() {
     return v.some((f) => f > 0) ? v : null;
   };
   const offs = Object.fromEntries(d.bands.map((b) => [b, offOf(b)]));
-  const amax = Charts.heat($('#chart-active'), x, topDown(d.bands).map((b) => ({ name: b, off: offs[b], parts: [
+  // the CW v4 guard's pauses (the CPU behind; its CW only — Dan, 2026-12-02:
+  // they were nowhere to be seen): amber over the band's CW strip
+  const loadOf = (b) => {
+    const v = d.cw && d.cw.load_shed && d.cw.load_shed[b];
+    return v && v.some((f) => f > 0) ? v : null;
+  };
+  const loads = Object.fromEntries(d.bands.map((b) => [b, loadOf(b)]));
+  const amax = Charts.heat($('#chart-active'), x, topDown(d.bands).map((b) => ({ name: b, off: offs[b], load: loads[b], parts: [
     { label: 'CW', color: modeColor('cw'), values: decoded(d.cw, b), lo: '--seq-lo', hi: '--seq-hi' },
     ...(d.rtty ? [{ label: 'RTTY', color: modeColor('rtty'), values: decoded(d.rtty, b), lo: '--seq-lo', hi: '--seq-hi' }] : []),
     // FT8: the stations heard sending a minute (it has no channel decoders)
@@ -1395,7 +1445,8 @@ function renderStats() {
     `CW${span('CW')}${d.rtty ? ` · RTTY${span('RTTY')}` : ''}` +
     `${d.ft8 ? ` · FT8/FT4: the stations heard sending a minute${span('FT8')}` : ''}` +
     `${d.js8 ? ` · JS8: the stations heard sending a minute${span('JS8')}` : ''}</span>` +
-    (Object.values(offs).some((v) => v) ? '<span><i style="background:var(--bad);opacity:.3"></i>off — paused by the thermal guard</span>' : '');
+    (Object.values(offs).some((v) => v) ? '<span><i style="background:var(--bad);opacity:.3"></i>off — paused by the thermal guard</span>' : '') +
+    (Object.values(loads).some((v) => v) ? '<span><i style="background:var(--warn);opacity:.5"></i>CW off — paused by the CW v4 guard (the CPU behind)</span>' : '');
   // CPU: the CW and RTTY pipelines' threads and the rest of the process, stacked
   // under the total (history before the split has the total line only)
   const g = d.global;

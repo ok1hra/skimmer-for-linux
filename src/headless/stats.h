@@ -7,7 +7,8 @@
  * thermal guard had the band paused. FT8 (FT8 and FT4 together, ft8.h):
  * spots sent, the senders that appeared (none from that band in the 10 min
  * before), as "active" the senders heard in the minute, the median SNR of
- * its decodes, the thermal share — no fold or gate (NaN). JS8 (all its
+ * its decodes, the thermal share — no fold or gate (NaN). CW also the
+ * share of the minute the CW v4 guard had it paused (the CPU behind). JS8 (all its
  * submodes, js8.h) the same as FT8: spots (the page's, confirmed or not),
  * senders that appeared, senders heard, median SNR, thermal share.
  * Globally: CPU (this process, the CW and RTTY pipelines' share, and the
@@ -24,7 +25,7 @@
  * are read and carried over: version 1 (no CPU split), 3 (no CPU
  * temperature), 4 (no thermal pauses), 5 (no FT8, no helpers' CPU), 6
  * (no JS8), 7 (8 bands, no Red Pitaya series), 8 (no overflows, peaks,
- * clips) and 9 (no losses) with those empty.
+ * clips), 9 (no losses) and 10 (no CW v4 guard's pauses) with those empty.
  *
  * Part of IonoSpotter. GPL-3.0-or-later.
  */
@@ -49,6 +50,9 @@ typedef enum {
   SKIM_SM_SNR,             /* median SNR of the minute's spots (NaN: none)   */
   SKIM_SM_THERMAL,         /* share of the minute the thermal guard had the
                             * band paused, 0–1 (NaN: the guard is off)       */
+  SKIM_SM_LOAD,            /* share of the minute the CW v4 guard had the
+                            * band's CW paused (the CPU behind), 0–1 (NaN:
+                            * the guard is off; v11 — Dan, 2026-12-02)       */
   SKIM_SM_N,
 } SkimStatsBandMetric;
 
