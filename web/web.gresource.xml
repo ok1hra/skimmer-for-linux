@@ -19,6 +19,9 @@
     <file>neteq/player-worklet.js</file>
     <file>cw/deepcw-net.js</file>
     <file>cw/deepcw-worker.js</file>
+    <file>drtty/deeprtty.js</file>
+    <file>drtty/deeprtty-worker.js</file>
+    <file alias="drtty/deeprtty.bin">../weights/deeprtty.bin</file>
     <!-- the CW palette's network: CW v4's own weights (e04's DeepCW v2 narrow, MIT; weights/deepcw-v4-narrow.NOTICE) -->
     <file alias="cw/deepcw-v4-narrow.bin">../weights/deepcw-v4-narrow.bin</file>
     <file>ft8-palette.js</file>

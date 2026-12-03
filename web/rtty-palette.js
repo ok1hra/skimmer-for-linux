@@ -10,6 +10,12 @@
 // settings are the config's [rtty_palette] (Settings → RTTY palette, in
 // status.json), not a page of their own.
 //
+// DeepRTTY (⚙ Decoder): e04's network reads the same audio in a Web Worker
+// (drtty/deeprtty.js, drtty/deeprtty-worker.js) — the last 12 s every 4 s
+// or slower, as fast as this computer runs it — its text on the tape's
+// first line, the classic decoder on the second (DEC 2). AUTOTUNE and AFC
+// keep the pair on the markers, which DeepRTTY needs; REV is its polarity.
+//
 // Opened by a click on an RTTY spot (the DX cluster's speaker, a call over
 // the waterfall) or by RTTY in the waterfall's bar. It lives inside the
 // Waterfall tab, so another tab hides it. Where it stands and how big it is
@@ -22,7 +28,7 @@ const RttyPal = (() => {
   const SHIFT = 170;
   const DEF = { open_on_spot: true, bandwidth: 400, autotune: true, afc: true, afc_max_hz: 60,
                 afc_rate: 60, reverse: false, usos: true, squelch_db: 0, second_decoder: true,
-                clean: false, sound: true };
+                clean: false, sound: true, decoder: 'classic' };
   const KEY = 'skrtty';
   const MIN_W = 360, MIN_H = 260;
   const mem = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } })();
@@ -32,6 +38,7 @@ const RttyPal = (() => {
   let decoder = null, decoder2 = null, dec2On = false, rxLog = null, scope = null, afc = null, autotune = null;
   let effective = null, cfgSeen = '', rev = null;     // rev: REV pressed in this palette (null = the config's)
   let autoDone = false, lastAutoValues = null, flash = null, flashT = 0, stateT = 0;
+  let deep = null, dworker = null, dError = '', deepMode = false;
 
   // the config's [rtty_palette] (status.json) as the defaults, this browser's
   // own choices (the palette's ⚙, kept here) over them — Dan, 2026-11-27:
@@ -66,6 +73,12 @@ const RttyPal = (() => {
     if (effective.secondDecoder && !dec2On) { decoder2.reset(); decoder2.totalSamples = decoder.totalSamples; }
     dec2On = !!effective.secondDecoder;
     rxLog.setDual(dec2On);
+    // DeepRTTY on or off: its stream starts (or ends) here
+    if (deepOn() !== deepMode) {
+      deepMode = deepOn();
+      deepStop();
+      if (deepMode && open) deepStart();
+    }
     rxLog.setClean(effective.cleanText);
     pills();
     if (scope) scope.drawOverlay();
@@ -75,8 +88,70 @@ const RttyPal = (() => {
   function samples(f32) {
     if (!open || !decoder) return;
     decoder.pushSamples(f32);
-    if (dec2On) decoder2.pushSamples(f32);
+    if (dec2On && !deepMode) decoder2.pushSamples(f32);
+    if (deepMode && deep) deepPush(f32);
     scope.ingest(f32);
+  }
+
+  // ---- DeepRTTY: the audio to 800 S/s IQ, windows to the worker, the merger --------
+  const DEEP_WIN = 24 + 6 * 1600;          // a 12-s window: 1601 frames of 6 IQ samples
+  const GRID = 12, RING = 800 * 16, FIRST = 4 * 800;
+  const deepOn = () => cfg().decoder === 'deep' && typeof DeepRtty !== 'undefined';
+  function deepStart() {
+    if (!dworker && !dError) {
+      try {
+        dworker = new Worker('drtty/deeprtty-worker.js');
+        dworker.onmessage = (ev) => deepResult(ev.data || {});
+        dworker.onerror = (e) => { dError = e.message || 'the worker failed'; if (deep) deep.busy = false; state(); };
+      } catch (e) {
+        dError = 'no Web Worker here';
+      }
+    }
+    deep = { a: DeepRtty.audio(TONE), re: new Float32Array(RING), im: new Float32Array(RING), total: 0,
+             lastEnd: 0, busy: false, id: 0, s: 0, ms: 0, m: DeepRtty.merger(), d: DeepRtty.ita2(effective.usos),
+             origin: decoder ? decoder.totalSamples : 0 };
+  }
+  function deepChar(t) {
+    const ch = deep.d.step(t.code);
+    // the tape's clock: audio samples (10 a IQ sample, the low-pass 60 late); a
+    // token sits on its character's end, the classic decoder on its start bit
+    if (ch) rxLog.pushChar(ch, { stream: 1, t: deep.origin + Math.round(t.sample * 2.5) - 60 - 1320 });
+  }
+  function deepStop() {
+    if (!deep) return;
+    for (const t of deep.m.finish()) deepChar(t);
+    deep = null;
+  }
+  function deepPush(f32) {
+    const [re, im] = deep.a.push(f32);
+    for (let i = 0; i < re.length; i++) {
+      deep.re[deep.total % RING] = re[i]; deep.im[deep.total % RING] = im[i]; deep.total++;
+    }
+    if (deep.busy || !dworker) return;
+    // a window every 4 s, or 1.3 times what the last one took (10.5 s at most: the merger's overlap)
+    const hopS = Math.min(10.5, Math.max(4, 1.3 * deep.ms / 1000));
+    const hop = Math.max(GRID, Math.round(hopS * 800 / GRID) * GRID);
+    if (deep.total - deep.lastEnd < (deep.lastEnd === 0 ? FIRST : hop)) return;
+    let s = Math.max(0, deep.total - DEEP_WIN, deep.total - RING + GRID);
+    s -= s % GRID;
+    const n = deep.total - s;
+    const wr = new Float32Array(n), wi = new Float32Array(n);
+    for (let i = 0; i < n; i++) { wr[i] = deep.re[(s + i) % RING]; wi[i] = deep.im[(s + i) % RING]; }
+    deep.busy = true;
+    deep.s = s;
+    deep.lastEnd = s + n;
+    dworker.postMessage({ id: ++deep.id, re: wr, im: wi, centre: afc ? afc.offsetHz() : 0,
+                          reversed: !!effective.reverse }, [wr.buffer, wi.buffer]);
+  }
+  function deepResult(r) {
+    if (r.ready) { state(); return; }
+    if (r.error) { dError = r.error; if (deep) deep.busy = false; state(); return; }
+    if (!deep || r.id !== deep.id) return;                  // a window of before a tuning
+    deep.busy = false;
+    deep.ms = r.ms;
+    const start = 4 * deep.s + 48, T1 = (r.T + 1) >> 1;
+    for (const t of deep.m.push(start, (r.T - 1) * 24, DeepRtty.tokens(r.lp, T1, start))) deepChar(t);
+    state();
   }
 
   // ---- tuning: the waterfall's frequency, not a dial --------------------------------
@@ -94,6 +169,7 @@ const RttyPal = (() => {
   // the waterfall was tuned (a click, a spot, the wheel): what AFC and AUTOTUNE knew is stale
   function tuned() {
     autoDone = false;
+    if (deepMode && deep) { deepStop(); deepStart(); }   // another station: a new stream
     if (!afc) return;
     afc.reset();
     autotune.clear(RttyAfc.AUTOTUNE.holdoffMs);
@@ -166,6 +242,10 @@ const RttyPal = (() => {
     else if (!st.f) text = 'click in the waterfall to tune';
     else if (!st.on) { text = `${fmtKhz(st.f / 1000, 2)} kHz — the speaker is off`; bad = true; }
     else text = `${st.band} · ${fmtKhz(st.f / 1000, 2)} kHz${cfg().sound ? '' : ' · silent'}`;
+    if (!flash && deepMode) {
+      if (dError) { text += ` · DeepRTTY: ${dError}`; bad = true; }
+      else text += deep && deep.ms ? ` · DeepRTTY ${(deep.ms / 1000).toFixed(1)} s` : ' · DeepRTTY loading';
+    }
     if (s.textContent !== text) s.textContent = text;
     s.classList.toggle('bad', bad);
   }
@@ -248,6 +328,7 @@ const RttyPal = (() => {
         <label title="unshift on space: letters again after a space"><input type="checkbox" data-p="usos"> USOS</label>
         <label title="a second decoder that averages each bit and holds the rhythm"><input type="checkbox" data-p="second_decoder"> DEC 2</label>
         <label title="hear the audio while it decodes"><input type="checkbox" data-p="sound"> sound</label>
+        <label title="DeepRTTY: e04's neural decoder reads the last 12 s in this browser (about 4 dB deeper; its text on the first line, the classic decoder on the second with DEC 2)">Decoder <select data-p="decoder"><option value="classic">classic</option><option value="deep">DeepRTTY</option></select></label>
         <button type="button" class="rp-pill rp-def" title="forget this browser's choices: IonoSpotter's settings again">defaults</button>
       </div>
       <div class="rp-scope" title="the audio, 45.45 Bd / 170 Hz: green mark, red space; click to put a pair on the markers">
@@ -267,9 +348,9 @@ const RttyPal = (() => {
       el: el.querySelector('.rp-rx'), maxChars: 8000, floorRgb: RttyRxLog.floorRgbFrom(el),
       dual: dec2On, clean: c.cleanText, onToken: () => {},
     });
-    decoder.onChar((ch, meta) => rxLog.pushChar(ch, { ...meta, stream: 1 }));
+    decoder.onChar((ch, meta) => rxLog.pushChar(ch, { ...meta, stream: deepMode ? 2 : 1 }));
     decoder2.onChar((ch, meta) => rxLog.pushChar(ch, { ...meta, stream: 2 }));
-    decoder.onEvent((e) => { if (e.type === 'shift') rxLog.pushShift({ stream: 1, t: e.t }); });
+    decoder.onEvent((e) => { if (e.type === 'shift') rxLog.pushShift({ stream: deepMode ? 2 : 1, t: e.t }); });
     decoder2.onEvent((e) => { if (e.type === 'shift') rxLog.pushShift({ stream: 2, t: e.t }); });
     afc = RttyAfc.createTracker({
       settings: () => effective,
@@ -312,7 +393,8 @@ const RttyPal = (() => {
     set.addEventListener('change', (e) => {
       const i = e.target.closest('[data-p]');
       if (!i) return;
-      mem.prefs = { ...(mem.prefs || {}), [i.dataset.p]: i.type === 'checkbox' ? i.checked : Number(i.value) };
+      mem.prefs = { ...(mem.prefs || {}), [i.dataset.p]: i.type === 'checkbox' ? i.checked
+                    : i.dataset.p === 'decoder' ? i.value : Number(i.value) };
       save();
       apply();
       const w = wf();
@@ -337,6 +419,7 @@ const RttyPal = (() => {
     el.hidden = !open;
     if (open) {
       rev = null;                                       // REV is for the station it was pressed on
+      deepMode = false;                                 // apply() starts DeepRTTY when chosen
       apply();
       place();
       scope.resize();
@@ -350,6 +433,8 @@ const RttyPal = (() => {
     } else {
       scope.stop();
       clearInterval(stateT);
+      deepStop();
+      deepMode = false;
     }
     const w = wf();
     if (w) w.paletteChanged(open);                     // its passband, the audio on, the button

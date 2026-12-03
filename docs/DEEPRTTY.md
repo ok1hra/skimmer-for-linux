@@ -62,6 +62,23 @@ CW v4 uses (`nn_pool.c`, `[decode] v4_workers`), inline with `SKIM_DRTTY_SYNC=1`
 
 Not built, on purpose: a hybrid with the classic decoder (Dan, 2026-12-02).
 
+## In the RTTY palette
+
+The waterfall's RTTY palette (⚙ → Decoder → DeepRTTY, per browser) runs the same network in plain JavaScript
+(`web/drtty/deeprtty.js` in a Web Worker, `deeprtty-worker.js`; the engine's blob served as `drtty/deeprtty.bin`):
+the audio (the tuned frequency at the 600-Hz tone, the mark 85 Hz above it) mixed down by the tone, a 121-tap
+Blackman low-pass at 380 Hz, every 10th sample kept — complex 800 S/s, the engine's channel rate — then the
+engine's front end and read-out. The window: the last 12 s, every 4 s, or 1.3 times the last run when that is
+longer (10.5 s at most: the merger's overlap). Its text goes on the tape's first line, the classic decoder on the
+second (DEC 2); AFC's offset is the window's centre, REV its polarity (no election in the palette: one station,
+tuned by AUTOTUNE).
+
+Measured: the JavaScript network within 1e-6 of ONNX Runtime's probabilities, the greedy path the same (gate
+`rtty-palette-net`, node); synthetic 8-kHz audio through the palette's path — whole at +6 and −6 dB, a reversed
+station with REV, 84 % CER without; a 12-s window 6.6 s in node and 4.6–5.1 s in headless Chrome on hra2 under
+load (doubles instead of float32 in the inner loops and four output columns a pass took node from 9.5 s); the
+mock's OK1RTY read clean on the tape where the classic decoder prints noise between the overs.
+
 ## Measured
 
 - **Against ONNX Runtime 1.32** (gate `drtty-kernel`): |Δp| ≤ 6.9e-7 on every ISA, the same greedy path on every

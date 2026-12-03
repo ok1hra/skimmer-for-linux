@@ -620,7 +620,13 @@ heard in the browser with e04's DeepCW — the narrow network of
 [deepcw.cc](https://deepcw.cc), CW v4's own weights, run in plain JavaScript
 in a Web Worker: the last 8 s every second, the text 2 s behind written for
 good, the rest grey until the next window decides it; AUTOTUNE puts the
-keyed signal on the 600 Hz tone.
+keyed signal on the 600 Hz tone. The **RTTY palette** decodes with WIFILT's
+classic decoders, or (its ⚙ → Decoder → DeepRTTY) with e04's DeepRTTY in a
+Web Worker — the engine's own network and weights in plain JavaScript, the
+last 12 s every 4 s or as fast as the computer runs it (a 12-s window ~5 s
+on hra2), its text on the tape's first line and the classic decoder's on
+the second; AUTOTUNE and AFC keep the pair on the markers, REV is its
+polarity.
 
 **Settings** edits the radio, the bands (order, centre, CW engine, RTTY), the
 feed's call and port, the callsign filter, the spot archive, the status
@@ -763,7 +769,7 @@ written with the help of Claude Code.
 | [web-deep-cw-decoder](https://github.com/e04/web-deep-cw-decoder) front end (`web/cw/deepcw-net.js`: the STFT and the narrow input, after its `spectrogramUtils.ts`) | the web page's CW palette | e04 | MIT |
 | deepcw-engine's posterior stitcher (`dcw4_stitch.c`, a port) | CW v4: the network's output to characters | e04 | MIT |
 | [SDRIAK](https://github.com/bubnikv/sdriak) fused DeepCW kernel (`dcw4_kernel.c`, `dcw4_enc_*.c`, a C port; its encoder now `conformer.inc`, shared with DeepRTTY) and `tools/deepcw_narrow_extract.py` | the CW v4 forward pass on the CPU | Vojtěch Bubník OK1IAK | GPL-3.0-or-later |
-| [DeepRTTY](https://github.com/e04/DeepRTTY) model (`weights/deeprtty.bin`) and its stream read-out (`drtty_merge.c`: the tokens, the overlap merger, ITA2 — a port of `rtty_stream.py`) | the DeepRTTY engine (`rtty:deep`) | e04 | MIT |
+| [DeepRTTY](https://github.com/e04/DeepRTTY) model (`weights/deeprtty.bin`) and its stream read-out (`drtty_merge.c`, `web/drtty/deeprtty.js`: the tokens, the overlap merger, ITA2 — a port of `rtty_stream.py`) | the DeepRTTY engine (`rtty:deep`) and the RTTY palette's DeepRTTY | e04 | MIT |
 | [deepcw-engine](https://github.com/e04/deepcw-engine) model — **not shipped**, fetched on request | DeepCW v1 (`cw:deepcw`) | e04 | AGPL-3.0-only |
 | [WebRTC](https://webrtc.googlesource.com/src) NetEq (`modules/audio_coding/neteq/`) and the signal-processing routines it calls (`common_audio/signal_processing/`, `third_party/spl_sqrt_floor/`), translated to JavaScript (`web/neteq/neteq.js`; pinned in `web/neteq/VENDOR.md`, checked bit for bit against the C++ by `tools/neteq-ref/`) | the waterfall's audio: the adaptive jitter buffer, time stretching and concealment between the socket and the loudspeaker | the WebRTC project authors; WebRtcSpl_SqrtFloor Wilco Dijkstra | BSD-3-Clause + the WebRTC patent grant (`web/neteq/LICENSE`, `PATENTS`); SqrtFloor public domain |
 | [WIFILT](https://github.com/ok1hra/wifilt) RTTY-ICOM modules (`web/rtty/`) | the web page's RTTY palette | Dan OK1HRA | GPL-3.0 |

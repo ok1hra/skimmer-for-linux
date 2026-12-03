@@ -371,6 +371,13 @@ if node_prog.found()
     args : [files('tests/cw-palette-net.js'), files('web/cw/deepcw-net.js'),
             files('weights/deepcw-v4-narrow.bin'), ionospotter_dcw4_ref],
     timeout : 120)
+  # The RTTY palette's DeepRTTY in JavaScript (web/drtty/deeprtty.js): the
+  # network against ONNX Runtime's log-probs of tests/drtty/, and the
+  # palette's path on synthetic 8 kHz audio (IQ, windows, merger, ITA2).
+  test('rtty-palette-net', node_prog,
+    args : [files('tests/rtty-palette-net.js'), files('web/drtty/deeprtty.js'),
+            files('weights/deeprtty.bin'), meson.current_source_dir() / 'tests' / 'drtty'],
+    timeout : 600)
   # The waterfall's audio through WebRTC's NetEq in JavaScript (web/neteq/):
   # drift, stalls, gaps, the tone across stretches, and its DSP parts
   # bit-exact with upstream's C++ (tools/neteq-ref/compare.sh).
