@@ -21,7 +21,7 @@ env:
   DEBIAN_FRONTEND: noninteractive
   APT_DEPS: >-
     meson ninja-build gfortran g++ libboost-dev libglib2.0-dev libsoup-3.0-dev libwebsockets-dev libfftw3-dev
-    libcurl4-openssl-dev
+    libcurl4-openssl-dev libssl-dev
 
 jobs:
   gates:
@@ -56,8 +56,12 @@ jobs:
         run: packaging/appimage/build.sh dist
       - name: Smoke test in a clean debian:12
         run: packaging/appimage/smoke.sh dist/*.AppImage --container --fetch
-      - name: Smoke test on the runner
-        run: packaging/appimage/smoke.sh dist/*.AppImage
+      - name: Smoke test in a clean debian:13
+        run: packaging/appimage/smoke.sh dist/*.AppImage --container --image debian:13 --fetch
+      - name: Smoke test on the runner (its libraries from the installer)
+        run: |
+          bash packaging/install.sh --deps-only
+          packaging/appimage/smoke.sh dist/*.AppImage
       - uses: actions/upload-artifact@v6
         with:
           name: appimage

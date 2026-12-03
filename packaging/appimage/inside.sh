@@ -9,7 +9,7 @@ export ARCH=x86_64   # appimagetool: the armhf agent in usr/share is a second ar
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
   build-essential gfortran g++ libboost1.81-dev meson ninja-build pkg-config file ca-certificates \
-  libglib2.0-dev libwebsockets-dev libfftw3-dev libcurl4-openssl-dev libsoup-3.0-dev \
+  libglib2.0-dev libwebsockets-dev libfftw3-dev libcurl4-openssl-dev libsoup-3.0-dev libssl-dev \
   gcc-arm-linux-gnueabihf libc6-dev-armhf-cross \
   curl python3 openssh-client >/dev/null             # (the last three: the gates — rp-manage needs ssh-keygen)
 
@@ -41,15 +41,41 @@ cp $ORT/lib/libonnxruntime.so.1.21.0 $A/usr/lib/
 cp $ORT/LICENSE $ORT/ThirdPartyNotices.txt $A/usr/share/doc/onnxruntime/
 cp src/LICENSE src/README.md $A/usr/share/doc/ionospotter/
 
+# The libraries that face the network — and all they bring — come from the
+# system, not from here (since 0.11; the audit of 2026-12-03): a fix of
+# libsoup, GLib, curl or OpenSSL reaches IonoSpotter with the system's
+# updates instead of waiting for the next release. Bundled stay those the
+# system may lack or has under another soname: FFTW, libgfortran/quadmath,
+# ONNX Runtime and libwebsockets (17 on Debian 12, 19 on 13 — the TCI
+# client's; it takes the system's libssl.so.3). AppRun names what is
+# missing (packaging/appimage/AppRun); README.md "Install" lists it.
+SYSTEM_LIBS=(
+  'libglib-2.0.so*' 'libgobject-2.0.so*' 'libgio-2.0.so*' 'libgmodule-2.0.so*'
+  'libsoup-3.0.so*' 'libcurl.so*' 'libssl.so*' 'libcrypto.so*'
+  'libnghttp2.so*' 'libpsl.so*' 'libidn2.so*' 'libunistring.so*' 'librtmp.so*' 'libssh2.so*'
+  'libgssapi_krb5.so*' 'libkrb5.so*' 'libkrb5support.so*' 'libk5crypto.so*' 'libcom_err.so*'
+  'libkeyutils.so*' 'libldap*.so*' 'liblber*.so*' 'libsasl2.so*'
+  'libgnutls.so*' 'libnettle.so*' 'libhogweed.so*' 'libgmp.so*' 'libtasn1.so*' 'libp11-kit.so*'
+  'libbrotli*.so*' 'libzstd.so*' 'libz.so*' 'libsqlite3.so*' 'libffi.so*' 'libpcre2-8.so*'
+  'libmount.so*' 'libblkid.so*' 'libselinux.so*' 'libcap.so*'
+)
+EXCL=()
+for l in "${SYSTEM_LIBS[@]}"; do EXCL+=(--exclude-library "$l"); done
+
 cp /dl/linuxdeploy-x86_64.AppImage /build/linuxdeploy && chmod +x /build/linuxdeploy
-/build/linuxdeploy --appdir $A \
+/build/linuxdeploy --appdir $A "${EXCL[@]}" \
   -e $A/usr/bin/ionospotter \
   -e $A/usr/bin/ionospotter-wsprd \
   -e $A/usr/bin/ionospotter-ft8d \
   -e $A/usr/bin/ionospotter-js8d \
   -e $A/usr/bin/ionospotter-jttyd \
   -l $A/usr/lib/libonnxruntime.so.1.21.0 \
-  -d /pkg/ionospotter.desktop -i /pkg/ionospotter.svg
+  -d /pkg/ionospotter.desktop -i /pkg/ionospotter.svg \
+  --custom-apprun /pkg/AppRun
 ln -sf libonnxruntime.so.1.21.0 $A/usr/lib/libonnxruntime.so.1
-LINUXDEPLOY_OUTPUT_VERSION=$VERSION /build/linuxdeploy --appdir $A --output appimage
+# nothing of the list above may have slipped in (a dependency's dependency)
+left=$(cd $A/usr/lib && for l in "${SYSTEM_LIBS[@]}"; do ls $l 2>/dev/null; done)
+if [[ -n $left ]]; then echo "inside.sh: system libraries in the AppDir: $left" >&2; exit 1; fi
+echo "inside.sh: bundled: $(cd $A/usr/lib && ls | tr '\n' ' ')"
+LINUXDEPLOY_OUTPUT_VERSION=$VERSION /build/linuxdeploy --appdir $A "${EXCL[@]}" --output appimage
 mv IonoSpotter*-x86_64.AppImage "/out/ionospotter-$VERSION-x86_64.AppImage"
