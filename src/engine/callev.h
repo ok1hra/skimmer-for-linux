@@ -105,6 +105,10 @@ SkimCallev *skim_callev_new(SkimCallevPreset preset, SkimCallevSpotFn fn, gpoint
  * RTTY). */
 SkimCallev *skim_callev_new_rtty(SkimCallevPreset preset, SkimCallevSpotFn fn, gpointer user);
 void        skim_callev_free(SkimCallev *x);
+/* A knob by its name (Knobs' field, or pcal0…pcal5 = the calibration's
+ * weights), before the first word: the replay tool's tuning. FALSE = no
+ * such knob. */
+gboolean    skim_callev_set_knob(SkimCallev *x, const char *name, double v);
 
 /* The words that reached it together (one pipeline block: one te), in the
  * order te grows from one call to the next. Takes the words. */

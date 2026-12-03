@@ -203,6 +203,10 @@ streaming from unless told to (`--take-over`).
   decoder copies, at about 1/75 of a core for each station it reads (the
   last 12 s every `[decode] rtty_deep_hop` seconds, 8 by default; a busy
   contest band takes one to two cores) — [`docs/DEEPRTTY.md`](docs/DEEPRTTY.md).
+  Its spots are decided by the evidence extractor, as CW v4's (`[decode]
+  rtty_extractor`, default `balanced`; `current` = the text extractor): on
+  JARTS 2026 40 m 4 % of its spots were a caller on the runner's frequency,
+  29 % with the text extractor — [`docs/EXTRACTOR.md`](docs/EXTRACTOR.md).
 - **Which band decodes what, and when:** Settings → Bands → *Modes and
   schedules* is a band × mode matrix (CW, RTTY, FT8, FT4, JS8, WSPR, JTTY; a
   new band has every mode on). In the file each `[bands]` line names its modes

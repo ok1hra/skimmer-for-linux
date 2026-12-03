@@ -1,4 +1,4 @@
-# The evidence extractor (CW v4)
+# The evidence extractor (CW v4, DeepRTTY)
 
 `src/engine/callev.c` decides a CW v4 band's spots from v4's words — each with when it was keyed, its own
 frequency and level and the network's log-posterior rows under it — instead of from the text the decoder
@@ -107,6 +107,44 @@ both, and the held rule found whoever RBN heard in between — 32 of one variant
 halved the same way. Since 2026-12-01 the verdict and the held rule look at every place the episode spotted
 (`arbiter.places`).
 
+## RTTY (DeepRTTY)
+
+`[decode] rtty_extractor = fast | balanced | strict | current` (default `balanced`) decides an `rtty:deep` band's
+spots the same way (`skim_callev_new_rtty`); the classic RTTY engine always uses the text extractor. DeepRTTY's
+words carry 33 classes in ITA2 code space at 66.7 frames/s (`nc`, `fps`): a call is scored by free-ends CTC over
+its code sequence with the shifts (`skim_drtty_kws_score`, a lost shift 3 nats), and a call's other-shift reading
+(JAQABC for JA1ABC) is one more hypothesis. Each character carries its own level and pair centre (`cl`, `co`:
+the IQ under it, a DFT ±60 Hz around the pair) — without them a 12-s window's runner and caller had one level and
+one offset and were one voice.
+
+RTTY's own knobs (against CW's): a 100 Hz track; voices 20 Hz / 8 dB apart (a character's pair centre scatters
+more than a CW tone's); a word cut at a 20 Hz jump (8 Hz cut callers' calls into fragments that went out as
+busts: L2KF, F5I, OK2H). RTTY's turns: "TU DE <call> QRZ?" and "CQ TEST DE <call>" — the call after DE owns
+the frequency (and is the turn's first call: the one before TU is the caller just worked); "DE <call>" opening a
+turn, "<call> DE <call2>" and "599 52 52 DE <call2>" — a caller. A DE-turn as the owner's whatever came before
+it raised held 8.9 → 12.5 % (dev) — S&P callers open with "DE <call> <call>". The calibration (`PCAL_W_RTTY`)
+is CW's: the presets differ by under a point, the read-once gate decides a handful of spots.
+
+**JARTS 2026, 40 m, 13 band-hours (21Z–09Z) against RBN** (`rtty_referee.py`: recall of RBN's RTTY stations in
+7002–7089 kHz, |Δf| ≤ 1 kHz; strong = ≥ 3 RBN spotters; held = our spot where RBN has another call within
+0.25 kHz ±2 min by ≥ 2 spotters and not ours within 0.5 kHz ±10 min; bust = no RBN spot ±1 h, not in
+MASTER.SCP). Dev hours 0 2 4 6 8 10, holdouts 1 5 9 12 and 3 7 11; the knobs chosen on dev only.
+
+| | recall | strong | held | busts |
+|---|---|---|---|---|
+| classic engine, text extractor | 31.3 % | 46.9 % | 25.9 % | 1 |
+| DeepRTTY, text extractor | 35.9 % | 52.9 % | 28.6 % | 4 |
+| DeepRTTY, evidence fast | 30.8 % | 48.6 % | 4.7 % | 1 |
+| **DeepRTTY, evidence balanced** | 30.6 % | 48.3 % | **4.0 %** | 1 |
+| DeepRTTY, evidence strict | 30.5 % | 48.2 % | 4.5 % | 1 |
+
+Holdouts (balanced): strong 44.7 / 42.7 %, held 5.7 / 2.4 % (text extractor 47.8 / 46.2, held 30.0 / 26.7). The
+one bust (E2BKC) was corrected to IZ2BKC 8 s later. What the text extractor spots and the evidence one does not
+are mostly S&P callers ("DE K0JJR K0JJR", "K0JJR 599 72 72") that RBN spots from one or two of its skimmers — on
+the runner's frequency: the held rule's own kind, refused on purpose. The steps on dev (balanced, strong /
+held): CW's knobs on window-wide levels 53.5 / 8.9; per-character levels 49.0 / 2.2; voices 20 Hz 51.2 / 4.6;
+the 20 Hz cut 53.5 / 3.8. A 60 or 150 Hz track, own_ratio 1 or 3, link_gap 5 s, vl 12 dB: within a spot.
+
 ## Reproduce
 
 - `SKIM_DCW4_WTAP=words.wtap ionospotter-replay …` (with `SKIM_DCW4_SYNC=1`) writes a band-hour's words and their
@@ -116,6 +154,11 @@ halved the same way. Since 2026-12-01 the verdict and the held rule look at ever
   `--proto-dedup` drops a word two slots took as the prototype did.
 - `SKIM_EXTRACT=current|fast|balanced|strict` overrides the config (replays, the bench).
 - Gate `callev`: synthetic scenes, and with `/var/tmp/skimmer-iq/callev/<hour>/` a real band-hour byte for byte.
+- RTTY: `SKIM_DRTTY_WTAP=words.wtap` (replays: `SKIM_DRTTY_SYNC=1` is set) dumps DeepRTTY's words;
+  `ionospotter-callev-replay --rtty` (or any dump of `"nc":33` words) runs the extractor on them, `--knob
+  NAME=V` sets any of its knobs (`pcal0`…`pcal5` the calibration). The JARTS dumps, RBN's raw archive of
+  2026-10-17/18 and the scripts (dumps, referee, scoring, the synthetic CER sweep) are in
+  `/var/tmp/skimmer-iq/f8c` (`tools/`) and `/var/tmp/skimmer-iq/rbn` on hra2.
 - The prototype (Python: `ev.py`, `l2.py`, `words.py`), the bench, the calibration and the full-contest scripts
   lived in `/var/tmp/extract` on hra2 (2026-11-30 … 12-01); the C port matched the prototype on 13 863 of 13 863
   spots of the 18 bench band-hours.

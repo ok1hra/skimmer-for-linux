@@ -1,6 +1,6 @@
 /* ionospotter-callev-replay — the evidence extractor (callev.c) over a word dump.
  *
- *   ionospotter-callev-replay [--preset fast|balanced|strict] [--rtty] [--scp FILE] DIR
+ *   ionospotter-callev-replay [--preset fast|balanced|strict] [--rtty] [--scp FILE] [--knob NAME=V]... DIR
  *
  * --rtty: DeepRTTY's words (SKIM_DRTTY_WTAP's dump) in the extractor's RTTY
  * mode (skim_callev_new_rtty); a dump whose words say "nc":33 is taken so
@@ -62,20 +62,22 @@ int main(int argc, char **argv) {
   const char *preset_s = "balanced", *scp = NULL;
   gboolean proto = FALSE, rtty = FALSE;
   const char *dir = NULL;
+  GPtrArray *knobs = g_ptr_array_new();
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--preset") == 0 && i + 1 < argc) { preset_s = argv[++i]; }
     else if (strcmp(argv[i], "--scp") == 0 && i + 1 < argc) { scp = argv[++i]; }
     else if (strcmp(argv[i], "--proto-dedup") == 0) { proto = TRUE; }
     else if (strcmp(argv[i], "--rtty") == 0) { rtty = TRUE; }
+    else if (strcmp(argv[i], "--knob") == 0 && i + 1 < argc) { g_ptr_array_add(knobs, argv[++i]); }
     else if (argv[i][0] != '-' && !dir) { dir = argv[i]; }
     else {
-      g_printerr("usage: ionospotter-callev-replay [--preset fast|balanced|strict] [--rtty] [--scp FILE] [--proto-dedup] DIR\n");
+      g_printerr("usage: ionospotter-callev-replay [--preset fast|balanced|strict] [--rtty] [--scp FILE] [--proto-dedup] [--knob NAME=V]... DIR\n");
       return 2;
     }
   }
   SkimCallevPreset preset;
   if (!dir || !skim_callev_preset_parse(preset_s, &preset)) {
-    g_printerr("usage: ionospotter-callev-replay [--preset fast|balanced|strict] [--rtty] [--scp FILE] [--proto-dedup] DIR\n");
+    g_printerr("usage: ionospotter-callev-replay [--preset fast|balanced|strict] [--rtty] [--scp FILE] [--proto-dedup] [--knob NAME=V]... DIR\n");
     return 2;
   }
   char *scp_def = g_build_filename(g_get_user_config_dir(), "ionospotter", "master.scp", NULL);
@@ -167,6 +169,15 @@ int main(int argc, char **argv) {
 
   SkimCallev *x = rtty ? skim_callev_new_rtty(preset, on_spot, NULL)
                        : skim_callev_new(preset, on_spot, NULL);
+  for (guint i = 0; i < knobs->len; i++) {
+    const char *kv = g_ptr_array_index(knobs, i), *eq = strchr(kv, '=');
+    char *name = eq ? g_strndup(kv, eq - kv) : NULL;
+    if (!eq || !skim_callev_set_knob(x, name, g_ascii_strtod(eq + 1, NULL))) {
+      g_printerr("callev-replay: no knob %s\n", kv);
+      return 2;
+    }
+    g_free(name);
+  }
   SkimCallevWord **batch = g_new(SkimCallevWord *, keep->len ? keep->len : 1);
   for (guint i = 0; i < keep->len;) {
     guint n = 0;

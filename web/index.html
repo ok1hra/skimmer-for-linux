@@ -466,6 +466,11 @@
             <label class="adv">DeepRTTY window step <input name="decode.rtty_deep_hop" inputmode="decimal" placeholder="8">
               <small>seconds between the network's readings of a station (4 to 10.5): longer = less CPU, its spot about
               that much later</small></label>
+            <label>DeepRTTY extractor <select name="decode.rtty_extractor" data-default="balanced">
+              <option value="fast">Fast · held 4.7 %</option><option value="balanced">Balanced · held 4.0 %</option><option value="strict">Strict · held 4.5 %</option><option value="current">Current · text · held 29 %</option></select>
+              <small>who decides a DeepRTTY band's spots — the CW v4 extractor's way, on RTTY's words ("TU DE call",
+              "call DE call2"). <b>held</b> as for CW v4 (JARTS 2026, 40 m, 13 band-hours, against RBN). Current
+              spots more of the callers RBN spots from one or two skimmers — on the runner's frequency too.</small></label>
             <label class="adv check"><input type="checkbox" name="decode.suppress_cw_on_rtty"> CW off the RTTY stations
               (bands with CW and RTTY)</label>
             <label class="adv check"><input type="checkbox" name="decode.rtty_adaptive"> adaptive RTTY — the RTTY

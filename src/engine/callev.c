@@ -31,6 +31,7 @@ typedef struct {
   int    scp_n;
   /* the call evidence */
   double rho, prior_nonscp, prior_invalid, tau, cons, kws;
+  double cut_df, cut_dl;               /* a word cut at a jump in offset (Hz), level (dB) */
   int    max_occ, near_n, join_short;
   /* the mode: CW v4's words or DeepRTTY's */
   gboolean rtty;
@@ -44,7 +45,7 @@ static const Knobs BASE = {
   .own_need = 1, .near_min = 2, .near_ratio = 1.5, .persist = 8.0, .busy_s = 180.0,
   .dom = 3, .dom_ratio = 3.0, .dom_s = 120.0, .scp_tau = 0.9, .scp_n = 1,
   .rho = 1.0, .prior_nonscp = -3.0, .prior_invalid = -1.0, .tau = 0.95, .cons = 1.5, .kws = 0.5,
-  .max_occ = 12, .near_n = 24, .join_short = 1,
+  .max_occ = 12, .near_n = 24, .join_short = 1, .cut_df = 8.0, .cut_dl = 15.0,
 };
 
 /* The calibrated P that a group's call is right (truth/fit.py's logistic
@@ -87,15 +88,21 @@ static Knobs preset_knobs(SkimCallevPreset p) {
   return k;
 }
 
-/* RTTY's presets q13 / q12 / q10: CW's (the same proof a call read once
- * needs, the same dominance) on a wider track — an RTTY signal is 250 Hz
- * wide, two runners sit ≥ 300 Hz apart — until tuned on RTTY band-hours
- * against RBN (plan F8). */
+/* RTTY's presets q13 / q12 / q10: CW's proof for a call read once and its
+ * dominance, on a wider track (an RTTY signal is 250 Hz wide, two runners
+ * sit ≥ 300 Hz apart) and coarser voices — a character's own pair centre
+ * and level scatter more than a CW tone's: voices 20 Hz / 8 dB apart, a
+ * word cut at a 20 Hz jump (8 Hz cut callers' calls into fragments that
+ * went out as busts). JARTS 40 m, 6 dev band-hours against RBN (docs/
+ * EXTRACTOR.md, RTTY). */
 static Knobs preset_knobs_rtty(SkimCallevPreset p) {
   Knobs k = preset_knobs(p);
   k.rtty = TRUE;
   k.pcal = PCAL_W_RTTY;
   k.track_hz = 100.0;
+  k.vf = 20.0;
+  k.vl = 8.0;
+  k.cut_df = 20.0;
   return k;
 }
 
@@ -301,7 +308,7 @@ static int cut_at(const SkimCallevWord *w, guint a, guint b, double df, double d
     const double fo = med(w->co, a, i), lo = med(w->cl, a, i);
     const double fn = med(w->co, i, b), ln = med(w->cl, i, b);
     if (!isfinite(fo) || !isfinite(lo) || !isfinite(fn) || !isfinite(ln)) { continue; }
-    if (fabs(fo) > 40 && fabs(fn) > 40) { continue; }   /* both on the edge bins */
+    if (w->nc == NC && fabs(fo) > 40 && fabs(fn) > 40) { continue; }   /* both on CW's edge bins */
     const double jf = fabs(fn - fo), jl = fabs(ln - lo);
     const guint left = i - a, right = b - i, mn = MIN(left, right);
     const gboolean ok = (jf > df && mn >= 2) || (jf > 2 * df && mn >= 1) || (jl > dl && mn >= 3);
@@ -316,8 +323,8 @@ static int span_cmp(const void *a, const void *b) {
   return (x[0] > y[0]) - (x[0] < y[0]);
 }
 
-/* the word's pieces (words.py pieces, df 8 Hz, dl 15 dB) into out[] */
-static guint pieces(Word *wd, Piece *out) {
+/* the word's pieces (words.py pieces; CW df 8 Hz, dl 15 dB) into out[] */
+static guint pieces(Word *wd, Piece *out, const Knobs *K) {
   const SkimCallevWord *w = wd->w;
   const guint n = (guint)strlen(w->text);
   Piece whole = { .w = wd, .a = 0, .b = n ? n - 1 : 0, .f = word_f(w), .lvl = w->lvl };
@@ -330,7 +337,7 @@ static guint pieces(Word *wd, Piece *out) {
   while (nt) {
     nt--;
     const guint a = todo[nt][0], b = todo[nt][1];
-    const int c = b - a >= 2 ? cut_at(w, a, b, 8.0, 15.0) : -1;
+    const int c = b - a >= 2 ? cut_at(w, a, b, K->cut_df, K->cut_dl) : -1;
     if (c < 0) {
       spans[ns][0] = a; spans[ns][1] = b; ns++;
     } else {
@@ -404,10 +411,12 @@ typedef struct {
 } Token;
 
 /* one word's text with glued markers taken apart (calls.py split) */
-static guint split_text(const char *t, char out[2][SKIM_CALLEV_MAXCH + 1]) {
+static guint split_text(const char *t, char out[2][SKIM_CALLEV_MAXCH + 1], gboolean rtty) {
   const gsize n = strlen(t);
   if (kind(t) != K_X) { g_strlcpy(out[0], t, sizeof out[0]); return 1; }
-  static const char *const PRE[] = { "TEST", "CQ", "TU", "QRZ", NULL };
+  static const char *const PRE_CW[] = { "TEST", "CQ", "TU", "QRZ", NULL };
+  static const char *const PRE_RTTY[] = { "TEST", "CQ", "TU", "QRZ", "DE", NULL };
+  const char *const *PRE = rtty ? PRE_RTTY : PRE_CW;
   static const char *const SUF[] = { "TEST", "CQ", "5NN", "TU", NULL };
   for (const char *const *p = PRE; *p; p++) {
     const gsize m = strlen(*p);
@@ -460,7 +469,7 @@ static guint tokens(const Piece *p, Token *out) {
     return 1;
   }
   char parts[2][SKIM_CALLEV_MAXCH + 1];
-  const guint np = split_text(raw, parts);
+  const guint np = split_text(raw, parts, w->nc != NC);
   guint i = p->a;
   for (guint j = 0; j < np; j++) {
     const guint m = (guint)strlen(parts[j]);
@@ -686,6 +695,7 @@ typedef struct {
 
 struct _SkimCallev {
   Knobs  K;
+  double pcal_own[6];                  /* skim_callev_set_knob's pcalN       */
   SkimCallevSpotFn fn;
   gpointer user;
   GPtrArray *tracks;                   /* Track*                             */
@@ -924,6 +934,20 @@ static void close_turn(SkimCallev *x, Track *t) {
     push_t(c->rtimes, t_end);
     if (!first) { first = e->tok; }
   }
+  /* RTTY: "TU DE <call> QRZ?", "CQ TEST DE <call>": the call after DE sends
+   * this turn — its owner, and the turn's first call (the one before TU is
+   * the caller just worked); "DE <call>" opening a turn, "<call> DE <call2>"
+   * and "599 52 52 DE <call2>": a caller. */
+  const char *de_own = NULL;
+  if (K->rtty) {
+    for (guint i = 1; i < seq->len && !de_own; i++) {
+      const SeqEnt *e = &g_array_index(seq, SeqEnt, i);
+      if (e->k != K_C || strcmp(g_array_index(seq, SeqEnt, i - 1).tok, "DE") != 0) { continue; }
+      const char k2 = i > 1 ? g_array_index(seq, SeqEnt, i - 2).k : 0;
+      if (k2 == K_M || k2 == K_U) { de_own = e->tok; }
+    }
+    if (de_own) { first = de_own; }
+  }
   const gboolean has_m = strchr(kinds, K_M) != NULL;
   gboolean only_c = TRUE;
   for (guint i = 0; kinds[i]; i++) { if (kinds[i] != K_C) { only_c = FALSE; } }
@@ -934,6 +958,16 @@ static void close_turn(SkimCallev *x, Track *t) {
     const char prv = i > 0 ? g_array_index(seq, SeqEnt, i - 1).k : 0;
     const char *prvt = i > 0 ? g_array_index(seq, SeqEnt, i - 1).tok : "";
     CallInfo *c = info_of(t, e->tok);
+    if (K->rtty && strcmp(prvt, "DE") == 0) {
+      if (de_own && strcmp(e->tok, de_own) == 0) {
+        push_t(c->own, t_end);         /* "TU DE <call>": its own */
+        c->voice_of = v->id;
+        push_t(v->runner, t_end);
+      } else {
+        push_t(c->caller, t_end);      /* "<call> DE <call2>": a caller */
+      }
+      continue;
+    }
     if (nxt == K_P || strcmp(prvt, "R") == 0 || strcmp(prvt, "RR") == 0) {
       push_t(c->caller, t_end);        /* "<call> 5NN", "R <call>": a caller */
       push_t(v->runner, t_end);
@@ -1132,6 +1166,28 @@ SkimCallev *skim_callev_new_rtty(SkimCallevPreset preset, SkimCallevSpotFn fn, g
   return callev_new(preset_knobs_rtty(preset), fn, user);
 }
 
+gboolean skim_callev_set_knob(SkimCallev *x, const char *name, double v) {
+  Knobs *K = &x->K;
+#define D(f) if (strcmp(name, #f) == 0) { K->f = v; return TRUE; }
+#define I(f) if (strcmp(name, #f) == 0) { K->f = (int)v; return TRUE; }
+  D(track_hz) D(track_ttl) D(vf) D(vl) D(vmax) D(turn_gap) D(caller_window) D(own_ratio)
+  D(link_gap) D(link_df) D(link_dl) D(other_df) D(other_dl) D(respot) D(voice_live)
+  D(runner_window) I(own_need) I(near_min) D(near_ratio) D(persist) D(busy_s) I(dom)
+  D(dom_ratio) D(dom_s) D(scp_tau) I(scp_n) D(rho) D(prior_nonscp) D(prior_invalid) D(tau)
+  D(cons) D(kws) D(cut_df) D(cut_dl) I(max_occ) I(near_n) I(join_short)
+#undef D
+#undef I
+  if (g_str_has_prefix(name, "pcal") && name[4] >= '0' && name[4] <= '5' && !name[5]) {
+    if (K->pcal != x->pcal_own) {
+      memcpy(x->pcal_own, K->pcal, sizeof x->pcal_own);
+      K->pcal = x->pcal_own;
+    }
+    x->pcal_own[name[4] - '0'] = v;
+    return TRUE;
+  }
+  return FALSE;
+}
+
 void skim_callev_free(SkimCallev *x) {
   if (!x) { return; }
   g_ptr_array_unref(x->tracks);
@@ -1231,7 +1287,7 @@ void skim_callev_feed(SkimCallev *x, SkimCallevWord **in, guint n) {
     for (guint i = 0; i < w->n; i++) { if (isfinite(w->cl[i]) || isfinite(w->co[i])) { wd->has_cl = TRUE; } }
     g_ptr_array_add(x->recent, wd);           /* the batch's reference */
     Piece pc[SKIM_CALLEV_MAXCH];
-    const guint np = pieces(wd, pc);
+    const guint np = pieces(wd, pc, &x->K);
     for (guint i = 0; i < np; i++) {
       Ord o = { .p = pc[i], .i = ps->len };
       g_array_append_val(ps, o);

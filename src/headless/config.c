@@ -75,9 +75,10 @@ static const char DEFAULT_CONFIG[] =
   "# DeepRTTY: seconds between a station's windows (4 to 10.5): less CPU, a\n"
   "# later spot (about this + 1 s)\n"
   "#rtty_deep_hop=8\n"
-  "# who decides DeepRTTY's spots: current (the text extractor) or the evidence\n"
-  "# extractor (fast, balanced, strict) — not yet measured on RTTY\n"
-  "#rtty_extractor=current\n"
+  "# who decides DeepRTTY's spots: the evidence extractor (fast, balanced,\n"
+  "# strict) or current (the text extractor: more callers spotted, on the\n"
+  "# runner's frequency)\n"
+  "#rtty_extractor=balanced\n"
   "\n[feed]\n# telnet spot feed (validated CQ spots only); port 0 = off.\n"
   "# call = YOUR callsign: the feed stays OFF until it is set.\n"
   "call=\nport=7300\n"
@@ -984,13 +985,16 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     g_free(ex);
   }
   {
-    /* DeepRTTY's spots: the text extractor ("current", until RTTY's presets
-     * are measured against RBN — docs/EXTRACTOR.md) or the evidence one */
+    /* DeepRTTY's spots: the evidence extractor, balanced unless said (JARTS
+     * 40 m against RBN: held 4.0 % against the text extractor's 28.6 —
+     * docs/EXTRACTOR.md, RTTY), or the text one ("current") */
     char *ex = g_key_file_get_string(kf, "decode", "rtty_extractor", NULL);
-    h->rtty_ev = FALSE;
+    h->rtty_ev = TRUE;
     h->rtty_ev_preset = SKIM_CALLEV_BALANCED;
     if (ex) { g_strstrip(ex); }
-    if (ex && ex[0] && g_ascii_strcasecmp(ex, "current") != 0) {
+    if (ex && g_ascii_strcasecmp(ex, "current") == 0) {
+      h->rtty_ev = FALSE;
+    } else if (ex && ex[0]) {
       if (!ev_preset_of(ex, &h->rtty_ev_preset)) {
         bad(error, path, "[decode] rtty_extractor \"%s\" (fast, balanced, strict or current)", ex);
         g_free(ex);
