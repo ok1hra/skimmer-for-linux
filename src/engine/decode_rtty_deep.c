@@ -465,9 +465,14 @@ static char *word_record(const Deep *d, const char *txt, const SkimDrttyToken *t
   for (guint i = 0; i < n; i++) {
     g_string_append_printf(r, "%s%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT, i ? "," : "", f0[i] - F, f1[i] - F);
   }
-  g_string_append_printf(r, "],\"off\":%s,\"lvl\":%s,\"nc\":%d,\"fps\":66.667,\"r0\":-4",
+  /* the floor: the level under the pair's weaker tone over the median bin
+   * (the extractor's SNR = lvl − flo) */
+  char bfl[G_ASCII_DTOSTR_BUF_SIZE];
+  const double pq = MAX(skim_rtty_pairscan_q(d->ps), 1.0);
+  g_string_append_printf(r, "],\"off\":%s,\"lvl\":%s,\"flo\":%s,\"nc\":%d,\"fps\":66.667,\"r0\":-4",
       g_ascii_formatd(bo, sizeof bo, "%.1f", skim_rtty_pairscan_centre(d->ps)),
       lvl > 0 ? g_ascii_formatd(bl, sizeof bl, "%.1f", 10.0 * log10(lvl)) : "null",
+      lvl > 0 ? g_ascii_formatd(bfl, sizeof bfl, "%.1f", 10.0 * log10(lvl) - 10.0 * log10(pq)) : "null",
       SKIM_DRTTY_CLASSES);
   gchar *b64 = g_base64_encode(q, (gsize)nrows * SKIM_DRTTY_CLASSES);
   g_string_append_printf(r, ",\"rows\":\"%s\"", b64);

@@ -1533,7 +1533,7 @@ static void ev_spot(const SkimCallevSpot *s, gpointer user) {
   g_strlcpy(st.call, s->call, sizeof(st.call));
   g_strlcpy(st.mode, pipe_mode_str(p), sizeof(st.mode));
   st.freq_hz = s->hz;
-  st.speed = s->wpm;
+  st.speed = p->cfg.mode == SKIM_PIPELINE_MODE_RTTY ? 45.45 : s->wpm;   /* RTTY: its baud */
   st.snr_db = s->snr_db;
   st.snr2_db = NAN;
   st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = NAN;
