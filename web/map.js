@@ -511,7 +511,9 @@ const SkMap = (() => {
         continue;
       }
       const r = dotR(s);
-      g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      if (s.nocq) {                                       // heard, not calling: a ring
+        g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath(); g.arc(x, y, Math.max(1.5, r - 0.8), 0, 7); g.stroke();
+      } else { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
       if (s.hi) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 4, 0, 7); g.stroke(); }
       if (s.watch) { g.strokeStyle = WATCH; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r + (s.hi ? 7 : 4), 0, 7); g.stroke(); }
       view.marks.push({ x, y, r, s });
@@ -546,7 +548,7 @@ const SkMap = (() => {
     out.innerHTML = `<span>AZ <b>${Math.round(d.az)}°</b></span><span>QRB <b>${fmtKm(d.km)}</b></span><span>LOC <b>${llToLoc(q.lat, q.lon)}</b></span>` +
       (vv ? `<span class="spot">you: <b>${esc(visitorCall)}</b> · ${esc(vv.w.name)} · ${fmtKm(vv.km)}</span>` : '') +
       (hd ? `<span class="spot"><b>${esc(hd.h.prefix || '')}</b> ${esc(hd.h.name || '')} · <b>${hd.h.n}</b> spot${hd.h.n === 1 ? '' : 's'} · mean SNR <b>${Math.round(hd.h.snr)} dB</b></span>` : '') +
-      (near ? `<span class="spot" style="color:${bandColor(near.s.band)}"><b>${esc(near.s.call)}</b> ${fmtKhz(near.s.khz)} ${esc(near.s.mode)} ${esc(near.s.snr)} dB${near.s.where ? ` · ${esc(near.s.where.name)}` : ''}</span>` : '');
+      (near ? `<span class="spot" style="color:${bandColor(near.s.band)}"><b>${esc(near.s.call)}</b> ${fmtKhz(near.s.khz)} ${esc(near.s.mode)}${near.s.nocq ? " (not calling CQ)" : ""} ${esc(near.s.snr)} dB${near.s.where ? ` · ${esc(near.s.where.name)}` : ''}</span>` : '');
   }
 
   // ---- mounting --------------------------------------------------------------------------

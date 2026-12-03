@@ -170,6 +170,85 @@ int main(void) {
     check(what, lvl[1] < lvl[0] / 30);
   }
 
+  printf("== the audio's modes: CW pitch, USB, LSB, stereo I/Q (2026-12-02)\n");
+  {
+    /* one run: the audio of the +12 kHz tone in a mode, as linear samples
+     * (µ-law; I/Q: I and Q interleaved), and the S-meter's level */
+    double lv = 0;
+    double *got = NULL;
+    guint ng = 0;
+    #define RUN(off, bw, mode, pitch)                                                   \
+      do {                                                                              \
+        SkimWfAudio *au = skim_wf_audio_new_mode(rate, (off), (bw), (mode), (pitch));   \
+        for (guint o2 = 0; o2 < frames;) {                                              \
+          const guint n2 = MIN(1023u, frames - o2);                                     \
+          skim_wf_audio_feed(au, iq + 2 * o2, n2);                                      \
+          o2 += n2;                                                                     \
+        }                                                                               \
+        GByteArray *pc = skim_wf_audio_take(au, NULL);                                  \
+        (void)skim_wf_audio_level(au);                                                  \
+        g_free(got);                                                                    \
+        if ((mode) == SKIM_WF_MODE_IQ) {                                                \
+          ng = pc->len / 2;                                                             \
+          got = g_new(double, ng);                                                      \
+          for (guint q2 = 0; q2 < ng; q2++) {                                           \
+            gint16 v2;                                                                  \
+            memcpy(&v2, pc->data + 2 * q2, 2);                                          \
+            got[q2] = GINT16_FROM_LE(v2) / 32768.0;                                     \
+          }                                                                             \
+        } else {                                                                        \
+          ng = pc->len;                                                                 \
+          got = g_new(double, ng);                                                      \
+          for (guint q2 = 0; q2 < ng; q2++) {                                           \
+            const guint8 u = ~pc->data[q2];                                             \
+            const int t2 = ((u & 0x0f) << 3) + 0x84, v2 = (t2 << ((u & 0x70) >> 4)) - 0x84; \
+            got[q2] = ((u & 0x80) ? -v2 : v2) / 32768.0;                                \
+          }                                                                             \
+        }                                                                               \
+        g_byte_array_unref(pc);                                                         \
+        skim_wf_audio_free(au);                                                         \
+      } while (0)
+    /* the level at f Hz (Goertzel) of the mono audio, past the filters' start */
+    #define AT(f) ({                                                                     \
+      double g1 = 0, g2 = 0;                                                            \
+      const double cf2 = 2 * cos(2 * G_PI * (f) / SKIM_WF_AUDIO_RATE);                  \
+      for (guint q2 = 2000; q2 < ng; q2++) { const double g0 = got[q2] + cf2 * g1 - g2; g2 = g1; g1 = g0; } \
+      sqrt(g1 * g1 + g2 * g2 - cf2 * g1 * g2) / (ng - 2000); })
+    RUN(12000, 100, SKIM_WF_MODE_CW, 800);
+    double a8 = AT(800), a6 = AT(600);
+    g_snprintf(what, sizeof(what), "CW, pitch 800 Hz: the carrier at 800 Hz (%.3f), not at 600 (%.4f)", a8, a6);
+    check(what, a8 > 0.05 && a6 < a8 / 30);
+    RUN(11000, 2400, SKIM_WF_MODE_USB, 0);
+    const double u1 = AT(1000);
+    g_snprintf(what, sizeof(what), "USB, the dial 1 kHz under the tone: heard at 1000 Hz (%.3f)", u1);
+    check(what, u1 > 0.05);
+    RUN(13000, 2400, SKIM_WF_MODE_LSB, 0);
+    const double l1 = AT(1000);
+    g_snprintf(what, sizeof(what), "LSB, the dial 1 kHz over the tone: heard at 1000 Hz (%.3f)", l1);
+    check(what, l1 > 0.05);
+    RUN(13000, 2400, SKIM_WF_MODE_USB, 0);
+    const double o1 = AT(1000);
+    g_snprintf(what, sizeof(what), "USB, the tone in the other sideband (1 kHz under the dial): gone (%.4f vs %.3f)", o1, u1);
+    check(what, o1 < u1 / 30);
+    (void)lv;
+    RUN(11300, 3000, SKIM_WF_MODE_IQ, 0);
+    /* I + jQ against e^{±j 2π 700 t}: the tone 700 Hz over the middle turns forward */
+    double pr = 0, pi = 0, mr = 0, mi = 0;
+    const guint ns = ng / 2;
+    for (guint q2 = 2000; q2 < ns; q2++) {
+      const double I2 = got[2 * q2], Q2 = got[2 * q2 + 1], ph = 2 * G_PI * 700.0 * q2 / SKIM_WF_AUDIO_RATE;
+      pr += I2 * cos(ph) + Q2 * sin(ph); pi += Q2 * cos(ph) - I2 * sin(ph);    /* × e^{-jφ} */
+      mr += I2 * cos(ph) - Q2 * sin(ph); mi += Q2 * cos(ph) + I2 * sin(ph);    /* × e^{+jφ} */
+    }
+    const double fwd = hypot(pr, pi) / (ns - 2000), back = hypot(mr, mi) / (ns - 2000);
+    g_snprintf(what, sizeof(what), "I/Q stereo, 8000 frames a second (%u): the tone 700 Hz over the middle at +700 (%.3f), not −700 (%.4f)",
+               ns, fwd, back);
+    check(what, ns >= 7900 && ns <= 8000 && fwd > 0.05 && back < fwd / 30);
+    g_free(got);
+    #undef RUN
+    #undef AT
+  }
+
   printf("== the audio's timestamps (the page's NetEq orders and conceals by them)\n");
   {
     SkimWfAudio *au = skim_wf_audio_new(rate, 12000, 100);

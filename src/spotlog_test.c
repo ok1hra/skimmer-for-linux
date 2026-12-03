@@ -18,6 +18,12 @@
 #include <math.h>
 
 static int fails, checks;
+static gboolean nocq_of(const SkimHdSpot *s, gpointer user) {
+  g_string_append_printf(user, "%s%s", s->call, s->nocq ? "*" : "");
+  if (s->phased) { g_string_append_printf(user, "%+.1f", s->phase_db); }
+  g_string_append_c(user, ' ');
+  return TRUE;
+}
 static void check(const char *what, int ok) {
   checks++;
   if (!ok) { fails++; }
@@ -150,6 +156,37 @@ int main(void) {
     g_free(old);
     p = skim_hd_spotlog_new(7200, 100);
     check("a G/G_A line of before read", skim_hd_spotlog_load(p, path, now) == 1);
+    skim_hd_spotlog_free(p);
+  }
+
+  printf("== a station heard not calling (nocq): kept across a restart, phased or not\n");
+  {
+    SkimHdSpotLog *p = skim_hd_spotlog_new(7200, 100);
+    SkimHdSpot n1 = spot(now - 30, "OK1DE", 7012300, "");
+    n1.nocq = TRUE;
+    SkimHdSpot n2 = spot(now - 20, "OK2DE", 7013300, "");
+    n2.nocq = TRUE;
+    n2.phased = TRUE;
+    n2.phase_db = 1.0; n2.phase_a_db = NAN; n2.ab_db = NAN; n2.ab_deg = NAN;
+    SkimHdSpot n3 = spot(now - 10, "OK3CQ", 7014300, "");
+    skim_hd_spotlog_add(p, &n1);
+    skim_hd_spotlog_add(p, &n2);
+    skim_hd_spotlog_add(p, &n3);
+    check("saved", skim_hd_spotlog_save(p, path, NULL));
+    char *text = NULL;
+    g_file_get_contents(path, &text, NULL, NULL);
+    check("a 9th field nocq (a - for no phasing), the CQ line as before",
+          text && strstr(text, "\tOK1DE\tCW\t17.0\t25.0\t\t-\tnocq\n") && strstr(text, "\tOK2DE\tCW\t17.0\t25.0\t\t+1.0/nan/nan/nan\tnocq\n") &&
+              strstr(text, "\tOK3CQ\tCW\t17.0\t25.0\t\n"));
+    g_free(text);
+    skim_hd_spotlog_free(p);
+    p = skim_hd_spotlog_new(7200, 100);
+    check("all three back", skim_hd_spotlog_load(p, path, now) == 3);
+    GString *nq = g_string_new(NULL);
+    skim_hd_spotlog_foreach_newest(p, nocq_of, nq);
+    check("… OK3CQ calling, OK2DE (phased +1.0) and OK1DE not", strcmp(nq->str, "OK3CQ OK2DE*+1.0 OK1DE* ") == 0);
+    printf("       (%s)\n", nq->str);
+    g_string_free(nq, TRUE);
     skim_hd_spotlog_free(p);
   }
 

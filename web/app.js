@@ -3757,9 +3757,18 @@ function renderRp(x, g) {
   }
   const ramp = [[55, css('--ok')], [70, css('--ok')], [78, css('--warn')], [85, css('--bad')]];
   $('#legend-rptemp').innerHTML = '<span><i class="ramp" style="background:linear-gradient(90deg,var(--ok),var(--ok) 35%,var(--warn) 65%,var(--bad))"></i>FPGA, the hottest minute</span>';
+  // its restarts (Dan, 2026-12-02): a red ↻ on the temperature's chart —
+  // the uptime fell, or both IPs were silent ≥ 90 s and came back
+  const boots = (g.rp_boot || []).map((v, i) => [v, i]).filter(([v]) => v > 0);
+  const nBoot = boots.reduce((a2, [v]) => a2 + v, 0);
+  $('#legend-rptemp').innerHTML += nBoot
+    ? `<span><i class="line dash" style="border-color:var(--bad);opacity:1"></i>↻ the board restarted — ${fmt(nBoot)}× in the range</span>`
+    : (g.rp_boot && g.rp_boot.some((v) => v != null) ? '<span class="mut">no restart in the range</span>' : '');
   Charts.line($('#chart-rptemp'), x, g.rp_temp || x.t.map(() => null),
     { name: 'FPGA, the hottest minute', color: css('--ok'), ramp, fmtV: (v) => `${fmt(v)} °C`,
-      fmtTick: (v) => `${fmt(v)} °C`, height: 110, minSpan: 20, mark: { value: 85, label: 'rated 85 °C' } });
+      fmtTick: (v) => `${fmt(v)} °C`, height: 110, minSpan: 20, mark: { value: 85, label: 'rated 85 °C' },
+      events: boots.map(([v, i]) => ({ i, label: `${x.label(i)} — the Red Pitaya restarted${v > 1 ? ` (${fmt(v)}×)` : ''}: ` +
+        'its uptime fell, or both its IPs did not answer for 90 s or more and then came back (a boot takes ~3 min)' })) });
   const a = g.rp_mbps_a || x.t.map(() => null), b = g.rp_mbps_b || x.t.map(() => null);
   const layers = [{ name: 'IP A', color: Charts.seriesColor(0), values: a }, { name: 'IP B', color: Charts.seriesColor(1), values: b }];
   $('#legend-rpnet').innerHTML = layers.map((l) => `<span><i style="background:${l.color}"></i>${l.name}</span>`).join('') + '<span><i class="line"></i>both</span>';

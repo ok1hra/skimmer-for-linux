@@ -19,8 +19,15 @@ const Wf = (() => {
   const SPANS = [0, 48000, 24000, 12000, 6000, 3000, 1500];   // 0 = the whole band
   const RATES = [1, 2, 5, 10, 20];
   const DEF = { band: '', span: 0, centre: 0, rate: 5, range: 50, floor: 0, spec: true, calls: true, abw: 250,
-                phaseLine: 'drop', fast: false };
+                phaseLine: 'drop', fast: false, amode: 'cw', wbw: 2400, pitch: 600 };
   const BWS = [50, 100, 150, 200, 250, 300, 400, 500];
+  // the audio's modes and passbands (Dan, 2026-12-02): CW at the pitch, SSB
+  // (auto = LSB under 10 MHz, USB over it — the tuned frequency is the
+  // dial), and stereo I/Q around the tuned frequency (iqplayer.js)
+  const AOPTS = [...BWS.map((b) => ['cw', b, `CW ${b} Hz`]),
+    ['ssb', 2400, 'SSB 2.4 kHz'], ['ssb', 2700, 'SSB 2.7 kHz'], ['usb', 2400, 'USB 2.4 kHz'], ['lsb', 2400, 'LSB 2.4 kHz'],
+    ['iq', 3000, 'I/Q 3 kHz (stereo)'], ['iq', 6000, 'I/Q 6 kHz (stereo)']];
+  const PITCHES = [400, 450, 500, 550, 600, 650, 700, 750, 800, 900, 1000];
   const store = (() => { try { return JSON.parse(localStorage.getItem('skwf') || '{}'); } catch (e) { return {}; } })();
   if (!store.v || store.v < 2) { store.spec = true; store.v = 2; }        // v2: the spectrum on by default
   if (store.v < 3) { store.fast = false; store.v = 3; }      // v3: the fast top off by default (Dan, 2026-11-30)
@@ -45,7 +52,22 @@ const Wf = (() => {
   const DPALS = () => [typeof Ft8Pal !== 'undefined' ? Ft8Pal : null, typeof Js8Pal !== 'undefined' ? Js8Pal : null,
     typeof WsprPal !== 'undefined' ? WsprPal : null, typeof JttyPal !== 'undefined' ? JttyPal : null].filter(Boolean);
   const dpal = () => DPALS().find((p) => p.isOpen()) || null;
-  const abw = () => (apal() ? apal().bandwidth() : opt.abw);
+  const abw = () => (apal() ? apal().bandwidth() : (opt.amode || 'cw') === 'cw' ? opt.abw : opt.wbw);
+  // what the demodulator runs: a palette always hears CW at 600 Hz (its
+  // markers and its tone search stand there)
+  const amode = () => {
+    if (apal()) return 'cw';
+    const m = opt.amode || 'cw';
+    return m === 'ssb' ? (au.f && au.f < 10e6 ? 'lsb' : 'usb') : m;
+  };
+  const pitch = () => (apal() ? 600 : opt.pitch || 600);
+  // the passband in Hz: CW and I/Q around the tuned frequency, SSB from
+  // 300 Hz off the dial
+  const passLH = () => {
+    const m = amode(), w = abw();
+    return m === 'usb' ? [au.f + 300, au.f + 300 + w] : m === 'lsb' ? [au.f - 300 - w, au.f - 300] : [au.f - w / 2, au.f + w / 2];
+  };
+  const aoptVal = () => `${apal() ? 'cw' : opt.amode || 'cw'}:${abw()}`;
 
   let ws = null, active = false, retry = 0, hello = null, band = -1, shownBand = '', leaveT = 0, away = false;
   // cv/g: the picture, a row a pixel (offscreen); vis/vg: what the page
@@ -301,7 +323,7 @@ const Wf = (() => {
     }
     // the audio's passband: a trapezoid, its base the passband, on the scale
     if (au.f) {
-      const x0 = (au.f - abw() / 2 - view.lo) * px, x1 = (au.f + abw() / 2 - view.lo) * px;
+      const [plo, phi] = passLH(), x0 = (plo - view.lo) * px, x1 = (phi - view.lo) * px;
       const inset = Math.min((x1 - x0) / 4, 6);
       sg.beginPath(); sg.moveTo(x0, 22); sg.lineTo(x0 + inset, 3); sg.lineTo(x1 - inset, 3); sg.lineTo(x1, 22); sg.closePath();
       sg.fillStyle = au.on ? 'rgba(255,196,64,.35)' : 'rgba(160,170,185,.25)'; sg.fill();
@@ -331,7 +353,7 @@ const Wf = (() => {
     el.hidden = !au.f || !view.hi;
     if (el.hidden) return;
     const w = vis.clientWidth, span = view.hi - view.lo;
-    const x0 = ((au.f - abw() / 2 - view.lo) / span) * w, x1 = ((au.f + abw() / 2 - view.lo) / span) * w;
+    const [plo, phi] = passLH(), x0 = ((plo - view.lo) / span) * w, x1 = ((phi - view.lo) / span) * w;
     el.style.left = `${x0}px`; el.style.width = `${Math.max(1, x1 - x0)}px`;
     el.classList.toggle('on', au.on);
   }
@@ -430,7 +452,7 @@ const Wf = (() => {
   })();
   function audioSend() {
     if (!ws || ws.readyState !== 1) return;
-    ws.send(au.on && au.f ? `audio=1&af=${au.f.toFixed(1)}&bw=${abw()}` : 'audio=0');
+    ws.send(au.on && au.f ? `audio=1&af=${au.f.toFixed(1)}&bw=${abw()}&mode=${amode()}&pitch=${pitch()}` : 'audio=0');
   }
   // what NetEq does, for the speaker's tip: the delay it keeps and what it
   // had to do since the tuning (a share of the sound played)
@@ -445,17 +467,17 @@ const Wf = (() => {
   // delay = half of it + what NetEq holds
   function latText() {
     if (lat.rtt == null) return '';
-    const s = au.on && au.player && au.player.stats();
+    const s = au.on && (amode() === 'iq' ? au.iqp && au.iqp.stats() : au.player && au.player.stats());
     const audio = s && s.output ? ` · audio ${Math.round(lat.rtt / 2 + s.bufferMs)} ms` : '';
     return ` · ${Math.round(lat.rtt)} ms${audio}`;
   }
   function latTitle() {
     if (lat.rtt == null) return 'data from IonoSpotter to this page';
-    const s = au.on && au.player && au.player.stats();
+    const s = au.on && (amode() === 'iq' ? au.iqp && au.iqp.stats() : au.player && au.player.stats());
     return `data from IonoSpotter to this page, per second\n` +
       `${Math.round(lat.rtt)} ms: the round trip to IonoSpotter and back (a ping over the waterfall's socket, smoothed) — ` +
       `a row or a sound packet takes about half of it to get here` +
-      (s && s.output ? `\naudio ${Math.round(lat.rtt / 2 + s.bufferMs)} ms: that half + ${Math.round(s.bufferMs)} ms NetEq holds ` +
+      (s && s.output ? `\naudio ${Math.round(lat.rtt / 2 + s.bufferMs)} ms: that half + ${Math.round(s.bufferMs)} ms ${amode() === "iq" ? "the I/Q player" : "NetEq"} holds ` +
         `(target ${s.targetMs} ms) — from the receiver's IQ to the speaker add the sound card's own buffer` : '');
   }
   function audioTitle() {
@@ -465,6 +487,7 @@ const Wf = (() => {
   function audioUi() {
     const b = $('#wf-audio');
     b.classList.toggle('on', au.on);
+    rttyUi();                                      // the passband's list, its tip, the pitch
     audioTitle();
     const fi = $('#wf-freq');
     if (fi && document.activeElement !== fi) fi.value = au.f ? fmtKhz(au.f / 1000, 2) : '';
@@ -477,6 +500,7 @@ const Wf = (() => {
     if (apal()) apal().tuned();
     audioCtx();
     if (au.player) au.player.reset();               // a new stream: NetEq starts afresh
+    if (au.iqp) au.iqp.reset();
     audioSend();
     audioUi();
   }
@@ -590,14 +614,25 @@ const Wf = (() => {
     // while it is open the list shows the palette's passband (one of its own if need be)
     const own = bw.querySelector('option[data-pal]');
     if (own) own.remove();
-    if (apal() && !BWS.includes(abw())) bw.insertAdjacentHTML('beforeend', `<option data-pal value="${abw()}">${abw()} Hz</option>`);
-    bw.value = String(abw());
+    if (apal() && !BWS.includes(abw())) bw.insertAdjacentHTML('beforeend', `<option data-pal value="cw:${abw()}">CW ${abw()} Hz</option>`);
+    bw.value = aoptVal();
     bw.disabled = !!apal();
-    bw.title = pal() ? `the RTTY palette's passband, ${abw()} Hz (its ⚙)` : cwp() ? `the CW palette's passband, ${abw()} Hz (its ⚙)` : "the audio's passband";
+    bw.title = pal() ? `the RTTY palette's passband, ${abw()} Hz (its ⚙)` : cwp() ? `the CW palette's passband, ${abw()} Hz (its ⚙)`
+      : amode() === 'usb' || amode() === 'lsb' ? `${amode().toUpperCase()}: the frequency heard is the dial, the passband ${abw() / 1000} kHz from 300 Hz ${amode() === 'usb' ? 'above' : 'below'} it${(opt.amode || 'cw') === 'ssb' ? ' (SSB: LSB under 10 MHz, USB over it)' : ''}`
+      : amode() === 'iq' ? `stereo I/Q: the ${abw() / 1000} kHz around the frequency heard as I (left) and Q (right), 8 kHz int16 — for a program behind a virtual sound card; no NetEq, one jitter buffer for both channels`
+      : "the audio's passband";
+    const pt = $('#wf-pitch');
+    if (pt) {
+      pt.hidden = amode() !== 'cw';
+      pt.disabled = !!apal();
+      pt.value = String(pitch());
+      pt.title = apal() ? 'the palette hears CW at 600 Hz' : 'CW pitch: the tone a carrier is heard at';
+    }
   }
   function audioOff(forget) {
     if (au.on) { au.on = false; audioSend(); }
     if (au.player) au.player.reset();               // nothing left to play
+    if (au.iqp) au.iqp.reset();
     smOff();
     if (forget) au.f = 0;
     audioUi();
@@ -618,9 +653,26 @@ const Wf = (() => {
       const t = Date.now();                            // its markers follow the AFC
       if (t - markT > 400) { markT = t; drawScale(); }
     } else if (cwp()) CwPal.samples(d);
+    if (au.iqp) au.iqp.reset();                     // back from I/Q: its buffer empty
     if (!au.player) return;
     au.player.mute(!!(apal() && !apal().sound()));  // muted, NetEq still runs: its buffer stays right
     au.player.push(ts, d);
+    const t = Date.now();
+    if (t - titleT > 1000) { titleT = t; audioTitle(); }
+  }
+  // stereo I/Q (version 5): int16 I, Q at 8 kHz — to iqplayer.js, NetEq quiet
+  function onAudioIq(buf) {
+    if (!au.on) return;
+    const dv = new DataView(buf), n = dv.getUint16(2, true);
+    if (dv.getUint8(1) !== band || !n) return;
+    const ts = dv.getUint32(8, true);
+    if (buf.byteLength >= 12 + 4 * n + 4) smLevel(dv.getFloat32(12 + 4 * n, true), n);
+    const d = new Float32Array(2 * n);
+    for (let i = 0; i < 2 * n; i++) d[i] = dv.getInt16(12 + 2 * i, true) / 32768;
+    bytes += buf.byteLength;
+    if (!au.iqp && au.ctx && typeof IqPlayer !== 'undefined') au.iqp = IqPlayer.create(au.ctx);
+    if (au.player) au.player.reset();
+    if (au.iqp) au.iqp.push(ts, d);
     const t = Date.now();
     if (t - titleT > 1000) { titleT = t; audioTitle(); }
   }
@@ -1057,7 +1109,7 @@ const Wf = (() => {
     ws.onmessage = (e) => {
       if (typeof e.data !== 'string') {
         const kind = new DataView(e.data).getUint8(0);
-        if (kind === 4) onAudio(e.data); else if (kind === 3) onHistory(e.data); else if (kind === 1) onRow(e.data);
+        if (kind === 4) onAudio(e.data); else if (kind === 5) onAudioIq(e.data); else if (kind === 3) onHistory(e.data); else if (kind === 1) onRow(e.data);
         return;
       }
       let m = null;
@@ -1214,8 +1266,10 @@ const Wf = (() => {
     rowCv = document.createElement('canvas'); rowCv.height = 1; rowG = rowCv.getContext('2d');
     spanUi();
     $('#wf-rate').innerHTML = RATES.map((r) => `<option value="${r}">${r} rows/s</option>`).join('');
-    $('#wf-bw').innerHTML = BWS.map((b) => `<option value="${b}">${b} Hz</option>`).join('');
-    $('#wf-bw').value = String(opt.abw);
+    $('#wf-bw').innerHTML = AOPTS.map(([m, b, l]) => `<option value="${m}:${b}">${l}</option>`).join('');
+    $('#wf-bw').value = aoptVal();
+    $('#wf-pitch').innerHTML = PITCHES.map((p) => `<option value="${p}">pitch ${p} Hz</option>`).join('');
+    $('#wf-pitch').value = String(opt.pitch || 600);
     audioUi();
     smOff();
     bar();
@@ -1367,7 +1421,15 @@ const Wf = (() => {
       if (au.on) audioOff(false); else if (au.f) audioTune(au.f);
     });
     $('#wf-bw').addEventListener('change', (e) => {
-      opt.abw = Number(e.target.value); save();
+      const [m, b] = e.target.value.split(':');
+      opt.amode = m;
+      if (m === 'cw') opt.abw = Number(b); else opt.wbw = Number(b);
+      save();
+      if (au.on) audioSend();
+      audioUi();
+    });
+    $('#wf-pitch').addEventListener('change', (e) => {
+      opt.pitch = Number(e.target.value); save();
       if (au.on) audioSend();
       audioUi();
     });
@@ -1446,9 +1508,9 @@ const Wf = (() => {
     const b = bandInfo();
     el.querySelector('.wf-away-go').textContent = `listening ${b ? `${b.name} · ` : ''}${fmtKhz(au.f / 1000, 2)} kHz`;
     // the passband's edges, in the cut-out's 2 kHz
-    const half = Math.min(50, (abw() / 2 / MINI_SPAN) * 100);
-    el.querySelector('.pb.l').style.left = `${50 - half}%`;
-    el.querySelector('.pb.r').style.left = `${50 + half}%`;
+    const [plo, phi] = passLH(), at = (f) => Math.max(0, Math.min(100, 50 + ((f - au.f) / MINI_SPAN) * 100));
+    el.querySelector('.pb.l').style.left = `${at(plo)}%`;
+    el.querySelector('.pb.r').style.left = `${at(phi)}%`;
   }
   function enter() {
     mount();

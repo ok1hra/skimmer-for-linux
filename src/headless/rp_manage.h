@@ -98,6 +98,7 @@ gboolean  skim_hd_rp_readings(SkimHdRp *rp, SkimHdRpReadings *out);
  * agent restart) counts from zero. */
 typedef struct {
   double overflows, peak_db[2], clips[2];
+  double boots;                /* the board restarted (its uptime fell), NaN: no status */
 } SkimHdRpMinute;
 void      skim_hd_rp_take_minute(SkimHdRp *rp, SkimHdRpMinute *out);
 

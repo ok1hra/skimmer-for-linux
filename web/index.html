@@ -29,6 +29,7 @@
 <script src="neteq/neteq.js" defer></script>
 <script src="neteq/puller.js" defer></script>
 <script src="neteq/player.js" defer></script>
+<script src="neteq/iqplayer.js" defer></script>
 <script src="waterfall.js" defer></script>
 <script src="tour.js" defer></script>
 </head>
@@ -239,6 +240,7 @@
         <input id="wf-freq" class="wf-freq" inputmode="decimal" placeholder="kHz" autocomplete="off" spellcheck="false"
           aria-label="the frequency heard, kHz" title="the frequency heard (kHz; Enter tunes there, on any band shown here) — or the wheel over the spectrum"><span class="wf-unit">kHz</span>
         <select id="wf-bw" title="the audio's passband"></select>
+        <select id="wf-pitch" title="CW pitch: the tone a carrier is heard at"></select>
         <canvas id="wf-smeter" class="wf-smeter" width="232" height="34" aria-label="S-meter"></canvas></span>
       <button type="button" class="wf-auto wf-cwp" id="wf-cw" title="the CW palette: DeepCW (e04's neural decoder) decodes the frequency heard, in this browser">CW</button>
       <button type="button" class="wf-auto wf-rtty" id="wf-rtty" title="the RTTY palette: decodes the frequency heard">RTTY</button>

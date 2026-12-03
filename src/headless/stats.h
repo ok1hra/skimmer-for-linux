@@ -87,6 +87,8 @@ typedef enum {
   SKIM_SG_FT8_SKIP,        /* FT8/FT4 cycles skipped (the decoders behind)    */
   SKIM_SG_JS8_SKIP,        /* JS8 periods skipped (the same)                  */
   SKIM_SG_V4_LATE,         /* % of CW v4's windows skipped (its workers late) */
+  SKIM_SG_RP_BOOT,         /* the Red Pitaya restarted (v11): its uptime fell, or
+                            * both IPs silent ≥ 90 s while its status is unreadable */
   SKIM_SG_N,
 } SkimStatsGlobalMetric;
 

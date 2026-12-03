@@ -33,7 +33,7 @@ const Dxc = (() => {
   const antB = () => (typeof antIn === 'function' ? antIn(1) : 'IN2');
   const DEF = { bands: {}, call: '', regex: false, kmMin: 0, kmMax: 20000, azMin: 0, azMax: 360,
                 dbMin: -30, dbMax: 60, spMin: 0, spMax: 99, modes: { CW: true, RTTY: true, FT8: true, FT4: true, JS8: true, WSPR: true, JTTY: true }, country: '',
-                src: { here: true, worker: true, peer: true }, conts: {}, age: 30, hidden: { src: true } };
+                src: { here: true, worker: true, peer: true }, conts: {}, age: 30, hidden: { src: true }, nocq: true };
   const load = () => { try { return JSON.parse(localStorage.getItem('skdxc') || '{}'); } catch (e) { return {}; } };
   const F = { ...JSON.parse(JSON.stringify(DEF)), ...load() };
   if (!(F.age > 0 && F.age <= 30)) F.age = 30;            // the status page keeps half an hour
@@ -142,6 +142,7 @@ const Dxc = (() => {
     }
     if (no('src') && F.src[srcKind(s)] === false) return false;
     if (no('watch') && W.only && W.calls.length && !watched(s.call)) return false;
+    if (no('nocq') && s.nocq && F.nocq === false) return false;   // heard, not calling (2026-12-02)
     return true;
   }
   const CONTS = [['EU', 'Europe'], ['NA', 'North America'], ['SA', 'South America'], ['AS', 'Asia'], ['AF', 'Africa'], ['OC', 'Oceania']];
@@ -280,7 +281,7 @@ const Dxc = (() => {
           `<line x1="30" y1="1" x2="30" y2="13" class="mid"/>${bar}${tri}</svg></td>`;
       }
       case 'speed': return `<td class="c-speed">${s.speed || ''}</td>`;
-      case 'mode': return `<td class="c-mode">${esc(s.mode)}</td>`;
+      case 'mode': return `<td class="c-mode">${esc(s.mode)}${s.nocq ? '<small class="nocq" title="heard, not calling CQ (a caller, or a station in a QSO) — shown here and kept in the archive, never sent to the telnet feed, the RBN or PSK Reporter">·DE</small>' : ''}</td>`;
       case 'band': return `<td class="c-band">${esc(s.band)}</td>`;
       case 'country': return `<td class="c-country">${s.where ? esc(s.where.name) : ''}</td>`;
       case 'src': return `<td class="c-src">${s.src ? esc(s.src) : '—'}</td>`;
@@ -295,6 +296,9 @@ const Dxc = (() => {
     dbR = spanOf(shown.filter((s) => Number.isFinite(s.snr)).map((s) => s.snr));
     el.querySelector('.dxc-count').textContent = `${shown.length} of ${rows.length}`;
     el.querySelector('.dxc-clear').disabled = !ownFiltered();
+    el.querySelector('.dxc-nocq-in').checked = F.nocq !== false;
+    const nn = rows.filter((x) => x.nocq).length;
+    el.querySelector('.dxc-nocq').hidden = !nn && F.nocq !== false;      // shown once there are any (or they are hidden)
     const wo = el.querySelector('.dxc-watch-only');
     wo.classList.toggle('on', W.only && W.calls.length > 0);
     wo.disabled = !W.calls.length;
@@ -305,7 +309,7 @@ const Dxc = (() => {
       c === 'ab' ? `<th class="c-ab" title="how the two antennas hear the station: the bar from the middle — left ${esc(antA())} (A) stronger, right ${esc(antB())} (B) stronger, ±12 dB to the end; the triangle — its phase on B against A (up = in phase, down = opposite, turned right = B ahead); a phased band's spots only">${n}</th>` :
       `<th data-c="${c}" class="c-${c}"><span>${n}</span><button type="button" class="fbtn${active[c] && active[c]() ? ' on' : ''}" title="filter">▾</button></th>`).join('')}</tr>`;
     el.querySelector('tbody').innerHTML = shown.length ? shown.map((s) =>
-      `<tr data-call="${esc(s.call)}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}${watched(s.call) ? ' watch' : ''}">${vis.map(([c]) => cell(c, s)).join('')}</tr>`).join('')
+      `<tr data-call="${esc(s.call)}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}${watched(s.call) ? ' watch' : ''}${s.nocq ? ' nocq' : ''}">${vis.map(([c]) => cell(c, s)).join('')}</tr>`).join('')
       : `<tr><td colspan="${vis.length}" class="mut">${rows.length ? 'the filters leave nothing' : 'no spots in the last half hour'}</td></tr>`;
     el.querySelector('.dxc-cols').innerHTML = COLS.filter(([c]) => (c !== 'phase' && c !== 'ab') || phaseSeen()).map(([c, n]) =>
       `<label><input type="checkbox" data-col="${c}"${F.hidden[c] ? '' : ' checked'}> ${c === 'play' ? 'listen' : c === 'km' ? 'km, bearing' : n}</label>`).join('');
@@ -326,6 +330,7 @@ const Dxc = (() => {
         <button type="button" class="small dxc-watch-only" title="show only the watched calls — in the cluster, on the map and in the bands' counts (one more filter; clear filters puts it off)">only these</button>
         <button type="button" class="small dxc-watch-snd" title="a sound when a watched call is spotted anew"></button>
         <span class="dxc-watch-n mut small"></span>
+        <label class="dxc-nocq small" title="CW stations heard NOT calling CQ — callers and stations in a QSO, marked ·DE: shown on this page and kept in the archive, never sent to the telnet feed, the RBN or PSK Reporter"><input type="checkbox" class="dxc-nocq-in"> not calling CQ</label>
       </div>
       <div class="wrap"><table class="dxc"><thead></thead><tbody></tbody></table></div>`;
     el.querySelector('thead').addEventListener('click', (e) => {
@@ -359,6 +364,7 @@ const Dxc = (() => {
       wsave(); draw();
     });
     el.querySelector('.dxc-watch-only').addEventListener('click', () => { W.only = !W.only; wsave(); draw(); });
+    el.querySelector('.dxc-nocq-in').addEventListener('change', (e) => { F.nocq = e.target.checked; save(); draw(); });
     snd.addEventListener('click', () => {
       W.sound = !W.sound; sndUi(); wsave();
       if (W.sound) { primed = true; beep(); }                // the click lets the page play; a sample
@@ -410,8 +416,8 @@ const Dxc = (() => {
   // the cluster's own columns only (Dan, 2026-12-02: two "clear filters" on
   // one page): the modes, bands, continents and age are the whole page's
   // filters, cleared by the bands table's button
-  const OWN = ['call', 'regex', 'kmMin', 'kmMax', 'azMin', 'azMax', 'dbMin', 'dbMax', 'spMin', 'spMax', 'country', 'src'];
-  function ownFiltered() { return active.call() || active.km() || active.db() || active.speed() || !!F.country || active.src() || (W.only && W.calls.length > 0); }
+  const OWN = ['call', 'regex', 'kmMin', 'kmMax', 'azMin', 'azMax', 'dbMin', 'dbMax', 'spMin', 'spMax', 'country', 'src', 'nocq'];
+  function ownFiltered() { return active.call() || active.km() || active.db() || active.speed() || !!F.country || active.src() || (W.only && W.calls.length > 0) || F.nocq === false; }
   function clearOwn() {
     const d = JSON.parse(JSON.stringify(DEF));
     for (const k of OWN) F[k] = d[k];

@@ -17,6 +17,7 @@
     <file>neteq/puller.js</file>
     <file>neteq/player.js</file>
     <file>neteq/player-worklet.js</file>
+    <file>neteq/iqplayer.js</file>
     <file>cw/deepcw-net.js</file>
     <file>cw/deepcw-worker.js</file>
     <!-- the CW palette's network: CW v4's own weights (e04's DeepCW v2 narrow, MIT; weights/deepcw-v4-narrow.NOTICE) -->

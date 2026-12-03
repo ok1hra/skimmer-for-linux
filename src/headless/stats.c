@@ -37,7 +37,7 @@
  *                 "rp_temp": …, "rp_load": …, "rp_mbps_a": …, "rp_mbps_b": …,
  *                 "rp_ovf": …, "rp_peak1": …, "rp_peak2": …, "rp_clip1": …, "rp_clip2": …,
  *                 "digi_drop": …, "pipe_drop": …, "ft8_skip": …, "js8_skip": …, "v4_late": …,
- *                 "lost_mean": …, "digi_drop_mean": …, "v4_late_mean": … } }
+ *                 "rp_boot": …, "lost_mean": …, "digi_drop_mean": …, "v4_late_mean": … } }
  *   A bucket sums the counts (spots, stations, folded, gate_below), averages
  *   the levels (active, cpu, clients, snr, streaming = the share of minutes
  *   streamed) over the minutes that had them, takes the worst lost, the
@@ -65,8 +65,10 @@
                                       * 8: 16 bands, the Red Pitaya's series;
                                       * 9: its overflows, ADC peaks and clips;
                                       * 10: what the decoders let go;
-                                      * 11: the CW v4 guard's pauses       */
+                                      * 11: the CW v4 guard's pauses, the
+                                      *     Red Pitaya's restarts          */
 #define V10_SM_N 7                   /* versions 5–10's band metrics         */
+#define V10_SG_N 23                  /* version 10's global metrics          */
 #define V8_SG_N 13                   /* version 8's global metrics           */
 #define V9_SG_N 18                   /* version 9's                          */
 #define OLD_BANDS 8                  /* versions 1–7                         */
@@ -108,7 +110,7 @@ static const struct { const char *name; Agg agg; } GLOB_M[SKIM_SG_N] = {
   [SKIM_SG_RP_CLIP1] = { "rp_clip1", AGG_SUM },  [SKIM_SG_RP_CLIP2] = { "rp_clip2", AGG_SUM },
   [SKIM_SG_DIGI_DROP] = { "digi_drop", AGG_MAX }, [SKIM_SG_PIPE_DROP] = { "pipe_drop", AGG_SUM },
   [SKIM_SG_FT8_SKIP] = { "ft8_skip", AGG_SUM },  [SKIM_SG_JS8_SKIP] = { "js8_skip", AGG_SUM },
-  [SKIM_SG_V4_LATE] = { "v4_late", AGG_MAX },
+  [SKIM_SG_V4_LATE] = { "v4_late", AGG_MAX },   [SKIM_SG_RP_BOOT] = { "rp_boot", AGG_SUM },
 };
 
 typedef struct {
@@ -220,9 +222,9 @@ typedef struct {
 /* Version 10: 16 bands, 7 band metrics (no CW v4 guard), 23 global ones. */
 typedef struct {
   float band[SKIM_STATS_BANDS][SKIM_STATS_MODES][V10_SM_N];
-  float glob[SKIM_SG_N];
+  float glob[V10_SG_N];
 } MinuteV10;
-#define NV10 (SKIM_STATS_BANDS * SKIM_STATS_MODES * V10_SM_N + SKIM_SG_N)
+#define NV10 (SKIM_STATS_BANDS * SKIM_STATS_MODES * V10_SM_N + V10_SG_N)
 typedef struct {
   gint64    start;
   MinuteV10 m;
@@ -474,7 +476,7 @@ static gboolean load(SkimStats *s) {
                       len == file_len8_of(sizeof(SlotV8));
   const gboolean v9 = head_ok && rings8_ok && h->version == 9 && h->sg_n == V9_SG_N &&
                       len == file_len8_of(sizeof(SlotV9));
-  const gboolean v10 = head_ok && rings8_ok && h->version == 10 && h->sg_n == SKIM_SG_N &&
+  const gboolean v10 = head_ok && rings8_ok && h->version == 10 && h->sg_n == V10_SG_N &&
                        len == file_len8_of(sizeof(SlotV10));
   const gboolean v11 = head_ok && rings8_ok && h->version == VERSION && h->sg_n == SKIM_SG_N &&
                        len == file_len();
@@ -577,7 +579,7 @@ static gboolean load(SkimStats *s) {
       for (guint i = 0; i < TIER[t].len; i++) {
         SkimStatsMinute m;
         guint8 n[NV];
-        from_older(&m, n, SKIM_STATS_BANDS, &in[i].m.band[0][0][0], V10_SM_N, in[i].m.glob, SKIM_SG_N,
+        from_older(&m, n, SKIM_STATS_BANDS, &in[i].m.band[0][0][0], V10_SM_N, in[i].m.glob, V10_SG_N,
                    in[i].n, SKIM_STATS_MODES);
         Slot *o = &s->ring[t][i];
         o->start = in[i].start;

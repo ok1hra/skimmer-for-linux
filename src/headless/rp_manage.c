@@ -58,6 +58,7 @@ struct _SkimHdRp {
   /* the counters' totals in the status before (NaN: none), and what the
    * statuses since the last skim_hd_rp_take_minute added up to */
   double  ovf_prev, clip_prev[2];
+  double  uptime_prev;   /* the board's uptime in the status before (NaN)   */
   SkimHdRpMinute acc;
   GThread *thread;
 };
@@ -993,8 +994,20 @@ static gboolean job_status(Job *j, GError **error) {
     g_snprintf(key, sizeof(key), "\"clip_n%d\":", k + 1);
     if ((p = strstr(out, key)) && g_ascii_isdigit(p[strlen(key)])) { clip[k] = g_ascii_strtod(p + strlen(key), NULL); }
   }
+  /* the board's uptime: smaller than the status before = it restarted
+   * (Dan, 2026-12-02: "proč se RP resetuje a jak to zobrazovat v grafu") */
+  double up = NAN;
+  if ((p = strstr(out, "\"uptime_s\":")) && g_ascii_isdigit(p[11])) { up = g_ascii_strtod(p + 11, NULL); }
   const gint64 now = g_get_monotonic_time();
   g_mutex_lock(&rp->mu);
+  if (!isnan(up)) {
+    if (isnan(rp->acc.boots)) { rp->acc.boots = 0; }
+    if (!isnan(rp->uptime_prev) && up + 5 < rp->uptime_prev) {
+      rp->acc.boots += 1;
+      g_message("redpitaya: the board restarted (up %.0f s, was %.0f s)", up, rp->uptime_prev);
+    }
+    rp->uptime_prev = up;
+  }
   add_delta(&rp->acc.overflows, ovf, &rp->ovf_prev);
   for (int k = 0; k < 2; k++) {
     add_delta(&rp->acc.clips[k], clip[k], &rp->clip_prev[k]);
@@ -1142,7 +1155,7 @@ char *skim_hd_rp_status_block(SkimHdRp *rp) {
 void skim_hd_rp_take_minute(SkimHdRp *rp, SkimHdRpMinute *out) {
   g_mutex_lock(&rp->mu);
   *out = rp->acc;
-  rp->acc = (SkimHdRpMinute){ NAN, { NAN, NAN }, { NAN, NAN } };
+  rp->acc = (SkimHdRpMinute){ NAN, { NAN, NAN }, { NAN, NAN }, NAN };
   g_mutex_unlock(&rp->mu);
 }
 
@@ -1359,8 +1372,8 @@ SkimHdRp *skim_hd_rp_new(const char *state_dir, const char *agent, const char *h
   rp->keygen = g_find_program_in_path("ssh-keygen");
   const char *root = g_getenv("SKIM_RP_ROOT");
   rp->root = g_strdup(root ? root : "");
-  rp->ovf_prev = rp->clip_prev[0] = rp->clip_prev[1] = NAN;
-  rp->acc = (SkimHdRpMinute){ NAN, { NAN, NAN }, { NAN, NAN } };
+  rp->ovf_prev = rp->clip_prev[0] = rp->clip_prev[1] = rp->uptime_prev = NAN;
+  rp->acc = (SkimHdRpMinute){ NAN, { NAN, NAN }, { NAN, NAN }, NAN };
   const char *port = g_getenv("SKIM_RP_P1_PORT");
   rp->p1_port = port && atoi(port) > 0 ? (guint16)atoi(port) : 1024;
   rp->host = host && *host ? g_strdup(host) : NULL;

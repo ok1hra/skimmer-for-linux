@@ -164,7 +164,23 @@ here; what was done and why is in git.
   call read once waits), `current` = the text extractor; `SKIM_EXTRACT`
   overrides. CQWW 2026, 160 band-hours: held 1.2 % (W 1.1, text 28.1), recall
   86.8 (W 81.1), bust 0.2 (W 3.0). `ionospotter-callev-replay DIR` = the pipeline's
-  decisions on a word dump (`SKIM_CALLEV_TRACE`); gate `callev`.
+  decisions on a word dump (`SKIM_CALLEV_TRACE`); gate `callev`. Live off-contest
+  (skimmer-compare, 0.10.0, 2026-12-02/03) it caught fewer of CW Skimmer's
+  stations than the text extractor before it: 43–63 % vs 63–77 % across the
+  SNR bins under 30 dB, −20 points at the weak end — an A/B is due. Its spot
+  SNR is the word window's SNR in 500 Hz (`wsnr`, as the text path) since
+  2026-12-03; a bin's level over the floor (`lvl − flo`) read 7–9 dB over CW
+  Skimmer on the same stations. `skim_callev_set_callers` adds the callers it
+  sees ("<call> 5NN", "R <call>", a bare call answering another voice;
+  SkimCallevSpot.caller) for the pipeline's `heard_cb` only.
+- **Stations heard not calling** (2026-12-02, Dan; CW): the pipeline's
+  `skim_pipeline_set_heard_cb` — the text path's records with cq FALSE that
+  pass the RBN gate but for the CQ, the evidence extractor's callers — go to
+  the page's spot log (`nocq`, spots.tsv a 9th field) and the archive
+  (source "(not CQ)"), once a call and band in 10 min, NEVER the telnet feed,
+  the RBN port or PSK Reporter. The DX cluster marks them ·DE (italic call)
+  with a "not calling CQ" switch, the map draws a ring; gates `callev`,
+  `spotlog`.
 - **IQ sources: TCI, or HPSDR Protocol 1 direct** (Red Pitaya
   `sdr_receiver_hpsdr`, 48/96/192/384 kHz, clock ppm correction; the wire is
   RF-inverted and ingest conjugates — `docs/HPSDR-P1.md`). `ionospotter`
@@ -251,7 +267,10 @@ here; what was done and why is in git.
   governor, "fpga-hot"; the guards skip a band the other has off);
   `[idle]` (Settings → Closed bands, off by default) parks a band without
   a spot for after_min (60), tested every 30 min for 5 ("idle").
-  Statistics → Red Pitaya shows each band's slots on/off (`rp_bands`).
+  Statistics → Red Pitaya shows each band's slots on/off (`rp_bands`) and
+  the board's restarts as ↻ on its temperature chart (stats `rp_boot`: its
+  uptime fell, or both IPs silent ≥ 90 s and back — 2026-12-02, four in four
+  days, nothing in its temperature, load or traffic before them).
   The PC needs `net.core.rmem_max` ≥ 8 MB (16 MB in
   /etc/sysctl.d; `--install-service` offers it, the page warns locally). Settings → Red Pitaya installs it
   (the .bit in `fpga/bin/`, shipped like the agent; `--redpitaya
@@ -478,7 +497,13 @@ here; what was done and why is in git.
   stays a row a pixel at the speed. Gate `waterfall`: a tone's pixel and level. While WSPR decodes, each
   WSPR passband of the band shown is dark red with "WSPR RX" (status.json
   `wspr.dials[].lo_hz/hi_hz`); the calls near the cursor show in a tip at
-  the mouse. The audio packet ends with an f32: the passband's loudest
+  the mouse. The audio's modes (2026-12-02, Dan; the passband list): CW
+  50–500 Hz at a pitch (300–1200, `#wf-pitch`, default 600 — a palette
+  always 600), SSB 2.4/2.7 kHz (auto: LSB under 10 MHz) / USB / LSB — the
+  tuned frequency is the dial, the passband from 300 Hz off it — and stereo
+  I/Q 3/6 kHz (version-5 packets, int16 I+Q, 32 kB/s) played by
+  `web/neteq/iqplayer.js` (one jitter buffer for both channels, the drift a
+  ratio ≤ 1 % off — NetEq would break the phase); gate `waterfall`. The audio packet ends with an f32: the passband's loudest
   10 ms in dBFS before the AGC — the ICOM-style S-meter (dBm = dBFS + 10,
   the Red Pitaya's full scale; S9 = −73 dBm). Listening from another tab,
   the pill in the corner carries a live cut-out (±1 kHz, the passband's

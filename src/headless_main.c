@@ -144,6 +144,7 @@ typedef struct {
   /* main loop: the cumulative counters at the last minute's end */
   guint64       spots_prev, folded_prev, below_prev;
   volatile gint paused;        /* governor.h: no IQ pushed while set          */
+  gpointer      hd;            /* the Hd (the heard stations go to its page)  */
 } Dec;
 
 typedef struct {
@@ -242,6 +243,12 @@ typedef struct {
   guint           guard_s;     /* the minute's s the thermal guard watched   */
   guint           load_s;      /* … the CW v4 guard watched                  */
   guint           good_list_n, good_file_n;  /* the good calls: [filter] good, the file */
+  /* the Red Pitaya's restarts (stats rp_boot): no radio answering since
+   * (0 = it answers), restarts counted for this minute, and when one was
+   * counted from the silence (its uptime's fall then is the same one) */
+  gint64          silent_since;
+  guint           boots_min;
+  gint64          boot_silent_at;
   guint           ticks;
 
   SkimStats *stats;            /* the 7-day history (stats.h)                 */
@@ -1824,8 +1831,22 @@ static void stats_minute(Hd *h) {
     m.glob[SKIM_SG_RP_LOAD] = (float)rd.load1;
     m.glob[SKIM_SG_RP_MBPS_A] = (float)rd.mbps[0];
     m.glob[SKIM_SG_RP_MBPS_B] = (float)rd.mbps[1];
-    SkimHdRpMinute rm = { NAN, { NAN, NAN }, { NAN, NAN } };
+    SkimHdRpMinute rm = { NAN, { NAN, NAN }, { NAN, NAN }, NAN };
     if (h->rp) { skim_hd_rp_take_minute(h->rp, &rm); }
+    /* its restarts: the uptime's fall (once the status is read again) — the
+     * same restart already counted from the silence within 30 min is not
+     * counted twice */
+    const gint64 nows = g_get_real_time() / G_USEC_PER_SEC;
+    double boots = h->boots_min;
+    if (!isnan(rm.boots) && rm.boots > 0) {
+      if (h->boot_silent_at && nows - h->boot_silent_at < 1800) {
+        rm.boots -= 1;
+        h->boot_silent_at = 0;
+      }
+      boots += rm.boots;
+    }
+    m.glob[SKIM_SG_RP_BOOT] = h->cfg.source == SKIM_HD_SOURCE_HPSDR_P1 ? (float)boots : NAN;
+    h->boots_min = 0;
     m.glob[SKIM_SG_RP_OVF] = (float)rm.overflows;
     m.glob[SKIM_SG_RP_PEAK1] = (float)rm.peak_db[0];
     m.glob[SKIM_SG_RP_PEAK2] = (float)rm.peak_db[1];
@@ -1959,6 +1980,21 @@ static gboolean tick(gpointer data) {
     SkimHdRpReadings rd = { NAN, NAN, { NAN, NAN } };
     const double fc = h->rp && skim_hd_rp_readings(h->rp, &rd) ? rd.fpga_c : NAN;
     if (skim_hd_governor_temp(h->gov_fpga, g_get_real_time() / G_USEC_PER_SEC, fc)) { pause_apply(h); }
+  }
+  /* the Red Pitaya silent (no IP answers) ≥ 90 s and back: a restart, as
+   * its ~3 min boot (2026-12-02: four of them in 4 days) — counted when it
+   * answers again */
+  const SkimIqSourceStatus *src = &h->src_st;
+  if (!src->streaming && src->why && strcmp(src->why, "silent") == 0) {
+    if (!h->silent_since) { h->silent_since = g_get_real_time() / G_USEC_PER_SEC; }
+  } else if (h->silent_since) {
+    const gint64 t = g_get_real_time() / G_USEC_PER_SEC, gone = t - h->silent_since;
+    if (src->streaming && gone >= 90) {
+      h->boots_min++;
+      h->boot_silent_at = t;
+      g_message("radio: the Red Pitaya answered again after %" G_GINT64_FORMAT " s of silence — counted as a restart", gone);
+    }
+    h->silent_since = 0;
   }
   if ((h->gov && h->cfg.thermal) || h->gov_fpga) {     /* its share, a minute   */
     h->guard_s++;
@@ -3115,6 +3151,9 @@ static void on_scp(const SkimScpOutcome *out, gpointer user) {
 static _Thread_local const char *spot_origin;
 /* … and whether it is a peer's (another skimmer's spot: never ours to report) */
 static _Thread_local gboolean spot_peer;
+/* … and whether it is a station heard NOT calling (heard_cb: the page and the
+ * archive only) */
+static _Thread_local gboolean spot_nocq;
 
 /* ---- the hub (headless/hub.h) --------------------------------------------------- */
 
@@ -3170,18 +3209,49 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
   s->snr_db = snr_db;
   s->speed = speed;
   if (spot_origin) { g_strlcpy(s->src, spot_origin, sizeof(s->src)); }
+  s->nocq = spot_nocq;
   const guint mb = skim_hd_mode_bit(mode);
   if (h->archive && (!mb || (h->cfg.route[SKIM_HD_TO_ARCHIVE] & mb))) {   /* [archive], its modes: on disk, by its day */
     const char *band = "";
     for (guint i = 0; i < h->nb; i++) {
       if (fabs(freq_hz - h->band[i].centre_hz) <= h->cfg.band[i].rate / 2.0) { band = h->band[i].name; break; }
     }
-    skim_hd_archive_add(h->archive, s->t, call, mode, freq_hz, snr_db, speed, band, s->src);
+    skim_hd_archive_add(h->archive, s->t, call, mode, freq_hz, snr_db, speed, band,
+                        s->nocq ? "(not CQ)" : s->src);
   }
   skim_hd_spotlog_add(h->spot_log, s);
-  if (!spot_origin && (strcmp(mode, "CW") == 0 || strcmp(mode, "RTTY") == 0)) {
+  if (!spot_origin && !s->nocq && (strcmp(mode, "CW") == 0 || strcmp(mode, "RTTY") == 0)) {
     skim_ppm_rbn_own_spot(h->ppm, call, freq_hz);   /* a ppm measurement, if one runs */
   }
+}
+
+/* A CW station heard NOT calling (the pipeline's heard_cb, engine thread —
+ * Dan, 2026-12-02: "zobrazování stanic, které nevolají výzvu … nikdy nesmí
+ * jít do telnetu"): the page's spot log and the archive, marked, once a call
+ * and band in 10 min — never the telnet feed, the RBN port or PSK Reporter
+ * (spot_log_add sends nothing out). */
+static void heard_cb(const SkimStation *st, gpointer user) {
+  Dec *d = user;
+  Hd *h = d->hd;
+  static GMutex lock;
+  static GHashTable *seen;                     /* "CALL|band" → unix s */
+  const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
+  char *key = g_strdup_printf("%s|%s", st->call, d->band);
+  g_mutex_lock(&lock);
+  if (!seen) { seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL); }
+  const gint64 last = GPOINTER_TO_SIZE(g_hash_table_lookup(seen, key));
+  const gboolean fresh = !last || now - last >= 600;
+  if (fresh) {
+    g_hash_table_replace(seen, key, GSIZE_TO_POINTER((gsize)now));
+    key = NULL;
+    if (g_hash_table_size(seen) > 20000) { g_hash_table_remove_all(seen); }
+  }
+  g_mutex_unlock(&lock);
+  g_free(key);
+  if (!fresh || !h) { return; }
+  spot_nocq = TRUE;
+  spot_log_add(h, st->call, st->mode, st->freq_hz, st->snr_db, st->speed, NULL);
+  spot_nocq = FALSE;
 }
 
 /* Save the spot log (each minute and at the end): a restart keeps the page. */
@@ -3214,6 +3284,7 @@ static gboolean spot_json(const SkimHdSpot *s, gpointer user) {
   g_string_append(o, "\",\"src\":\"");
   skim_json_append(o, s->src);
   g_string_append_c(o, '"');
+  if (s->nocq) { g_string_append(o, ",\"nocq\":true"); }   /* heard, not calling */
   if (s->phased) {                             /* a phased band's: phasing's gain */
     const double v[4] = { s->phase_db, s->phase_a_db, s->ab_db, s->ab_deg };
     static const char *const K[4] = { "phase", "phase_a", "ab_db", "ab_deg" };
@@ -3566,6 +3637,8 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
   skim_pipeline_set_station_gone_cb(d->p, gone_cb, d);
   skim_pipeline_set_feed_cb(d->p, feed_cb, d);
   skim_pipeline_set_state_cb(d->p, state_cb, d);
+  d->hd = h;
+  if (k == M_CW) { skim_pipeline_set_heard_cb(d->p, heard_cb, d); }   /* the page's not-CQ stations */
   return skim_pipeline_start(d->p, error);
 }
 

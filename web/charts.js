@@ -525,6 +525,18 @@ const Charts = (() => {
       const t = el('text', { x: px(i), y: H - 6, 'text-anchor': 'middle', 'font-size': 11, fill: css('--tick') }, svg);
       t.textContent = timeLabel(x.t[i], x.spanH);
     }
+    // events (opts.events: [{ i, label }]): a red line through the plot at
+    // that bucket, a ↻ over it, the label as its tip — the Red Pitaya's restarts
+    for (const e of opts.events || []) {
+      const ex = Math.round(px(e.i)) + 0.5;
+      el('line', { x1: ex, x2: ex, y1: m.t, y2: m.t + ph, stroke: css('--bad'), 'stroke-width': 1.5,
+                   'stroke-dasharray': '3 3', 'shape-rendering': 'crispEdges' }, svg);
+      const g = el('g', { style: 'cursor:help' }, svg);
+      el('circle', { cx: ex, cy: m.t + 7, r: 7, fill: css('--bad') }, g);
+      const tx = el('text', { x: ex, y: m.t + 11, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#fff' }, g);
+      tx.textContent = '↻';
+      el('title', {}, g).textContent = e.label;
+    }
     if (opts.mark) {                               // a level to compare with: dashed
       const my = Math.round(py(opts.mark.value)) + 0.5;
       el('line', { x1: m.l, x2: W - m.r, y1: my, y2: my, stroke: css('--bad'), 'stroke-width': 1,

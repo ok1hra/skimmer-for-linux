@@ -94,6 +94,7 @@ gboolean skim_hd_spotlog_save(SkimHdSpotLog *l, const char *path, GError **error
       g_string_append_printf(o, "\t%s/%s/%s/%s", isnan(s->phase_db) ? "nan" : g, isnan(s->phase_a_db) ? "nan" : ga,
                              isnan(s->ab_db) ? "nan" : r, isnan(s->ab_deg) ? "nan" : d);
     }
+    if (s->nocq) { g_string_append(o, s->phased ? "\tnocq" : "\t-\tnocq"); }   /* a 9th field */
     g_string_append_c(o, '\n');
   }
   g_mutex_unlock(&l->lock);
@@ -133,7 +134,7 @@ guint skim_hd_spotlog_load(SkimHdSpotLog *l, const char *path, gint64 now) {
     SkimHdSpot s = { 0 };
     double t, fr, snr, sp;
     const guint nf = g_strv_length(f);
-    if ((nf == 7 || nf == 8) && num(f[0], &t) && num(f[1], &fr) && num(f[4], &snr) &&
+    if ((nf >= 7 && nf <= 9) && num(f[0], &t) && num(f[1], &fr) && num(f[4], &snr) &&
         num(f[5], &sp) && f[2][0] && f[3][0] && t > now - l->keep_s && t <= now + 300 && fr > 0) {
       s.t = (gint64)t;
       s.freq_hz = fr;
@@ -145,7 +146,8 @@ guint skim_hd_spotlog_load(SkimHdSpotLog *l, const char *path, gint64 now) {
         if (!g_ascii_isalnum(*x)) { *x = '?'; }
       }
       g_strlcpy(s.src, f[6], sizeof(s.src));
-      if (nf == 8) {                             /* a phased band's: "G/GA[/AB/DEG]" */
+      s.nocq = nf == 9 && strcmp(f[8], "nocq") == 0;
+      if (nf >= 8 && strcmp(f[7], "-") != 0) {   /* a phased band's: "G/GA[/AB/DEG]" */
         char **g = g_strsplit(f[7], "/", 4);
         s.ab_db = s.ab_deg = NAN;
         if (g_strv_length(g) >= 2) {

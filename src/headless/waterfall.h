@@ -17,10 +17,14 @@
  *     "bands":[{"name":…,"centre_hz":…},…]};
  *   binary, a row: u8 version (1), u8 band, u16 w, u32 seq, f64 unix time,
  *     f64 lo Hz, f64 hi Hz, then w bytes — little-endian.
- * Audio (a CW signal heard in the browser): "audio=1&af=HZ&bw=HZ" tunes
- *   the viewer's own demodulator to af with a passband of bw (50–500 Hz) —
- *   the band shifted, WDSP's resampler to 8 kHz, a second one at 8 kHz as
- *   the narrow filter, a 600 Hz BFO, an AGC — and "audio=0" stops it; the
+ * Audio (a signal heard in the browser): "audio=1&af=HZ&bw=HZ" tunes
+ *   the viewer's own demodulator to af with a passband of bw (CW 50–500 Hz)
+ *   — the band shifted, WDSP's resampler to 8 kHz, a second one at 8 kHz as
+ *   the narrow filter, a 600 Hz BFO, an AGC — and "audio=0" stops it;
+ *   "&mode=usb|lsb" hears af as an SSB dial (passband 300 … 300 + bw Hz,
+ *   bw 1–3 kHz), "&pitch=HZ" (300–1200) moves CW's tone, "&mode=iq" sends
+ *   the passband (bw 0.5–7 kHz) around af as stereo I/Q: version 5, n
+ *   samples of int16 I, int16 Q (32 kB/s); the
  *   audio goes out every SKIM_WF_AUDIO_TICK_MS as binary: u8 version (4),
  *   u8 band, u16 n, u32 seq, u32 ts (the 8 kHz sample index of the first
  *   byte, one count for the viewer across retunings; more than 2 s waiting
@@ -51,7 +55,10 @@ G_BEGIN_DECLS
 #define SKIM_WF_MAX_W        2048     /* pixels a row                         */
 #define SKIM_WF_DB_FLOOR     (-160.0) /* byte 0                               */
 #define SKIM_WF_AUDIO_RATE   8000     /* the audio's sample rate               */
-#define SKIM_WF_AUDIO_BFO    600.0    /* Hz: the tone a carrier is heard at   */
+#define SKIM_WF_AUDIO_BFO    600.0    /* Hz: the tone a carrier is heard at (CW,
+                                       * unless the page asks another pitch)  */
+#define SKIM_WF_SSB_LOW      300.0    /* Hz: an SSB passband's low edge        */
+enum { SKIM_WF_MODE_CW, SKIM_WF_MODE_USB, SKIM_WF_MODE_LSB, SKIM_WF_MODE_IQ };
 #define SKIM_WF_AUDIO_TICK_MS 20      /* an audio packet each (NetEq's frame)  */
 #define SKIM_WF_MAX_LISTENERS 4
 
@@ -109,6 +116,9 @@ void skim_hd_wf_render_bytes(const guint8 *disp, guint n, double rate, double ce
  * tuned frequency's offset from its centre, the passband → µ-law at 8 kHz. */
 typedef struct _SkimWfAudio SkimWfAudio;
 SkimWfAudio *skim_wf_audio_new(double rate, double offset, double bw);
+/* … in a mode (SKIM_WF_MODE_*; pitch: CW's tone; offset: the tuned
+ * frequency − the band's centre, an SSB dial or the I/Q's middle). */
+SkimWfAudio *skim_wf_audio_new_mode(double rate, double offset, double bw, int mode, double pitch);
 void         skim_wf_audio_free(SkimWfAudio *a);
 void         skim_wf_audio_feed(SkimWfAudio *a, const float *iq, guint n);
 /* what waits (the caller unrefs); ts (may be NULL) = its first sample's index */

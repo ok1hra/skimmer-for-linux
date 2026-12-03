@@ -137,14 +137,24 @@ void skim_hd_wf_render_bytes(const guint8 *disp, guint n, double rate, double ce
 /* ---- the audio --------------------------------------------------------------- */
 
 /* One listener's demodulator (the source thread runs it, under the band's
- * lock): the band shifted so the tuned frequency sits at 0, WDSP's resampler
- * down to 8 kHz, a second one at 8 kHz as the narrow filter (±bw/2), the
- * BFO at SKIM_WF_AUDIO_BFO, an AGC, G.711 µ-law out. */
+ * lock): the band shifted so the passband's middle sits at 0, WDSP's
+ * resampler down to 8 kHz, a second one at 8 kHz as the passband's filter
+ * (±bw/2), then up to the tone it is heard at, an AGC, G.711 µ-law out.
+ * CW: the tuned carrier at 0, heard at the pitch (SKIM_WF_AUDIO_BFO unless
+ * the page asks another — 2026-12-02, Dan). USB/LSB: the tuned frequency is
+ * the dial, the passband 300 Hz … 300 + bw above it (below: LSB), heard as
+ * a receiver's SSB. IQ: the passband around the tuned frequency as stereo
+ * I/Q, int16 at 8 kHz, one AGC gain for both (for a program behind a
+ * virtual sound card). */
 struct _SkimWfAudio {
   void   *dec, *nar;                   /* WDSP RESAMPLE: rate → 8 k, the filter */
   double *blk, *mid, *out;             /* 10 ms: rate/100 in, 80 at 8 kHz       */
   guint   blk_n, fill;
   double  offset, rate;                /* tuned − centre (Hz), the IQ rate      */
+  int     mode;                        /* SKIM_WF_MODE_*                        */
+  double  shift, tone;                 /* Hz: the passband's middle − tuned; the
+                                        * tone its middle is heard at            */
+  guint   bps;                         /* bytes a sample: 1 µ-law, 4 I/Q int16  */
   double  nco, bfo;                    /* phases (rad)                          */
   double  agc;                         /* the level followed                    */
   double  pmax;                        /* the loudest 10 ms since the last take  */
@@ -164,10 +174,15 @@ static guint8 ulaw(double x) {                     /* G.711 µ-law, x in ±1   *
   return (guint8)~(sign | (exp << 4) | mant);
 }
 
-static Audio *audio_new(double rate, double offset, double bw) {
+static Audio *audio_new_mode(double rate, double offset, double bw, int mode, double pitch) {
   Audio *a = g_new0(Audio, 1);
   a->rate = rate;
   a->offset = offset;
+  a->mode = mode;
+  a->bps = mode == SKIM_WF_MODE_IQ ? 4 : 1;
+  const double mid = SKIM_WF_SSB_LOW + bw / 2;     /* SSB: the passband's middle */
+  a->shift = mode == SKIM_WF_MODE_USB ? mid : mode == SKIM_WF_MODE_LSB ? -mid : 0;
+  a->tone = mode == SKIM_WF_MODE_CW ? pitch : mode == SKIM_WF_MODE_IQ ? 0 : a->shift;
   a->blk_n = (guint)(rate / 100);
   a->blk = g_new0(double, 2 * a->blk_n);
   a->mid = g_new0(double, 2 * 80);
@@ -175,12 +190,16 @@ static Audio *audio_new(double rate, double offset, double bw) {
   /* to 8 kHz: only what would fold into the passband (around ±8 kHz) must
    * go, so a short filter does (240 taps: the stopband from ~6 kHz) */
   a->dec = create_resample(1, (int)a->blk_n, a->blk, a->mid, (int)rate, SKIM_WF_AUDIO_RATE, 3500, 240, 1.0);
-  /* the narrow filter: a transition about half the passband wide */
-  const int taps = CLAMP((int)(13.2 * SKIM_WF_AUDIO_RATE / bw), 64, 2400);
+  /* the narrow filter: a transition about half the passband wide (CW);
+   * SSB and I/Q a 400 Hz one — the other sideband 40 dB down and more */
+  const int taps = CLAMP((int)(13.2 * SKIM_WF_AUDIO_RATE / (mode == SKIM_WF_MODE_CW ? bw : 400)), 64, 2400);
   a->nar = create_resample(1, 80, a->mid, a->out, SKIM_WF_AUDIO_RATE, SKIM_WF_AUDIO_RATE, bw / 2, taps, 1.0);
   a->agc = 1e-4;
   a->pcm = g_byte_array_new();
   return a;
+}
+static Audio *audio_new(double rate, double offset, double bw) {
+  return audio_new_mode(rate, offset, bw, SKIM_WF_MODE_CW, SKIM_WF_AUDIO_BFO);
 }
 
 static void audio_free(Audio *a) {
@@ -195,8 +214,8 @@ static void audio_free(Audio *a) {
 }
 
 static void audio_feed(Audio *a, const float *iq, guint n) {
-  const double step = -2 * G_PI * a->offset / a->rate;
-  const double bstep = 2 * G_PI * SKIM_WF_AUDIO_BFO / SKIM_WF_AUDIO_RATE;
+  const double step = -2 * G_PI * (a->offset + a->shift) / a->rate;
+  const double bstep = 2 * G_PI * a->tone / SKIM_WF_AUDIO_RATE;
   for (guint i = 0; i < n; i++) {
     const double c = cos(a->nco), s = sin(a->nco);
     const double re = iq[2 * i], im = iq[2 * i + 1];
@@ -208,32 +227,43 @@ static void audio_feed(Audio *a, const float *iq, guint n) {
     const int m = xresample(a->dec);
     if (m != 80) { continue; }
     xresample(a->nar);
-    guint8 u[80];
+    guint8 u[80 * 4];
     double p = 0;
     for (int k = 0; k < 80; k++) {
       const double I = a->out[2 * k], Q = a->out[2 * k + 1];
       p += I * I + Q * Q;
-      const double y = I * cos(a->bfo) - Q * sin(a->bfo);   /* up to the BFO tone */
-      a->bfo = fmod(a->bfo + bstep, 2 * G_PI);
       const double mag = sqrt(I * I + Q * Q);
       /* AGC: fast up (2 ms), slow down (~1.5 s), the floor keeps noise quiet */
       a->agc = mag > a->agc ? a->agc + (mag - a->agc) * 0.06 : a->agc * 0.99992;
       a->agc = MAX(a->agc, 1e-7);
+      if (a->mode == SKIM_WF_MODE_IQ) {               /* stereo I/Q, int16 LE */
+        const gint16 iv = (gint16)CLAMP(lrint(0.35 * I / a->agc * 32767.0), -32767, 32767);
+        const gint16 qv = (gint16)CLAMP(lrint(0.35 * Q / a->agc * 32767.0), -32767, 32767);
+        const guint16 il = GUINT16_TO_LE((guint16)iv), ql = GUINT16_TO_LE((guint16)qv);
+        memcpy(u + 4 * k, &il, 2);
+        memcpy(u + 4 * k + 2, &ql, 2);
+        continue;
+      }
+      const double y = I * cos(a->bfo) - Q * sin(a->bfo);   /* up to its tone */
+      a->bfo = fmod(a->bfo + bstep, 2 * G_PI);
       u[k] = ulaw(0.35 * y / a->agc);
     }
     a->pmax = MAX(a->pmax, p / 80);                 /* the S-meter: before the AGC */
     /* at most 2 s wait: past that the oldest 10 ms go, and the timestamp
      * moves on with them — the page sees a gap (its NetEq conceals it) */
-    if (a->pcm->len >= SKIM_WF_AUDIO_RATE * 2) {
-      g_byte_array_remove_range(a->pcm, 0, 80);
+    if (a->pcm->len >= SKIM_WF_AUDIO_RATE * 2 * a->bps) {
+      g_byte_array_remove_range(a->pcm, 0, 80 * a->bps);
       a->ts += 80;
     }
-    g_byte_array_append(a->pcm, u, 80);
+    g_byte_array_append(a->pcm, u, 80 * a->bps);
   }
 }
 
 SkimWfAudio *skim_wf_audio_new(double rate, double offset, double bw) {
   return audio_new(rate, offset, bw);
+}
+SkimWfAudio *skim_wf_audio_new_mode(double rate, double offset, double bw, int mode, double pitch) {
+  return audio_new_mode(rate, offset, bw, mode, pitch);
 }
 void skim_wf_audio_free(SkimWfAudio *a) { audio_free(a); }
 void skim_wf_audio_feed(SkimWfAudio *a, const float *iq, guint n) { audio_feed(a, iq, n); }
@@ -247,7 +277,7 @@ double skim_wf_audio_level(SkimWfAudio *a) { return level_take(a); }
 static GByteArray *pcm_take(Audio *a, guint32 *ts) {
   GByteArray *p = a->pcm;
   if (ts) { *ts = a->ts; }
-  a->ts += p->len;
+  a->ts += p->len / a->bps;
   a->pcm = g_byte_array_new();
   return p;
 }
@@ -298,6 +328,8 @@ typedef struct {
   guint8                  *row;
   Audio                   *au;        /* listening (in its band's list)      */
   double                   af, bw;    /* the tuned frequency, the passband   */
+  int                      amode;     /* SKIM_WF_MODE_*                       */
+  double                   pitch;     /* CW: the tone a carrier is heard at   */
   guint                    audio_timer;
   guint32                  aseq;
   guint32                  ats;        /* the audio's next timestamp: on across retunings */
@@ -389,22 +421,24 @@ static gboolean audio_tick(gpointer user) {
   v->ats = v->au->ts;
   g_mutex_unlock(&b->lock);
   if (pcm->len) {
-    const guint n = MIN(pcm->len, 65535u);
-    guint8 *msg = g_malloc(12 + n + 4);
+    /* n samples (µ-law: a byte each; I/Q: 4 bytes, version 5) */
+    const guint bps = v->au->bps, all = pcm->len / bps;
+    const guint n = MIN(all, 65535u), nb = n * bps;
+    guint8 *msg = g_malloc(12 + nb + 4);
     const guint16 nl = GUINT16_TO_LE((guint16)n);
     const guint32 sq = GUINT32_TO_LE(++v->aseq);
-    const guint32 tl = GUINT32_TO_LE(ts + (pcm->len - n));
-    msg[0] = 4;
+    const guint32 tl = GUINT32_TO_LE(ts + (all - n));
+    msg[0] = bps == 4 ? 5 : 4;
     msg[1] = (guint8)v->band;
     memcpy(msg + 2, &nl, 2);
     memcpy(msg + 4, &sq, 4);
     memcpy(msg + 8, &tl, 4);
-    memcpy(msg + 12, pcm->data + pcm->len - n, n);
+    memcpy(msg + 12, pcm->data + pcm->len - nb, nb);
     guint32 lb;
     memcpy(&lb, &lv, 4);
     lb = GUINT32_TO_LE(lb);
-    memcpy(msg + 12 + n, &lb, 4);
-    soup_websocket_connection_send_binary(v->c, msg, 12 + n + 4);
+    memcpy(msg + 12 + nb, &lb, 4);
+    soup_websocket_connection_send_binary(v->c, msg, 12 + nb + 4);
     g_free(msg);
   }
   g_byte_array_unref(pcm);
@@ -420,7 +454,8 @@ static void audio_start(Viewer *v) {
     return;
   }
   WfBand *b = &v->w->band[v->band];
-  v->au = audio_new(v->w->rates[v->band], v->af - v->w->centres[v->band], v->bw);
+  v->au = audio_new_mode(v->w->rates[v->band], v->af - v->w->centres[v->band], v->bw, v->amode,
+                         v->pitch > 0 ? v->pitch : SKIM_WF_AUDIO_BFO);
   v->au->ts = v->ats;                                 /* the count goes on */
   g_mutex_lock(&b->lock);
   if (!b->audio) { b->audio = g_ptr_array_new(); }
@@ -589,17 +624,28 @@ static void on_message(SoupWebsocketConnection *c, gint type, GBytes *message, g
     }
   }
   if (sr) { viewer_set_rate(v, (guint)CLAMP(g_ascii_strtoll(sr, NULL, 10), 1, 25)); }
-  /* audio=1&af=HZ&bw=HZ: listen there (in the band, 50–500 Hz); audio=0: stop */
+  /* audio=1&af=HZ&bw=HZ[&mode=cw|usb|lsb|iq][&pitch=HZ]: listen there (in
+   * the band; CW 50–500 Hz, SSB 1–3 kHz, I/Q 0.5–7 kHz); audio=0: stop */
   const char *sa = g_hash_table_lookup(f, "audio");
   if (sa && v->band >= 0) {
     const char *saf = g_hash_table_lookup(f, "af"), *sbw = g_hash_table_lookup(f, "bw");
+    const char *smo = g_hash_table_lookup(f, "mode"), *spi = g_hash_table_lookup(f, "pitch");
+    const int mode = !smo ? v->amode : strcmp(smo, "usb") == 0 ? SKIM_WF_MODE_USB
+                   : strcmp(smo, "lsb") == 0 ? SKIM_WF_MODE_LSB : strcmp(smo, "iq") == 0 ? SKIM_WF_MODE_IQ
+                                                                  : SKIM_WF_MODE_CW;
     const double c = v->w->centres[v->band], half = v->w->rates[v->band] / 2;
     const double af = saf ? g_ascii_strtod(saf, NULL) : v->af;
-    const double bw = sbw ? CLAMP(g_ascii_strtod(sbw, NULL), 50, 500) : (v->bw ? v->bw : 250);
+    const double blo = mode == SKIM_WF_MODE_CW ? 50 : mode == SKIM_WF_MODE_IQ ? 500 : 1000;
+    const double bhi = mode == SKIM_WF_MODE_CW ? 500 : mode == SKIM_WF_MODE_IQ ? 7000 : 3000;
+    const double bw = sbw ? CLAMP(g_ascii_strtod(sbw, NULL), blo, bhi)
+                    : CLAMP(v->bw ? v->bw : 250, blo, bhi);
+    const double pitch = spi ? CLAMP(g_ascii_strtod(spi, NULL), 300, 1200) : v->pitch;
     if (strcmp(sa, "1") == 0 && af > c - half && af < c + half) {
-      if (!v->au || af != v->af || bw != v->bw) {
+      if (!v->au || af != v->af || bw != v->bw || mode != v->amode || pitch != v->pitch) {
         v->af = af;
         v->bw = bw;
+        v->amode = mode;
+        v->pitch = pitch;
         audio_start(v);
       }
     } else {

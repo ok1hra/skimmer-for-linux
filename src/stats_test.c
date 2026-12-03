@@ -844,7 +844,7 @@ int main(void) {
 
   printf("== a version 10 file (no CW v4 guard's pauses)\n");
   {
-    enum { G10 = SKIM_SG_N, NB = SKIM_STATS_BANDS, M = SKIM_STATS_MODES, N10 = NB * M * SM7 + G10 };
+    enum { G10 = 23, NB = SKIM_STATS_BANDS, M = SKIM_STATS_MODES, N10 = NB * M * SM7 + G10 };
     typedef struct {
       char    magic[8];
       guint32 version, minutes, bands, modes, sm_n, sg_n;
