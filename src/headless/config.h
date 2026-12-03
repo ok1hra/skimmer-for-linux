@@ -74,7 +74,9 @@
  *   [web]    settings_from — the addresses / networks that may change the
  *            settings from the web page (a.b.c.d, a.b.c.d/n, ::1), default
  *            127.0.0.1,::1; editable here only, never from the page
- *   [record] bands, minutes, dir, start_utc (HH:MM)
+ *   [record] enabled (default: on while bands names any), bands, minutes (the
+ *            whole recording), dir, start_utc (HH:MM); a file an hour,
+ *            <dir>/YYYYMMDD-<band>-HHMMZ.cf32 (headless/record.h)
  *   [archive] dir — every spot the feed sends, a gzip file a UTC day
  *            (<dir>/YYYYMMDD-spots.gz, headless/archive.h); empty = off;
  *            ~/ is the home, a relative path lies next to this file
@@ -371,6 +373,8 @@ typedef struct {
   char            *filter_bad;        /* bad calls as written; NULL = none   */
   char           **filter_bad_pfx;    /* … the prefixes and calls, upper     */
   char           **filter_bad_name;   /* … the country names, upper          */
+  char           **good_calls;        /* [filter] good: calls expected right,
+                                       * added to MASTER.SCP (upper); NULL    */
   /* [rtty_palette] (the web page only) */
   struct {
     gboolean open_on_spot, autotune, afc, reverse, usos, second_decoder, clean, sound;

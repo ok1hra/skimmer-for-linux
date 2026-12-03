@@ -406,6 +406,14 @@ table.dxc { border-collapse: collapse; width: 100%; background: var(--well); fon
 .dxc tbody tr { cursor: pointer; }
 .dxc tbody tr:hover td { background: #142619; }
 .dxc tbody tr.hi td { background: #164a30; }
+/* Watch calls (Dan, 2026-12-02): the row in the map's gold */
+.dxc tbody tr.watch td { box-shadow: inset 0 1px 0 #ffd23f55, inset 0 -1px 0 #ffd23f55; }
+.dxc tbody tr.watch td.c-call { color: #ffd23f; font-weight: 700; }
+.dxc-watch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -2px 0 8px; }
+.dxc-watch label { display: flex; align-items: center; gap: 8px; color: var(--mut); }
+.dxc-watch input { width: 18em; max-width: 60vw; text-transform: uppercase; }
+.dxc-watch .small { margin-top: 0; }
+.dxc-watch .dxc-watch-only.on { border-color: #ffd23f; color: #ffd23f; }
 .fmenu { position: absolute; z-index: 20; background: var(--deep); border: 1px solid var(--ln2); padding: 10px 12px;
          min-width: 220px; box-shadow: 0 8px 22px rgba(0,0,0,.6); display: grid; gap: 7px; font-size: 14px; }
 .fmenu .fm-t { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--hot); }
@@ -1001,8 +1009,9 @@ table.mx thead th { color: var(--mut); font-weight: 400; }
 table.mx th.mx-b { text-align: left; white-space: nowrap; color: var(--fg); text-transform: none; letter-spacing: 0; font-size: 14px; }
 table.mx small { display: block; color: var(--mut); font-size: 11px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 auto; }
 table.mx th.mx-b small { margin: 0; }
-.mx-col { background: none; border: 0; color: var(--mut); font: inherit; cursor: pointer; padding: 2px 4px; }
-.mx-col:hover:not(:disabled) { color: var(--fg); text-decoration: underline; }
+.mx-col { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; color: var(--mut); cursor: pointer; padding: 2px 4px; }
+.mx-col:hover { color: var(--fg); }
+.mx-col input { margin: 0; }
 td.mx-c { min-width: 64px; }
 td.mx-c.on { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 td.mx-c.nodial input { opacity: .45; }

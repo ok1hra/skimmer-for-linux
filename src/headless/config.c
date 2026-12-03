@@ -258,6 +258,7 @@ void skim_hd_config_clear(SkimHdConfig *cfg) {
   g_free(cfg->filter_bad);
   g_strfreev(cfg->filter_bad_pfx);
   g_strfreev(cfg->filter_bad_name);
+  g_strfreev(cfg->good_calls);
   g_free(cfg->wspr_call);
   g_free(cfg->wspr_upload_url);
   g_free(cfg->ft8_call);
@@ -1170,6 +1171,36 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     /* bad: a token of letters alone, four or more (spaces, dots, dashes in
      * it: "Asiatic Russia", "St. Helena"), is a country's name; any other
      * a prefix or a call (A-Z, 0-9, /) */
+    /* [filter] good: the calls expected right (Dan, 2026-12-02), added to
+     * MASTER.SCP — commas, spaces or semicolons between them */
+    char *gv = g_key_file_get_value(kf, "filter", "good", NULL);
+    if (gv && g_strstrip(gv)[0]) {
+      GPtrArray *gc = g_ptr_array_new();
+      char **tok = g_strsplit_set(gv, ",; \t", -1);
+      for (char **t = tok; *t; t++) {
+        char *x = g_ascii_strup(g_strstrip(*t), -1);
+        if (!*x) { g_free(x); continue; }
+        gboolean ok = strlen(x) >= 3 && strlen(x) <= 15, dig = FALSE, let = FALSE;
+        for (const char *c = x; *c && ok; c++) {
+          dig |= g_ascii_isdigit(*c);
+          let |= g_ascii_isupper(*c);
+          ok = g_ascii_isupper(*c) || g_ascii_isdigit(*c) || *c == '/';
+        }
+        if (!ok || !dig || !let) {
+          bad(error, path, "[filter] good: \"%s\" is not a callsign", x);
+          g_free(x);
+          g_strfreev(tok);
+          g_ptr_array_free(gc, TRUE);
+          g_free(gv);
+          return FALSE;
+        }
+        g_ptr_array_add(gc, x);
+      }
+      g_strfreev(tok);
+      g_ptr_array_add(gc, NULL);
+      h->good_calls = (char **)g_ptr_array_free(gc, FALSE);
+    }
+    g_free(gv);
     char *bv = g_key_file_get_value(kf, "filter", "bad", NULL);
     if (bv && g_strstrip(bv)[0]) {
       GPtrArray *pf = g_ptr_array_new(), *nm = g_ptr_array_new();
@@ -1541,8 +1572,19 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     if (!fok) { return FALSE; }
   }
 
+  /* [record]: on with enabled=true (2026-12-02, Dan: "jak se zapíná? není
+   * to zřejmé"); a config without the key records while bands names any */
   char *rb = g_key_file_get_string(kf, "record", "bands", NULL);
-  if (rb && g_strstrip(rb)[0]) {
+  gboolean rec_on = rb && g_strstrip(rb)[0];
+  if (!opt_bool(kf, "record", "enabled", rec_on, &rec_on, path, error)) {
+    g_free(rb);
+    return FALSE;
+  }
+  if (rec_on && !(rb && rb[0])) {
+    g_free(rb);
+    return bad(error, path, "[record] enabled needs bands= (the bands to record)");
+  }
+  if (rec_on) {
     h->rec_bands = g_strsplit(rb, ",", -1);
     for (char **x = h->rec_bands; *x; x++) { g_strstrip(*x); }
     h->rec_minutes = given(kf, "record", "minutes", NULL)
@@ -1925,12 +1967,12 @@ const char *const SKIM_HD_EDITABLE[] = {
   "rbn.enabled", "rbn.port", "rbn.delay_s",
   "peers.hosts", "hub.name", "hub.port", "station.locator",
   "status.console_s", "status.http_port",
-  "record.bands", "record.minutes", "record.dir", "record.start_utc",
+  "record.enabled", "record.bands", "record.minutes", "record.dir", "record.start_utc",
   "archive.dir", "visitors.login", "visitors.free_from", "cpu.turbo", "cpu.max_mhz",
   "thermal.enabled", "thermal.limit_c", "thermal.average_min",
   "thermal.restore_margin_c", "thermal.probe_every_min", "thermal.probe_min", "thermal.fpga_limit_c",
   "idle.enabled", "idle.after_min", "idle.probe_every_min", "idle.probe_min",
-  "filter.call", "filter.regex", "filter.mycall", "filter.mycall_diff", "filter.bad",
+  "filter.call", "filter.regex", "filter.mycall", "filter.mycall_diff", "filter.bad", "filter.good",
   "rtty_palette.open_on_spot", "rtty_palette.bandwidth", "rtty_palette.autotune", "rtty_palette.afc",
   "rtty_palette.afc_max_hz", "rtty_palette.afc_rate", "rtty_palette.reverse", "rtty_palette.usos",
   "rtty_palette.squelch_db", "rtty_palette.second_decoder", "rtty_palette.clean", "rtty_palette.sound",

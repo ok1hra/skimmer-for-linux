@@ -307,6 +307,14 @@ static void dict_index(GHashTable *dict, GHashTable **del, GPtrArray **fwd,
   g_ptr_array_sort(*rev, cmp_str);
 }
 
+/* The good calls (skim_callsign_dict_set_extra) and the file loaded last:
+ * every load adds them, a new set reloads that file. */
+static GMutex      s_extra_lock;
+static GPtrArray  *s_extra;                    /* upper-case calls (owned)   */
+static char       *s_dict_path;                /* the last file loaded       */
+
+static void dict_swap(GHashTable *fresh, const char *release);
+
 gboolean skim_callsign_dict_load(const char *path, GError **error) {
   char *data = NULL;
   gsize len = 0;
@@ -317,6 +325,51 @@ gboolean skim_callsign_dict_load(const char *path, GError **error) {
   SkimCallsignDictInfo info;
   dict_parse(data, len, fresh, &info);
   g_free(data);
+  g_mutex_lock(&s_extra_lock);
+  for (guint i = 0; s_extra && i < s_extra->len; i++) {
+    g_hash_table_add(fresh, g_strdup(g_ptr_array_index(s_extra, i)));
+  }
+  if (path != s_dict_path) {
+    g_free(s_dict_path);
+    s_dict_path = g_strdup(path);
+  }
+  g_mutex_unlock(&s_extra_lock);
+  dict_swap(fresh, info.release);
+  return TRUE;
+}
+
+guint skim_callsign_dict_set_extra(const char *const *calls) {
+  GPtrArray *a = g_ptr_array_new_with_free_func(g_free);
+  for (const char *const *c = calls; c && *c; c++) {
+    char *u = g_ascii_strup(*c, -1);
+    g_strstrip(u);
+    if (dict_line_is_call(u)) { g_ptr_array_add(a, u); } else { g_free(u); }
+  }
+  const guint n = a->len;
+  g_mutex_lock(&s_extra_lock);
+  if (s_extra) { g_ptr_array_unref(s_extra); }
+  s_extra = a;
+  char *path = g_strdup(s_dict_path);
+  g_mutex_unlock(&s_extra_lock);
+  /* the file again with the new set — or the set alone while no file is */
+  if (!path || !skim_callsign_dict_load(path, NULL)) {
+    GHashTable *fresh = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    g_mutex_lock(&s_extra_lock);
+    for (guint i = 0; i < s_extra->len; i++) { g_hash_table_add(fresh, g_strdup(g_ptr_array_index(s_extra, i))); }
+    g_mutex_unlock(&s_extra_lock);
+    if (g_hash_table_size(fresh) || path) {
+      dict_swap(fresh, "");
+    } else {
+      g_hash_table_destroy(fresh);
+    }
+  }
+  g_free(path);
+  return n;
+}
+
+static void dict_swap(GHashTable *fresh, const char *release) {
+  SkimCallsignDictInfo info;
+  g_strlcpy(info.release, release, sizeof(info.release));
   GHashTable *del;
   GPtrArray *fwd, *rev;
   dict_index(fresh, &del, &fwd, &rev);
@@ -333,7 +386,6 @@ gboolean skim_callsign_dict_load(const char *path, GError **error) {
   if (old_fwd) { g_ptr_array_unref(old_fwd); }
   if (old_rev) { g_ptr_array_unref(old_rev); }
   if (old) { g_hash_table_destroy(old); }
-  return TRUE;
 }
 
 /* Edit distance, given up past `cap` (returns cap + 1 then). */

@@ -305,11 +305,18 @@
           </fieldset>
           <fieldset class="adv">
             <legend>Recording raw IQ</legend>
+            <label class="check"><input type="checkbox" name="record.enabled"> record the bands' raw IQ to disk</label>
+            <small class="note-s">From Save (the restart) or the start time below: a file a UTC hour,
+              <code>YYYYMMDD-&lt;band&gt;-HHMMZ.cf32</code> with a <code>.meta</code> beside it (a phased band: a
+              <code>-b</code> file for antenna B too). Each Save restarts IonoSpotter, and with it the recording.</small>
             <div class="set-grid">
-              <label>Bands <input name="record.bands" placeholder="20m, 40m"><small>empty = off</small></label>
-              <label>Minutes <input name="record.minutes" inputmode="decimal" placeholder="10"></label>
-              <label>Directory <input name="record.dir" placeholder="/var/tmp/ionospotter-iq"></label>
-              <label>Start (UTC) <input name="record.start_utc" placeholder="HH:MM"><small>empty = at once</small></label>
+              <label>Bands <input name="record.bands" placeholder="20m, 40m"><small>names from Settings → Bands, comma separated</small></label>
+              <label>Length, minutes <input name="record.minutes" inputmode="decimal" placeholder="10"><small>of the whole
+                recording, over its hourly files (1440 = a day); then it stops</small></label>
+              <label>Directory <input name="record.dir" placeholder="/var/tmp/ionospotter-iq"><small>a 96 kHz band takes
+                ~2.8 GB an hour</small></label>
+              <label>Start (UTC) <input name="record.start_utc" placeholder="HH:MM"><small>empty = at once; a time
+                already past today = tomorrow</small></label>
             </div>
           </fieldset>
         </div>
@@ -435,10 +442,9 @@
           <fieldset>
             <legend>CW</legend>
             <label>CW engine <select name="decode.engine">
-              <option value="v3">v3.1 (classical, weak-signal, precision rules)</option><option value="v4">v4.0 DeepCW (neural, on the CPU)</option><option class="adv" value="v2">v2 (classical, v0.7)</option><option class="adv" value="deepcw">DeepCW v1 (neural) — not tested</option></select>
+              <option value="v3">v3.1 (classical, weak-signal, precision rules)</option><option value="v4">v4.0 DeepCW (neural, on the CPU)</option><option class="adv" value="v2">v2 (classical, v0.7)</option></select>
               <small>for the bands that do not name one</small>
-              <small class="warn" id="v4-warn">v4.0 DeepCW reads 3–5 dB deeper than v3 and far better in fading, at about three times its CPU on a busy band — see its compute check below</small>
-              <small class="warn adv">DeepCW v1 has not been tested with this spotter — no live or replay verdict</small></label>
+              <small class="warn" id="v4-warn">v4.0 DeepCW reads 3–5 dB deeper than v3 and far better in fading, at about three times its CPU on a busy band — see its compute check below</small></label>
             <label>CW v4 extractor <select name="decode.extractor" data-default="balanced">
               <option value="fast">Fast · q13 · held 1.6 %</option><option value="balanced">Balanced · q12 · held 1.2 %</option><option value="strict">Strict · q10 · held 1.2 %</option><option value="current">Current · text · held 28 %</option></select>
               <small>who decides a v4 band's spots. The evidence extractor follows each station's voice (its own frequency
@@ -452,7 +458,6 @@
               cannot keep up, the v4 band with the fewest spots is paused (one always stays)</label>
             <div id="v4" class="dcw adv"></div>
             <label class="adv check"><input type="checkbox" name="decode.log"> raw decode logs per band</label>
-            <div id="dcw" class="dcw adv"></div>
             <small class="note-s">The engine for every band; a band of its own in Settings → Bands → Modes (⏱ in its CW cell).</small>
           </fieldset>
           <fieldset>
@@ -541,6 +546,21 @@
       </div>
       <div class="set-pane" data-pane="feed" role="tabpanel" hidden>
         <div class="set-grid">
+          <fieldset class="routes-fs">
+            <legend>Where the spots go</legend>
+            <input type="hidden" name="feed.telnet"><input type="hidden" name="feed.rbn"><input type="hidden" name="feed.pskreporter">
+            <input type="hidden" name="feed.wsprnet"><input type="hidden" name="feed.archive">
+            <div class="routes-wrap"><table class="routes" id="routes"></table></div>
+            <small class="note-s">Each mode to each destination that takes it (— : it cannot go there): the telnet feed (its port under Station and feed below)
+              (FT8, FT4, JS8 and WSPR as "FT8 -12 dB CQ", DE for a station not calling CQ); the RBN Aggregator's port below — CW and
+              RTTY, the RBN takes the digital modes its own way; PSK Reporter (pskreporter.info) — FT8, FT4 and JS8 by default (a deep JS8 frame's
+              call once confirmed), CW, RTTY and WSPR too when ticked (the CW and RTTY spots this spotter and its workers
+              send, never a peer's), each station once an hour a band and mode, with its locator when it sent one, in a datagram every
+              5 minutes, as WSJT-X reports; WSPRnet (wsprnet.org) — WSPR, each spot; the spot archive below. A click on a
+              destination's name ticks or clears its column. The web page — map, DX cluster — shows every spot whatever is ticked here.
+              PSK Reporter and WSPRnet get the reports under Call and the first 4 characters of Locator: without both, nothing is
+              sent.</small>
+          </fieldset>
           <fieldset>
             <legend>Station and feed</legend>
             <label>Call <input name="feed.call" class="upper" placeholder="YOURCALL" autocapitalize="characters">
@@ -551,21 +571,6 @@
               <small>0 = off</small></label>
             <label>Telnet address <input name="feed.address" placeholder="ionospotter.example.net:7300" spellcheck="false" autocomplete="off">
               <small>how the world reaches the feed — host:port, or a telnet:// or http(s):// URL; shown in the header of the page to everyone (empty: not shown)</small></label>
-          </fieldset>
-          <fieldset class="routes-fs">
-            <legend>Where the spots go</legend>
-            <input type="hidden" name="feed.telnet"><input type="hidden" name="feed.rbn"><input type="hidden" name="feed.pskreporter">
-            <input type="hidden" name="feed.wsprnet"><input type="hidden" name="feed.archive">
-            <div class="routes-wrap"><table class="routes" id="routes"></table></div>
-            <small class="note-s">Each mode to each destination that takes it (— : it cannot go there): the telnet feed above
-              (FT8, FT4, JS8 and WSPR as "FT8 -12 dB CQ", DE for a station not calling CQ); the RBN Aggregator's port below — CW and
-              RTTY, the RBN takes the digital modes its own way; PSK Reporter (pskreporter.info) — FT8, FT4 and JS8 by default (a deep JS8 frame's
-              call once confirmed), CW, RTTY and WSPR too when ticked (the CW and RTTY spots this spotter and its workers
-              send, never a peer's), each station once an hour a band and mode, with its locator when it sent one, in a datagram every
-              5 minutes, as WSJT-X reports; WSPRnet (wsprnet.org) — WSPR, each spot; the spot archive below. A click on a
-              destination's name ticks or clears its column. The web page — map, DX cluster — shows every spot whatever is ticked here.
-              PSK Reporter and WSPRnet get the reports under Call and the first 4 characters of Locator: without both, nothing is
-              sent.</small>
           </fieldset>
           <fieldset>
             <legend>Reverse Beacon Network</legend>
@@ -630,6 +635,22 @@
               OK1ABC/P and DL/OK1ABC). They are dropped right where they are decoded, as by the callsign filter: no
               spot on the telnet feed or to the RBN, no dot on the map, not in the DX cluster nor the statistics —
               peers' and workers' spots too.</small>
+          </fieldset>
+          <fieldset>
+            <legend>Good calls</legend>
+            <label>Good calls <input name="filter.good" id="filter-good" class="upper" placeholder="e.g. OK1HRA OK1BR 9A1A" spellcheck="false" autocomplete="off" autocapitalize="characters">
+              <small class="bad" id="filter-good-bad" hidden>only callsigns (letters, digits, /), separated by spaces or commas</small></label>
+            <div class="filter-row">
+              <button type="button" class="small" id="good-upload">Upload a file…</button>
+              <button type="button" class="small" id="good-remove" hidden>Remove the file</button>
+              <input type="file" id="good-file" accept=".scp,.txt,text/plain" hidden>
+              <span class="mut small" id="good-state"></span>
+            </div>
+            <small class="note-s">Calls you expect to hear right — your club, a contest's regulars, a DXpedition — added to
+              IonoSpotter's call database (MASTER.SCP, a known call is spotted sooner and a misread one is set right
+              against it). Typed here (saved with Save), or a file of them: a call a line as MASTER.SCP, <code>#</code> a
+              comment — it is taken at once, no restart, and kept when MASTER.SCP updates itself. They pass no filter
+              of their own: a good call that is a bad call above stays dropped.</small>
           </fieldset>
         </div>
       </div>

@@ -452,7 +452,8 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
     if (!admin && (strcmp(path, "/api/config") == 0 || strcmp(path, "/api/log") == 0 ||
                    strcmp(path, "/api/spotters") == 0 || strcmp(path, "/api/skimsrv") == 0 ||
                    strcmp(path, "/api/update") == 0 || strcmp(path, "/api/redpitaya") == 0 ||
-                   strcmp(path, "/api/ppm") == 0 || strcmp(path, "/api/radios") == 0)) {
+                   strcmp(path, "/api/ppm") == 0 || strcmp(path, "/api/radios") == 0 ||
+                   strcmp(path, "/api/goodcalls") == 0)) {
       reply_error(msg, SOUP_STATUS_FORBIDDEN, "only from an address that may change the settings");
       return;
     }
@@ -498,6 +499,7 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
                       : strcmp(path, "/api/redpitaya") == 0 ? k->redpitaya
                       : strcmp(path, "/api/ppm") == 0      ? k->ppm
                       : strcmp(path, "/api/radios") == 0   ? k->radios
+                      : strcmp(path, "/api/goodcalls") == 0 ? k->goodcalls
                       : strcmp(path, "/api/wspr") == 0     ? k->wspr
                       : strcmp(path, "/api/ft8") == 0      ? k->ft8
                       : strcmp(path, "/api/js8") == 0      ? k->js8
@@ -542,6 +544,7 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
                        : strcmp(path, "/api/redpitaya") == 0 ? k->redpitaya_post
                        : strcmp(path, "/api/ppm") == 0      ? k->ppm_post
                        : strcmp(path, "/api/phase") == 0    ? k->phase_post
+                       : strcmp(path, "/api/goodcalls") == 0 ? k->goodcalls_post
                                                             : NULL;
     if (!hook) {
       reply_error(msg, SOUP_STATUS_NOT_FOUND, "not found");

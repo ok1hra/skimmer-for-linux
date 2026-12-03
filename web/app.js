@@ -869,7 +869,7 @@ function mapDraw() {
     const o = last.get(s.call);
     if (!o || (s.t != null && o.t != null ? s.t > o.t : s.age < o.age)) last.set(s.call, s);
   }
-  SkMap.update([...last.values()].map((s) => ({ ...s, hi: s.call === mapShown.marked })),
+  SkMap.update([...last.values()].map((s) => ({ ...s, hi: s.call === mapShown.marked, watch: Dxc.watched(s.call) })),
                { locator: spots.locator, centre: spots.centre, call: spots.call, visitor: visitor.call });
 }
 // A click on an eye (a mode in the legend, a band, a continent over the heat
@@ -2149,7 +2149,11 @@ function bandRow(b, may, rx, rate) {
     `<td><input data-k="khz" value="${esc(b.khz)}" inputmode="decimal" size="9"${b.seg ? ` placeholder="${esc(fmtKhz(b.def / 1000, null, ' '))}" title="empty = the segment's centre; a number moves it"` : ''}${dis}></td>` +
     `<td class="mut span">${span}</td>` +
     `<td class="rp-only"><select data-k="ip"${dis}><option value="a">A</option><option value="b">B</option><option value="ab" title="phased over both IPs: ${esc(antIn(0))} on IP A and ${esc(antIn(1))} on IP B at this centre, combined channel by channel before decoding — one receiver on each IP (so up to 8 such bands), one rate on both, the decoder agent on the board; IP B must be free">A+B Φ · 1 RX on each IP</option></select></td>` +
-    `<td class="rp-only"><select data-k="input"${dis}${rpSplit() || ip === 'ab' ? ` disabled title="${ip === 'ab' ? esc(`phased: ${antIn(0)} at A, ${antIn(1)} at B`) : 'two antennas: the IP names the input'}"` : ''}><option value="1">${esc(antIn(0))}</option><option value="2">${esc(antIn(1))}</option><option value="12" title="phased on this IP: two of its receivers at this centre, ${esc(antIn(0))} and ${esc(antIn(1))}, combined channel by channel before decoding — one stream, so aligned by itself; up to 4 such bands an IP, the other IP stays free (e.g. for CW Skimmer Server)">IN1+IN2 Φ · 2 RX of this IP</option></select></td>` +
+    `<td class="rp-only"><select data-k="input"${dis}${rpSplit() || ip === 'ab' ? ` disabled title="${ip === 'ab' ? esc(`phased: ${antIn(0)} at A, ${antIn(1)} at B`) : 'two antennas: the IP names the input'}"` : ''}>${ip === 'ab'
+      // phased over both IPs: each IP its own input — nothing to choose (Dan,
+      // 2026-12-02: "A+B" beside "IN1" made no sense)
+      ? `<option value="1">${esc(antIn(0))} at A + ${esc(antIn(1))} at B</option>`
+      : `<option value="1">${esc(antIn(0))}</option><option value="2">${esc(antIn(1))}</option><option value="12" title="phased on this IP: two of its receivers at this centre, ${esc(antIn(0))} and ${esc(antIn(1))}, combined channel by channel before decoding — one stream, so aligned by itself; up to 4 such bands an IP, the other IP stays free (e.g. for CW Skimmer Server)">IN1+IN2 Φ · 2 RX of this IP</option>`}</select></td>` +
     `<td class="skrs-only"><select data-k="rate"${dis} title="the band's own rate; default = Red Pitaya → Rate"><option value="">default (${bandRate() / 1000} k)</option>` +
       [48000, 96000, 192000, 384000].filter((r) => r !== bandRate()).map((r) => `<option value="${r}">${r / 1000} k</option>`).join('') +
       `</select></td>` +
@@ -2157,9 +2161,15 @@ function bandRow(b, may, rx, rate) {
     `<td>${b.seg ? '' : `<button type="button" data-a="del" title="remove this band of your own"${may ? '' : ' disabled'}>✕</button>`}</td>`;
   tr.dataset.modes = JSON.stringify(modesPick(b));
   tr.querySelector('select[data-k=ip]').value = ip;
-  tr.querySelector('select[data-k=input]').value = String(input);
+  tr.querySelector('select[data-k=input]').value = String(ip === 'ab' ? 1 : input);
   tr.querySelector('select[data-k=rate]').value = b.rate && b.rate !== bandRate() ? String(b.rate) : '';
   if (skrsOn()) tr.querySelector('select[data-k=ip] option[value=b]').hidden = true;
+  // phased on one IP (IN1+IN2 Φ): A+B Φ is the other way of phasing, not both
+  if (input === 12 && ip !== 'ab') {
+    const o = tr.querySelector('select[data-k=ip] option[value=ab]');
+    o.disabled = true;
+    o.title = 'this band is phased on one IP already (Input IN1+IN2 Φ) — choose one input first';
+  }
   if (!may) applyLock(tr, false);
   return tr;
 }
@@ -2476,7 +2486,11 @@ function drawMatrix() {
   const offNow = (status && status.sched_off) || {};
   const clock = (band, mode, w) => `<button type="button" class="mx-t${w ? ' set' : ''}" data-band="${esc(band)}" data-mode="${mode}"` +
     ` title="${w ? `schedule: ${esc(w)}` : 'a schedule (always now)'}${mode === 'cw' ? ' · the CW engine' : ''}"${dis}>⏱</button>`;
-  let h = `<thead><tr><th>band</th>${MX_MODES.map(([k, l]) => `<th><button type="button" class="mx-col" data-col="${k}" title="all bands on, or all off"${dis}>${l}</button></th>`).join('')}</tr></thead><tbody>`;
+  // each column's own switch (Dan, 2026-12-02): on = the mode on every band,
+  // off = on none; half-checked while some bands have it
+  const colState = (k) => (list.length && list.every((b) => b[k]) ? 'all' : list.some((b) => b[k]) ? 'some' : 'none');
+  let h = `<thead><tr><th>band</th>${MX_MODES.map(([k, l]) => `<th><label class="mx-col" title="${esc(l)} on every band, or on none"><span>${l}</span>` +
+    `<input type="checkbox" data-col="${k}"${colState(k) === 'all' ? ' checked' : ''}${dis || (list.length ? '' : ' disabled')}></label></th>`).join('')}</tr></thead><tbody>`;
   for (const b of [...list].reverse()) {                 /* top-down, as the bands above */
     const off = offNow[b.name] || [], sb = (b.sched || {}).band || '';
     h += `<tr><th class="mx-b${off.includes('band') ? ' now-off' : ''}"${off.includes('band') ? ' title="off now: its schedule"' : ''}>` +
@@ -2492,6 +2506,7 @@ function drawMatrix() {
     h += '</tr>';
   }
   t.innerHTML = `${h}</tbody>`;
+  for (const c of t.querySelectorAll('input[data-col]')) c.indeterminate = colState(c.dataset.col) === 'some';
   const n = list.reduce((a, b) => a + MX_MODES.filter(([k]) => b[k]).length, 0);
   $('#mx-sub').textContent = list.length ? `${n} of ${list.length * MX_MODES.length} on` : 'no band on';
   if (!list.length) t.innerHTML = '<tbody><tr><td class="mut">tick a band in the table above</td></tr></tbody>';
@@ -2507,6 +2522,14 @@ function mxSet(band, fn) {
   if (b) b.classList.add('chg');
 }
 on('#matrix', 'change', (e) => {
+  const col = e.target.dataset && e.target.dataset.col;
+  if (col) {                                             // the column's switch
+    for (const b of readBands().filter((x) => x.on && x.name)) mxSet(b.name, (m) => { m[col] = e.target.checked; });
+    drawMatrix();
+    wsprShow();
+    inlineWarn();
+    return;
+  }
   const k = e.target.dataset && e.target.dataset.mx;
   if (!k) return;
   mxSet(e.target.dataset.band, (m) => { m[k] = e.target.checked; });
@@ -2515,15 +2538,6 @@ on('#matrix', 'change', (e) => {
   inlineWarn();
 });
 on('#matrix', 'click', (e) => {
-  const col = e.target.closest('.mx-col');
-  if (col) {
-    const k = col.dataset.col, list = readBands().filter((b) => b.on && b.name);
-    const all = list.every((b) => b[k]);
-    for (const b of list) mxSet(b.name, (m) => { m[k] = !all; });
-    drawMatrix();
-    wsprShow();
-    return;
-  }
   const c = e.target.closest('.mx-t');
   if (c) mxOpen(c);
 });
@@ -2538,7 +2552,7 @@ function mxOpen(btn) {
   $('#mx-pop-eng').hidden = mode !== 'cw';
   if (mode === 'cw') {
     $('#mx-pop-engine').innerHTML = `<option value="">${esc(defaultEngineText())}</option><option value="v3">v3.1</option>` +
-      '<option value="v4">v4.0 DeepCW</option><option class="adv" value="v2">v2</option><option class="adv" value="deepcw">DeepCW v1 (not tested)</option>';
+      '<option value="v4">v4.0 DeepCW</option><option class="adv" value="v2">v2</option>';
     $('#mx-pop-engine').value = m.engine || '';
   }
   $('#mx-pop-sched').value = (m.sched || {})[mode] || '';
@@ -2779,6 +2793,38 @@ function badCallsCheck() {
   return ok;
 }
 on('#filter-bad-calls', 'input', badCallsCheck);
+// Good calls (Dan, 2026-12-02): the typed list's shape, and the file's state
+function goodCallsCheck() {
+  const toks = $('#filter-good').value.split(/[\s,;]+/).filter(Boolean);
+  const ok = toks.every((t) => /^[A-Z0-9/]{3,15}$/i.test(t) && /\d/.test(t) && /[A-Z]/i.test(t));
+  $('#filter-good').classList.toggle('bad', !ok);
+  $('#filter-good-bad').hidden = ok;
+  return ok;
+}
+on('#filter-good', 'input', goodCallsCheck);
+function goodShow(j, err) {
+  const el = $('#good-state');
+  if (!el) return;
+  if (err) { el.innerHTML = `<span class="bad">${esc(err)}</span>`; return; }
+  if (!j) return;
+  el.textContent = `${j.file ? `the file: ${fmt(j.file)} calls` : 'no file'} · the list: ${fmt(j.list)} · ` +
+    `the database: ${fmt(j.dict)} calls`;
+  $('#good-remove').hidden = !j.file;
+}
+function goodRefresh() { getJSON('api/goodcalls').then((j) => goodShow(j)).catch(() => {}); }
+on('#good-upload', 'click', () => $('#good-file').click());
+on('#good-file', 'change', async (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (f.size > 8 * 1024 * 1024) { goodShow(null, 'the file is larger than 8 MB'); return; }
+  try { goodShow(await post('api/goodcalls', new URLSearchParams({ text: await f.text() }))); }
+  catch (err) { goodShow(null, err.message); }
+});
+on('#good-remove', 'click', async () => {
+  try { goodShow(await post('api/goodcalls', new URLSearchParams({ remove: '1' }))); }
+  catch (err) { goodShow(null, err.message); }
+});
 // the own call's filter names the call it compares with (Station and feed → Call)
 function mycallShow() {
   const c = $('[name="feed.call"]').value.trim().toUpperCase();
@@ -2811,6 +2857,11 @@ function fillSettings(d) {
     // a text of several lines (the page's words): the file keeps \n and \\ (config.c)
     else if (inp.tagName === 'TEXTAREA') inp.value = String(v || '').replace(/\\(n|\\)/g, (m, c) => (c === 'n' ? '\n' : '\\'));
     else inp.value = v;
+  }
+  if (d.may_change) goodRefresh();
+  // [record] without enabled= (an older config): on while bands names any
+  if (f.elements['record.enabled'] && !d.values['record.enabled']) {
+    f.elements['record.enabled'].checked = !!String(d.values['record.bands'] || '').trim();
   }
   for (const inp of upperFields()) inp.value = inp.value.toUpperCase();
   for (const [t] of ROUTE_TO) {                       // the keys of before taken over (config.c)
@@ -2995,6 +3046,9 @@ function checkFields() {
     fieldBad(inp, msg);
     if (msg) wrong.push(inp);
   }
+  // recording on wants its bands
+  const rb = f.elements['record.bands'], re = f.elements['record.enabled'];
+  if (rb && re && re.checked && !rb.value.trim()) { fieldBad(rb, 'the bands to record'); wrong.push(rb); }
   for (const tr of document.querySelectorAll('#band-rows tr')) {
     const name = tr.querySelector('[data-k=name]'), khz = tr.querySelector('[data-k=khz]');
     if (tr.dataset.seg && !khz.value.trim()) { khz.classList.remove('bad'); continue; }   // the segment's centre
@@ -3049,6 +3103,7 @@ on('#settings', 'submit', async (e) => {
   const wrong = checkFields();
   if (!filterCheck()) wrong.push($('#filter-call'));      // its own note under it
   if (!badCallsCheck()) wrong.push($('#filter-bad-calls'));
+  if (!goodCallsCheck()) wrong.push($('#filter-good'));
   if (wrong.length) {
     notSaved(`${wrong.length === 1 ? 'one field is' : `${wrong.length} fields are`} not right — marked red below.`, wrong[0]);
     return;

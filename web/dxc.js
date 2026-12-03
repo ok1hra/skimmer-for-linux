@@ -50,6 +50,54 @@ const Dxc = (() => {
     try { localStorage.setItem('skdxc', JSON.stringify(F)); } catch (e) { /* private window */ }
     window.dispatchEvent(new Event('sk-filter'));
   };
+  // Watch calls (Dan, 2026-12-02): calls typed on Status; a spot of one is
+  // marked in the cluster and on the map, a new one sounds, and "only these"
+  // is one more filter. Kept in this browser.
+  const W = (() => {
+    try { const w = JSON.parse(localStorage.getItem('skwatch') || '{}'); return { calls: w.calls || [], only: !!w.only, sound: w.sound !== false }; }
+    catch (e) { return { calls: [], only: false, sound: true }; }
+  })();
+  const wsave = () => {
+    try { localStorage.setItem('skwatch', JSON.stringify(W)); } catch (e) { /* private window */ }
+    window.dispatchEvent(new Event('sk-filter'));
+  };
+  // a watched call, also with a portable part (OK1ABC watches OK1ABC/P, DL/OK1ABC)
+  const watched = (call) => !!call && W.calls.length > 0 &&
+    (W.calls.includes(call) || String(call).split('/').some((p) => W.calls.includes(p)));
+  const seen = new Set();
+  let primed = false, actx = null;
+  function beep() {
+    if (!W.sound) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const t = actx.currentTime;
+      [[880, 0], [1320, 0.16]].forEach(([f, d]) => {
+        const o = actx.createOscillator(), g = actx.createGain();
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t + d);
+        g.gain.exponentialRampToValueAtTime(0.25, t + d + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.14);
+        o.connect(g).connect(actx.destination);
+        o.start(t + d); o.stop(t + d + 0.15);
+      });
+    } catch (e) { /* no audio here */ }
+  }
+  // the spots of watched calls not met before: a sound (not for those already
+  // there when the page opened or the call was typed)
+  function watchNew(list) {
+    let fresh = 0;
+    for (const s of list) {
+      if (!watched(s.call)) continue;
+      const k = `${s.call}|${s.band}|${s.mode}|${s.t}`;
+      if (!seen.has(k)) { seen.add(k); if (primed) fresh++; }
+    }
+    primed = true;
+    if (fresh) {
+      beep();
+      window.dispatchEvent(new CustomEvent('sk-watch', { detail: fresh }));
+    }
+  }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let el = null, rows = [], bandsKnown = [], workers = new Set(), onChange = () => {}, marked = '', menu = null;
 
@@ -93,6 +141,7 @@ const Dxc = (() => {
       if (c && F.conts[c] === false) return false;
     }
     if (no('src') && F.src[srcKind(s)] === false) return false;
+    if (no('watch') && W.only && W.calls.length && !watched(s.call)) return false;
     return true;
   }
   const CONTS = [['EU', 'Europe'], ['NA', 'North America'], ['SA', 'South America'], ['AS', 'Asia'], ['AF', 'Africa'], ['OC', 'Oceania']];
@@ -246,12 +295,17 @@ const Dxc = (() => {
     dbR = spanOf(shown.filter((s) => Number.isFinite(s.snr)).map((s) => s.snr));
     el.querySelector('.dxc-count').textContent = `${shown.length} of ${rows.length}`;
     el.querySelector('.dxc-clear').disabled = !ownFiltered();
+    const wo = el.querySelector('.dxc-watch-only');
+    wo.classList.toggle('on', W.only && W.calls.length > 0);
+    wo.disabled = !W.calls.length;
+    const nw = rows.filter((x) => watched(x.call));
+    el.querySelector('.dxc-watch-n').textContent = W.calls.length ? `${new Set(nw.map((x) => x.call)).size} of ${W.calls.length} heard` : '';
     el.querySelector('thead').innerHTML = `<tr>${vis.map(([c, n]) => c === 'play' ? '<th class="c-play"></th>' :
       c === 'phase' ? `<th class="c-phase" title="what phasing gave the spot: its SNR over the better antenna alone (+ better, − worse); a phased band's spots only">${n}</th>` :
       c === 'ab' ? `<th class="c-ab" title="how the two antennas hear the station: the bar from the middle — left ${esc(antA())} (A) stronger, right ${esc(antB())} (B) stronger, ±12 dB to the end; the triangle — its phase on B against A (up = in phase, down = opposite, turned right = B ahead); a phased band's spots only">${n}</th>` :
       `<th data-c="${c}" class="c-${c}"><span>${n}</span><button type="button" class="fbtn${active[c] && active[c]() ? ' on' : ''}" title="filter">▾</button></th>`).join('')}</tr>`;
     el.querySelector('tbody').innerHTML = shown.length ? shown.map((s) =>
-      `<tr data-call="${esc(s.call)}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}">${vis.map(([c]) => cell(c, s)).join('')}</tr>`).join('')
+      `<tr data-call="${esc(s.call)}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}${watched(s.call) ? ' watch' : ''}">${vis.map(([c]) => cell(c, s)).join('')}</tr>`).join('')
       : `<tr><td colspan="${vis.length}" class="mut">${rows.length ? 'the filters leave nothing' : 'no spots in the last half hour'}</td></tr>`;
     el.querySelector('.dxc-cols').innerHTML = COLS.filter(([c]) => (c !== 'phase' && c !== 'ab') || phaseSeen()).map(([c, n]) =>
       `<label><input type="checkbox" data-col="${c}"${F.hidden[c] ? '' : ' checked'}> ${c === 'play' ? 'listen' : c === 'km' ? 'km, bearing' : n}</label>`).join('');
@@ -266,6 +320,13 @@ const Dxc = (() => {
         <span class="dxc-count mut"></span>
         <button type="button" class="small dxc-clear" title="the cluster's own column filters off: DX, km and bearing, SNR, WPM, the country's words, From — the modes, bands, continents and the age stay (they are the whole page's: its clear filters by the bands)">clear column filters</button>
         <details class="dxc-colmenu"><summary class="small">columns</summary><div class="dxc-cols"></div></details></div>
+      <div class="dxc-watch">
+        <label title="calls you wait for, separated by spaces: a spot of one is marked here and on the map, and a new one sounds (a call also matches with a /P or a DL/ before it); kept in this browser">Watch calls
+          <input class="dxc-watch-in upper" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="e.g. 3Y0J VP8A"></label>
+        <button type="button" class="small dxc-watch-only" title="show only the watched calls — in the cluster, on the map and in the bands' counts (one more filter; clear filters puts it off)">only these</button>
+        <button type="button" class="small dxc-watch-snd" title="a sound when a watched call is spotted anew"></button>
+        <span class="dxc-watch-n mut small"></span>
+      </div>
       <div class="wrap"><table class="dxc"><thead></thead><tbody></tbody></table></div>`;
     el.querySelector('thead').addEventListener('click', (e) => {
       const b = e.target.closest('.fbtn');
@@ -286,6 +347,22 @@ const Dxc = (() => {
       draw();
     });
     el.querySelector('.dxc-clear').addEventListener('click', clearOwn);
+    const win = el.querySelector('.dxc-watch-in'), snd = el.querySelector('.dxc-watch-snd');
+    win.value = W.calls.join(' ');
+    const sndUi = () => { snd.textContent = W.sound ? '🔔 sound' : '🔕 silent'; snd.classList.toggle('on', W.sound); };
+    sndUi();
+    win.addEventListener('input', () => {
+      W.calls = [...new Set(win.value.toUpperCase().split(/[\s,;]+/).filter((c) => /^[A-Z0-9/]{2,15}$/.test(c)))];
+      // the spots already there make no sound: only what comes after the typing
+      primed = false; watchNew(rows);
+      if (!actx && W.sound) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* none */ } }
+      wsave(); draw();
+    });
+    el.querySelector('.dxc-watch-only').addEventListener('click', () => { W.only = !W.only; wsave(); draw(); });
+    snd.addEventListener('click', () => {
+      W.sound = !W.sound; sndUi(); wsave();
+      if (W.sound) { primed = true; beep(); }                // the click lets the page play; a sample
+    });
     el.querySelector('.dxc-cols').addEventListener('change', (e) => {
       const c = e.target.dataset.col;
       if (!c) return;
@@ -316,6 +393,7 @@ const Dxc = (() => {
       const where = SkMap.locate(s.call), g = where ? SkMap.geo(c, where.lat, where.lon) : null;
       return { ...s, where, km: g ? g.km : null, az: g ? g.az : null };
     });
+    watchNew(rows);
     if (!menu) draw(); else onChange(rows.filter((s) => pass(s)), marked);   // keep an open menu's focus
   }
 
@@ -325,17 +403,20 @@ const Dxc = (() => {
   function clear() {
     const hidden = F.hidden;
     Object.assign(F, JSON.parse(JSON.stringify(DEF)), { hidden });
-    save(); closeMenu();
+    W.only = false;
+    wsave(); save(); closeMenu();
     if (el) draw();
   }
   // the cluster's own columns only (Dan, 2026-12-02: two "clear filters" on
   // one page): the modes, bands, continents and age are the whole page's
   // filters, cleared by the bands table's button
   const OWN = ['call', 'regex', 'kmMin', 'kmMax', 'azMin', 'azMax', 'dbMin', 'dbMax', 'spMin', 'spMax', 'country', 'src'];
-  function ownFiltered() { return active.call() || active.km() || active.db() || active.speed() || !!F.country || active.src(); }
+  function ownFiltered() { return active.call() || active.km() || active.db() || active.speed() || !!F.country || active.src() || (W.only && W.calls.length > 0); }
   function clearOwn() {
     const d = JSON.parse(JSON.stringify(DEF));
     for (const k of OWN) F[k] = d[k];
+    W.only = false;
+    wsave();
     save(); closeMenu();
     if (el) draw();
   }
@@ -386,5 +467,5 @@ const Dxc = (() => {
   return { mount, update, age: () => F.age, modeOn: (m) => F.modes[m] !== false, setMode, setAge,
            bandOn: (b) => F.bands[b] !== false, setBand, contOn: (c) => F.conts[c] !== false, setCont,
            setOnly: (kind, k) => setGroup(kind, k), setAll: (kind) => setGroup(kind, null), passes,
-           clear, filtered: () => Object.values(active).some((f) => f()) };
+           clear, filtered: () => Object.values(active).some((f) => f()) || (W.only && W.calls.length > 0), watched };
 })();

@@ -34,6 +34,13 @@ gboolean skim_callsign_is_valid(const char *s);
 gboolean skim_callsign_dict_load(const char *path, GError **error);
 guint    skim_callsign_dict_size(void);
 
+/* The good calls ([filter] good, the uploaded good-calls file — 2026-12-02,
+ * Dan): calls expected right, added to every load of the dictionary from
+ * now on; the file loaded last is loaded again with them (no file yet: they
+ * are the dictionary). NULL-terminated; what cannot be a call is skipped.
+ * Returns how many were taken. Any thread. */
+guint    skim_callsign_dict_set_extra(const char *const *calls);
+
 /* The loaded file's "# Release 2026.09.18" comment as "2026.09.18", or NULL
  * when it carried none / nothing is loaded. Caller frees. */
 char    *skim_callsign_dict_release(void);

@@ -310,6 +310,7 @@ const SkMap = (() => {
   // sits at the end of its line. The marked station goes first, then the strongest. A label
   // with no free place is left out (its dot and hover stay).
   const OUT = [16, 28, 42, 58, 76, 96, 120, 150, 185, 225];
+  const WATCH = '#ffd23f';                         // a watched call (the DX cluster's Watch calls)
   const FAN = [0, 10, -10, 20, -20, 32, -32, 45, -45, 60, -60, 75, -75, 90, -90].map((d) => (d * Math.PI) / 180);
   function cross(p, q, r, t) {                     // segments pq and rt properly intersect
     const o = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
@@ -328,10 +329,12 @@ const SkMap = (() => {
       marks.some((m) => m !== own && b[0] < m.x + m.r && b[2] > m.x - m.r && b[1] < m.y + m.r && b[3] > m.y - m.r) ||
       [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].some(([px, py]) => Math.hypot(px - view.cx, py - view.cy) > view.rr - 2);
     const leaderFree = (p, q) => !leaders.some(([r, t]) => cross(p, q, r, t)) && !boxes.some((o) => segBox(p, q, o));
-    const todo = [...marks].filter((m) => opt.calls || opt.db || m.s.hi).sort((a, b) => (b.s.hi - a.s.hi) || (b.s.snr - a.s.snr));
+    // the marked station first, then the watched calls (Dxc.watched), then the strongest
+    const todo = [...marks].filter((m) => opt.calls || opt.db || m.s.hi || m.s.watch)
+      .sort((a, b) => (b.s.hi - a.s.hi) || (!!b.s.watch - !!a.s.watch) || (b.s.snr - a.s.snr));
     for (const m of todo) {
-      const s = m.s, col = s.hi ? '#fff' : bandColor(s.band);
-      const call = opt.calls || s.hi ? s.call : '';           // SNR alone: the number only
+      const s = m.s, col = s.hi ? '#fff' : s.watch ? WATCH : bandColor(s.band);
+      const call = opt.calls || s.hi || s.watch ? s.call : '';   // SNR alone: the number only
       g.font = '700 11px RC, sans-serif';
       const wc = call ? g.measureText(call).width : 0;
       const db = opt.db && s.snr != null ? `${call ? ' ' : ''}${Math.round(s.snr)}` : '';
@@ -359,7 +362,7 @@ const SkMap = (() => {
           if (!hit(b, m) && leaderFree(p, q)) { spot = { b, ay: by + h / 2 + 1, leader: [p, q] }; break; }
         }
       }
-      if (!spot && !s.hi) continue;
+      if (!spot && !s.hi && !s.watch) continue;
       if (!spot) spot = { b: [m.x + m.r + 3, m.y - 8, m.x + m.r + 3 + w, m.y + 5], ay: m.y };
       boxes.push(spot.b);
       g.globalAlpha = 1 - Math.min(1, s.age / 1800) * 0.55;
@@ -502,7 +505,7 @@ const SkMap = (() => {
         g.strokeStyle = col; g.lineWidth = 0.6;
         g.beginPath(); g.moveTo(view.cx, view.cy); g.lineTo(x, y); g.stroke();
       }
-      if (!opt.dots && !s.hi) {                           // DOTS off: a line only (its hover and label stay)
+      if (!opt.dots && !s.hi && !s.watch) {               // DOTS off: a line only (its hover and label stay)
         view.marks.push({ x, y, r: 0, s });
         g.globalAlpha = 1;
         continue;
@@ -510,10 +513,11 @@ const SkMap = (() => {
       const r = dotR(s);
       g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
       if (s.hi) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 4, 0, 7); g.stroke(); }
+      if (s.watch) { g.strokeStyle = WATCH; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r + (s.hi ? 7 : 4), 0, 7); g.stroke(); }
       view.marks.push({ x, y, r, s });
       g.globalAlpha = 1;
     }
-    if (opt.calls || opt.db || spots.some((s) => s.hi)) placeLabels(g, view.marks, boxes);
+    if (opt.calls || opt.db || spots.some((s) => s.hi || s.watch)) placeLabels(g, view.marks, boxes);
     if (view.visitor) paintVisitor(g, view.visitor);
     g.restore();
     g.fillStyle = '#39d98a'; g.beginPath(); g.arc(view.cx, view.cy, 4, 0, 7); g.fill();

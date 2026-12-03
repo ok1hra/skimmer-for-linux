@@ -92,9 +92,9 @@ typedef char *(*SkimHdWebPost)(GHashTable *form, guint *status, gpointer user);
 
 typedef struct {
   SkimHdWebGet  status, stats, log, config, spotters, spots, skimsrv, wspr, ft8, js8, jtty, update,
-                redpitaya, phase, phase_hist, ppm, radios;
+                redpitaya, phase, phase_hist, ppm, radios, goodcalls;
   SkimHdWebPost config_post, config_import, restart, rollback, deepcw, update_post, v4bench,
-                redpitaya_post, phase_post, ppm_post;
+                redpitaya_post, phase_post, ppm_post, goodcalls_post;
   /* a WebSocket viewer of the waterfall (peer: its address, for the log;
    * visitor: its sign-in token, NULL for a free client); the hook takes its
    * own reference */

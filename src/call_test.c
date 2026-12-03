@@ -553,6 +553,18 @@ int main(void) {
           !skim_callsign_dict_load("/nonexistent/skimmer/master.scp", NULL) &&
           skim_callsign_dict_size() == 3 && skim_callsign_dict_has("2D0OMN"));
 
+    /* the good calls ([filter] good, good-calls.txt): added to the file's,
+     * kept over a reload, gone again with an empty set */
+    {
+      const char *good[] = { "ok1zzz", "not a call!", "OK2QQQ", NULL };
+      check("good calls: two taken, the junk left out", skim_callsign_dict_set_extra(good) == 2);
+      check("… beside the file's calls (3 + 2)",
+            skim_callsign_dict_size() == 5 && skim_callsign_dict_has("OK1ZZZ") &&
+            skim_callsign_dict_has("OK2QQQ") && skim_callsign_dict_has("2D0OMN"));
+      check("… none again: the file's 3", skim_callsign_dict_set_extra(NULL) == 0 &&
+            skim_callsign_dict_size() == 3 && !skim_callsign_dict_has("OK1ZZZ"));
+    }
+
     /* Live swap: two threads look HB9CV up without a pause while the file is
      * reloaded 200 times. HB9CV is the LAST line of 20 000, so a loader that
      * empties the table and refills it in place leaves a long window where

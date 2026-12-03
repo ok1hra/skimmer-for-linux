@@ -241,6 +241,7 @@ typedef struct {
   float           temp_peak;   /* … the minute's hottest (the history)       */
   guint           guard_s;     /* the minute's s the thermal guard watched   */
   guint           load_s;      /* … the CW v4 guard watched                  */
+  guint           good_list_n, good_file_n;  /* the good calls: [filter] good, the file */
   guint           ticks;
 
   SkimStats *stats;            /* the 7-day history (stats.h)                 */
@@ -2499,6 +2500,109 @@ static gpointer dcw_fetch_thread(gpointer user) {
   return NULL;
 }
 
+/* ---- the good calls ([filter] good + good-calls.txt) ---------------------------- */
+
+/* Calls expected right (Dan, 2026-12-02: "očekávané správné značky jako
+ * seznam, nebo nahraný soubor rozšiřující interní databázi"): [filter] good
+ * and <config>/ionospotter/good-calls.txt (uploaded on the page, a call a
+ * line, MASTER.SCP's format), added to MASTER.SCP at every load — the
+ * extractor and the decoders treat them as known calls. */
+static char *good_file(void) {
+  return g_build_filename(g_get_user_config_dir(), "ionospotter", "good-calls.txt", NULL);
+}
+
+/* the file's calls: a token a call, '#' starts a comment */
+static GPtrArray *good_file_calls(const char *text) {
+  GPtrArray *a = g_ptr_array_new_with_free_func(g_free);
+  char **lines = g_strsplit(text ? text : "", "\n", -1);
+  for (char **l = lines; *l; l++) {
+    char *hash = strchr(*l, '#');
+    if (hash) { *hash = '\0'; }
+    char **tok = g_strsplit_set(*l, " \t\r,;", -1);
+    for (char **t = tok; *t; t++) {
+      char *x = g_ascii_strup(g_strstrip(*t), -1);
+      if (*x && skim_callsign_is_valid(x)) { g_ptr_array_add(a, x); } else { g_free(x); }
+    }
+    g_strfreev(tok);
+  }
+  g_strfreev(lines);
+  return a;
+}
+
+static void good_apply(Hd *h) {
+  char *p = good_file(), *text = NULL;
+  g_file_get_contents(p, &text, NULL, NULL);
+  GPtrArray *all = good_file_calls(text);
+  h->good_file_n = all->len;
+  h->good_list_n = h->cfg.good_calls ? g_strv_length(h->cfg.good_calls) : 0;
+  for (char **c = h->cfg.good_calls; c && *c; c++) { g_ptr_array_add(all, g_strdup(*c)); }
+  g_ptr_array_add(all, NULL);
+  const guint n = skim_callsign_dict_set_extra((const char *const *)all->pdata);
+  if (n) {
+    g_message("good calls: %u added to MASTER.SCP (%u in [filter] good, %u in %s)", n,
+              h->good_list_n, h->good_file_n, p);
+  }
+  g_ptr_array_unref(all);
+  g_free(text);
+  g_free(p);
+}
+
+static char *good_json(Hd *h) {
+  return g_strdup_printf("{\"list\":%u,\"file\":%u,\"dict\":%u}", h->good_list_n, h->good_file_n,
+                         skim_callsign_dict_size());
+}
+
+/* GET /api/goodcalls (managers): how many from the list, the file, and the
+ * dictionary's size with them */
+static char *web_goodcalls(GHashTable *q, SkimHdWebWho who, guint *st, const char **type,
+                           gpointer user) {
+  (void)q; (void)who; (void)st; (void)type;
+  return good_json(user);
+}
+
+/* POST /api/goodcalls: text=… the file's new contents (at once, no
+ * restart), or remove=1 */
+static char *web_goodcalls_post(GHashTable *form, guint *st, gpointer user) {
+  Hd *h = user;
+  const char *text = g_hash_table_lookup(form, "text");
+  char *p = good_file();
+  char *err = NULL;
+  if (g_hash_table_lookup(form, "remove")) {
+    g_unlink(p);
+    g_message("good calls: %s removed on the web page", p);
+  } else if (!text) {
+    err = g_strdup("no text");
+  } else if (strlen(text) > 8 * 1024 * 1024) {
+    err = g_strdup("larger than 8 MB");
+  } else {
+    GPtrArray *c = good_file_calls(text);
+    const guint n = c->len;
+    g_ptr_array_unref(c);
+    GError *e = NULL;
+    char *dir = g_path_get_dirname(p);
+    g_mkdir_with_parents(dir, 0755);
+    g_free(dir);
+    if (!n) {
+      err = g_strdup("no callsign in it (a call a line, as MASTER.SCP)");
+    } else if (!g_file_set_contents(p, text, -1, &e)) {
+      err = g_strdup(e->message);
+      g_error_free(e);
+    } else {
+      g_message("good calls: %s written on the web page (%u calls)", p, n);
+    }
+  }
+  g_free(p);
+  if (err) {
+    *st = SOUP_STATUS_BAD_REQUEST;
+    char *j = skim_json_str(err), *b = g_strdup_printf("{\"error\":%s}", j);
+    g_free(j);
+    g_free(err);
+    return b;
+  }
+  good_apply(h);
+  return good_json(h);
+}
+
 /* POST /api/deepcw: fetch the model (once at a time; a model already in
  * place is not fetched again). The answer says what is going on. */
 static char *web_deepcw(GHashTable *form, guint *st, gpointer user) {
@@ -3784,6 +3888,7 @@ int main(int argc, char **argv) {
   /* Callsign dictionary: loaded once for every pipeline, kept current; the
    * own call's filter lets the calls it knows through */
   skim_hd_config_set_known(skim_callsign_dict_has);
+  good_apply(h);                               /* before MASTER.SCP: its loads add them */
   char *scp = g_build_filename(g_get_user_config_dir(), "ionospotter", "master.scp", NULL);
   if (g_file_test(scp, G_FILE_TEST_EXISTS) && !skim_callsign_dict_load(scp, &err)) {
     g_warning("MASTER.SCP %s not loaded: %s", scp, err->message);
@@ -4347,6 +4452,7 @@ int main(int argc, char **argv) {
       .config_post = web_config_post, .config_import = web_config_import,
       .restart = web_restart, .rollback = web_rollback,
       .deepcw = web_deepcw,
+      .goodcalls = web_goodcalls, .goodcalls_post = web_goodcalls_post,
       .v4bench = web_v4bench,
       .update = web_update, .update_post = web_update_post,
       .redpitaya = web_redpitaya, .redpitaya_post = web_redpitaya_post,

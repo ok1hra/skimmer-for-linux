@@ -225,7 +225,8 @@ here; what was done and why is in git.
   → Bands: IP "A+B Φ". The waterfall's ⚙ beside Φ opens the phasing
   panel (mode, Fixed gain/phase, "from MVDR", M1–M3, Save → phase= and
   `[phase.<band>]` in the config, no restart). `[record]` of a phased band
-  writes the pair (`hd-<band>-<UTC>-b.cf32`, each .meta names the other).
+  writes the pair (`YYYYMMDD-<band>-HHMMZ-b.cf32`, each .meta names the other;
+  since 2026-12-02 a file a UTC hour, `[record] enabled`).
   Layer 2: CW v2/v3/v4 give `mark_prob` (decode.h), the combiner steers a
   locked station's channel from its marks/spaces (`skim_combiner_mark`,
   `[phase] layer2`, default on).
@@ -336,7 +337,12 @@ here; what was done and why is in git.
   locator, a sun schedule without a locator, SKRS on Pavel's bitstream;
   the RTTY palette's ⚙ keeps its settings per browser over the
   [rtty_palette] defaults (Settings keeps open_on_spot only); CW v2 and
-  DeepCW v1 are advanced choices.
+  DeepCW v1 are advanced choices (DeepCW v1 left every engine list on
+  2026-12-02, Dan — never tested; the backend and `cw:deepcw` in a config
+  still work). Since 2026-12-02 (Dan) each column of the band × mode matrix
+  has its own switch (all bands on / off, half-checked when mixed); Feed
+  starts with Where the spots go; a band on A+B Φ shows its input fixed
+  (IN1 at A + IN2 at B) and a band on IN1+IN2 Φ cannot take A+B Φ.
 - **`meson test` = 56 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
   only with gfortran, `cw-palette-net` and `neteq-js` only with node, `js8` only with C++20 + Boost headers). `headless-mock` runs
@@ -516,6 +522,18 @@ here; what was done and why is in git.
   spot the feed tap sees, a gzip file a UTC day (`YYYYMMDD-spots.gz`, TSV),
   one more gzip member a minute from the main loop; a refused disk keeps
   the lines for the next try.
+- **Good calls** (2026-12-02, Dan; Settings → Filters): `[filter] good=`
+  (calls, spaces or commas) and `<config>/ionospotter/good-calls.txt`
+  (uploaded on the page — `POST /api/goodcalls` text= / remove=1, managers,
+  taken at once; MASTER.SCP's format) are added to MASTER.SCP at every
+  load (`skim_callsign_dict_set_extra`, gate `callsign`): known calls to the
+  extractor and the decoders' re-reads. They pass no filter of their own.
+- **Watch calls** (2026-12-02, Dan; Status, the DX cluster's second line,
+  `dxc.js` W, localStorage `skwatch`): calls typed there (a /part matches
+  too) are gold in the cluster and on the map (`watch`, map.js `WATCH`), a
+  spot not met before beeps (WebAudio, 🔔/🔕) and fires `sk-watch`;
+  "only these" is one more filter (the counts and heat map too; clear
+  filters puts it off).
 - **The callsign filter** (`[filter] call=`, `regex=`; IP-rotator's DX
   filter, `data/dxc.html` of ok1hra/IP-rotator: substring any case, or a
   caseless GRegex — its RU/BY preset left the page in 2026-11 at Dan's
