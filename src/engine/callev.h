@@ -51,6 +51,8 @@ typedef struct {
                                         * (output frames from the word's
                                         * first)                             */
   double  lvl, flo, off, dit;          /* dB, dB, Hz in the channel, ms      */
+  double  wsnr;                        /* the window's SNR in 500 Hz (as the
+                                        * text path's spots), NAN = none     */
   double  cl[SKIM_CALLEV_MAXCH];       /* each character's level, dB         */
   double  co[SKIM_CALLEV_MAXCH];       /* … and offset, Hz in the channel    */
   gint32  r0;                          /* first row's frame (from the first) */
@@ -83,8 +85,15 @@ typedef struct {
   char   call[SKIM_CALLEV_MAXCH + 1];
   char   corr[SKIM_CALLEV_MAXCH + 1];  /* the call it corrects ("" = none):
                                         * the same voice read better now     */
-  double snr_db;                       /* the word's level over its floor    */
+  double snr_db;                       /* SNR in 500 Hz (the word's window,
+                                        * wsnr), else its level over its floor */
   double wpm;
+  gboolean caller;                     /* a station heard NOT calling: a caller
+                                        * the frequency's owner worked ("<call>
+                                        * 5NN", "R <call>") or a bare call
+                                        * answering another voice — only with
+                                        * skim_callev_set_callers, never for the
+                                        * feed (2026-12-02, Dan)               */
 } SkimCallevSpot;
 
 typedef void (*SkimCallevSpotFn)(const SkimCallevSpot *s, gpointer user);
@@ -95,6 +104,11 @@ typedef struct _SkimCallev SkimCallev;
  * (skim_callsign_dict_*). */
 SkimCallev *skim_callev_new(SkimCallevPreset preset, SkimCallevSpotFn fn, gpointer user);
 void        skim_callev_free(SkimCallev *x);
+
+/* Also the callers (SkimCallevSpot.caller), each call once a respot window:
+ * one MASTER.SCP knows or read twice. Off by default — the owners' spots
+ * are byte for byte the same either way. */
+void        skim_callev_set_callers(SkimCallev *x, gboolean on);
 
 /* The words that reached it together (one pipeline block: one te), in the
  * order te grows from one call to the next. Takes the words. */

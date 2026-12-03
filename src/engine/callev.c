@@ -80,7 +80,7 @@ static Knobs preset_knobs(SkimCallevPreset p) {
 
 SkimCallevWord *skim_callev_word_new(void) {
   SkimCallevWord *w = g_new0(SkimCallevWord, 1);
-  w->lvl = w->flo = w->off = w->dit = NAN;
+  w->lvl = w->flo = w->off = w->dit = w->wsnr = NAN;
   for (guint i = 0; i < SKIM_CALLEV_MAXCH; i++) { w->cl[i] = w->co[i] = NAN; }
   return w;
 }
@@ -152,6 +152,7 @@ SkimCallevWord *skim_callev_word_parse(const char *l) {
   for (guint i = 0; i < 2 * w->n; i++) { w->cs[i] = (gint32)cs[i]; }
   w->lvl = num(l, "lvl");
   w->flo = num(l, "flo");
+  w->wsnr = num(l, "wsnr");
   w->off = num(l, "off");
   w->dit = num(l, "dit");
   arr(l, "cl", w->cl, SKIM_CALLEV_MAXCH);
@@ -630,6 +631,7 @@ typedef struct {
   int     reads;
   int     voice_of;                    /* −1 = none                          */
   double  spotted;                     /* −1 = never                         */
+  double  cspotted;                    /* as a caller (callers on), −1 = never */
   gboolean superseded;
   Group  *tgroup;                      /* its last l2 group (not owned)      */
 } CallInfo;
@@ -656,6 +658,7 @@ struct _SkimCallev {
   Knobs  K;
   SkimCallevSpotFn fn;
   gpointer user;
+  gboolean callers;                    /* skim_callev_set_callers            */
   GPtrArray *tracks;                   /* Track*                             */
   GPtrArray *recent;                   /* Word*: dedup of a word two slots took */
   double last_te, last_prune;
@@ -711,6 +714,7 @@ static CallInfo *info_of(Track *t, const char *call) {
     c->rtimes = g_array_new(FALSE, FALSE, sizeof(double));
     c->voice_of = -1;
     c->spotted = -1;
+    c->cspotted = -1;
     g_hash_table_insert(t->info, g_strdup(call), c);
   }
   return c;
@@ -825,10 +829,42 @@ static void spot_out(SkimCallev *x, Track *t, const char *key, const char *call,
   s.t = now;                             /* unrounded: a printf rounds them */
   s.hz = vv->f;                          /* as the prototype's round() does */
   g_strlcpy(s.call, call, sizeof s.call);
-  s.snr_db = isfinite(lastp->lvl) && isfinite(w->flo) ? lastp->lvl - w->flo : 0.0;
+  /* SNR in 500 Hz as the text path's spots and CW Skimmer's (the word's
+   * window, wsnr); a bin's level over the floor read 7–9 dB above CW
+   * Skimmer's on the same stations (2026-12-02, Dan: "nevidím slabé
+   * signály") — only where a record has no wsnr */
+  s.snr_db = isfinite(w->wsnr) ? w->wsnr
+           : isfinite(lastp->lvl) && isfinite(w->flo) ? lastp->lvl - w->flo : 0.0;
   s.wpm = isfinite(w->dit) && w->dit > 0 ? rint(1200.0 / w->dit) : 0.0;
   if (x->fn) { x->fn(&s, x->user); }
 }
+
+/* A caller heard (callers on): a call MASTER.SCP knows or read twice on
+ * the track, valid, not this track's owner of late, once a respot window;
+ * at its turn's voice (the owner's when the owner sent it). */
+static void caller_out(SkimCallev *x, Track *t, const char *key, double now, const Piece *lastp,
+                       Voice *v) {
+  if (!x->callers || !x->fn) { return; }
+  CallInfo *c = info_of(t, key);
+  const Knobs *K = &x->K;
+  if (!skim_callsign_is_valid(key) || (!skim_callsign_dict_has(key) && c->reads < 2)) { return; }
+  if (count_within(c->own, now, K->caller_window) > 0) { return; }   /* it runs: the owner's path */
+  if (c->cspotted >= 0 && now - c->cspotted < K->respot) { return; }
+  c->cspotted = now;
+  SkimCallevSpot s;
+  memset(&s, 0, sizeof s);
+  const SkimCallevWord *w = lastp->w->w;
+  s.t = now;
+  s.hz = v->f;
+  g_strlcpy(s.call, key, sizeof s.call);
+  s.snr_db = isfinite(w->wsnr) ? w->wsnr
+           : isfinite(lastp->lvl) && isfinite(w->flo) ? lastp->lvl - w->flo : 0.0;
+  s.wpm = isfinite(w->dit) && w->dit > 0 ? rint(1200.0 / w->dit) : 0.0;
+  s.caller = TRUE;
+  x->fn(&s, x->user);
+}
+
+void skim_callev_set_callers(SkimCallev *x, gboolean on) { x->callers = on; }
 
 typedef struct {
   char key[SKIM_CALLEV_MAXCH + 1];
@@ -895,6 +931,7 @@ static void close_turn(SkimCallev *x, Track *t) {
     if (nxt == K_P || strcmp(prvt, "R") == 0 || strcmp(prvt, "RR") == 0) {
       push_t(c->caller, t_end);        /* "<call> 5NN", "R <call>": a caller */
       push_t(v->runner, t_end);
+      caller_out(x, t, e->key, now, lastp, v);
     } else if (has_m && first && strcmp(e->tok, first) != 0 && lev(e->tok, first) > 2) {
       ;                                /* "TEST <runner> <caller>": glued on   */
     } else if (has_m || prv == K_U) {  /* "TEST <call>", "<call> TEST", "TU <call>" */
@@ -905,6 +942,7 @@ static void close_turn(SkimCallev *x, Track *t) {
                strchr("MUC", t->prev.kinds[strlen(t->prev.kinds) - 1]) &&
                t_first - t->prev.t_end <= K->link_gap) {
       push_t(c->caller, t_end);        /* a bare call answering another voice */
+      caller_out(x, t, e->key, now, lastp, v);
     } else if (only_c && t->has_prev && compat(t->prev.v, v, K) && strchr(t->prev.kinds, K_M) &&
                t_first - t->prev.t_end <= K->link_gap) {
       push_t(c->own, t_end);           /* "CQ TEST" … "<call> <call>"        */

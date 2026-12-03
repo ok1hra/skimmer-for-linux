@@ -82,6 +82,12 @@ static void on_spot(const SkimCallevSpot *s, gpointer user) {
   g_ptr_array_add(g->calls, g_strdup(s->call));
 }
 
+/* the callers marked "c:" */
+static void on_caller(const SkimCallevSpot *s, gpointer user) {
+  Got *g = user;
+  g_ptr_array_add(g->calls, s->caller ? g_strdup_printf("c:%s", s->call) : g_strdup(s->call));
+}
+
 static guint count(const Got *g, const char *call) {
   guint n = 0;
   for (guint i = 0; i < g->calls->len; i++) { n += strcmp(g_ptr_array_index(g->calls, i), call) == 0; }
@@ -153,6 +159,27 @@ static void synthetic(const char *dir) {
   check(count(&got, "VE7AP") == 0, "VE7AP, a caller: never spotted");
   check(count(&got, "K5GN") == 1, "K5GN, the runner: spotted");
   skim_callev_free(x);
+
+  printf("=== the same pileup with the callers on: VE7AP once, as a caller\n");
+  {
+    Got cg = { g_ptr_array_new_with_free_func(g_free) };
+    x = skim_callev_new(SKIM_CALLEV_BALANCED, on_caller, &cg);
+    skim_callev_set_callers(x, TRUE);
+    for (int cyc = 0; cyc < 3; cyc++) {
+      const double c0 = t + 20.0 * cyc;
+      say(x, "TEST", c0, 0, -60);
+      say(x, "K5GN", c0 + 0.5, 0, -60);
+      say(x, "VE7AP", c0 + 2.0, 20, -50);
+      say(x, "VE7AP", c0 + 4.0, 0, -60);
+      say(x, "5NN", c0 + 4.6, 0, -60);
+      say(x, "TU", c0 + 8.0, 20, -50);
+    }
+    say(x, "OK1BR", t + 100, 400, -70);
+    check(count(&cg, "c:VE7AP") == 1 && count(&cg, "VE7AP") == 0, "VE7AP: one caller spot, never an owner's");
+    check(count(&cg, "K5GN") == 1 && count(&cg, "c:K5GN") == 0, "K5GN: the owner's spot only, never a caller's");
+    skim_callev_free(x);
+    g_ptr_array_unref(cg.calls);
+  }
 
   printf("=== a call read once, a rival as likely: it waits\n");
   g_ptr_array_set_size(got.calls, 0);

@@ -283,6 +283,8 @@ struct _SkimPipeline {
   gpointer              station_user;
   SkimPipelineFeedCb    feed_cb;
   gpointer              feed_user;
+  SkimPipelineFeedCb    heard_cb;              /* stations heard not calling */
+  gpointer              heard_user;
   SkimPipelineStationGoneCb gone_cb;
   gpointer                  gone_user;
   SkimPipelineTextCb    text_cb;
@@ -595,6 +597,7 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
     }
     if (on && p->cw_engine == SKIM_CW_ENGINE_V4 && p->cfg.mode == SKIM_PIPELINE_MODE_CW) {
       p->ev = skim_callev_new(pre, ev_spot, p);
+      if (p->heard_cb) { skim_callev_set_callers(p->ev, TRUE); }
       p->ev_batch = g_ptr_array_new_with_free_func((GDestroyNotify)skim_callev_word_free);
       skim_decode_cw_v4_words(TRUE);
     }
@@ -1483,6 +1486,19 @@ static void ev_spot(const SkimCallevSpot *s, gpointer user) {
   SkimStation st;
   memset(&st, 0, sizeof(st));
   g_strlcpy(st.call, s->call, sizeof(st.call));
+  if (s->caller) {                       /* a caller: the page and the archive only */
+    if (!p->heard_cb) { return; }
+    g_strlcpy(st.mode, pipe_mode_str(p), sizeof(st.mode));
+    st.freq_hz = s->hz;
+    st.speed = s->wpm;
+    st.snr_db = s->snr_db;
+    st.snr2_db = st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = NAN;
+    st.score = 1.0;
+    st.cq = FALSE;
+    st.last_heard = st.first_heard = st.heard_us = pipe_now_us(p);
+    p->heard_cb(&st, p->heard_user);
+    return;
+  }
   g_strlcpy(st.mode, pipe_mode_str(p), sizeof(st.mode));
   st.freq_hz = s->hz;
   st.speed = s->wpm;
@@ -1629,6 +1645,16 @@ static void take_text(SkimPipeline *p, guint ix, double sig_hz,
    * (or the dictionary knows it) — and only after it settled. */
   gatelog_cand(p, ix, sig_hz, d, contested, merged);
   if (p->rbn_spots && rbn_gate(p, merged)) { rbn_offer(p, merged); }
+  /* heard, not calling: the RBN gate's own tests but the CQ, for the page */
+  if (p->heard_cb && !merged->cq) {
+    SkimStation h = *merged;
+    h.cq = TRUE;                         /* the gate's other tests, as if calling */
+    const gboolean any = p->cfg.rbn_any_caller;
+    if (!any && rbn_gate(p, &h)) {
+      h.cq = FALSE;
+      p->heard_cb(&h, p->heard_user);
+    }
+  }
 }
 
 static void dispatch_hits_inner(SkimPipeline *p, const IqBlock *b,
@@ -2412,6 +2438,12 @@ void skim_pipeline_tune(SkimPipeline *p, double freq_hz) {
 void skim_pipeline_spot_clicked(SkimPipeline *p, const char *call,
                                 double freq_hz) {
   if (p->tci) { skim_tci_client_spot_clicked(p->tci, call, freq_hz); }
+}
+
+void skim_pipeline_set_heard_cb(SkimPipeline *p, SkimPipelineFeedCb cb, gpointer user) {
+  p->heard_cb = cb;
+  p->heard_user = user;
+  if (p->ev) { skim_callev_set_callers(p->ev, cb != NULL); }
 }
 
 void skim_pipeline_set_spot_cq_only(SkimPipeline *p, gboolean cq_only) {

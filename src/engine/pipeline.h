@@ -221,6 +221,13 @@ void skim_pipeline_set_wall_origin(SkimPipeline *p, gint64 utc_us);
  * rbn_settle_nodict_s), 0 when the feed is off. */
 double skim_pipeline_rbn_settle_nodict(const SkimPipeline *p);
 void skim_pipeline_set_feed_cb(SkimPipeline *p, SkimPipelineFeedCb cb, gpointer user);
+/* A station heard NOT calling (2026-12-02, Dan: for the web page and the
+ * archive only — never a feed): the text path's records with cq FALSE that
+ * would pass the RBN gate but for the CQ (the score, read twice or
+ * MASTER.SCP, no near conflict), and the evidence extractor's callers
+ * (callev.h, turned on by setting this). The operator's filter applies.
+ * Set before skim_pipeline_start. Engine thread; st->cq is FALSE. */
+void skim_pipeline_set_heard_cb(SkimPipeline *p, SkimPipelineFeedCb cb, gpointer user);
 
 /* Connect + start decoding. Blocks for the TCI handshake / the first HPSDR
  * packet. An HPSDR radio streaming to another client fails with
