@@ -145,6 +145,11 @@ the runner's frequency: the held rule's own kind, refused on purpose. The steps 
 held): CW's knobs on window-wide levels 53.5 / 8.9; per-character levels 49.0 / 2.2; voices 20 Hz 51.2 / 4.6;
 the 20 Hz cut 53.5 / 3.8. A 60 or 150 Hz track, own_ratio 1 or 3, link_gap 5 s, vl 12 dB: within a spot.
 
+**20 m, the same 13 hours** (14002–14089 kHz — the recording's edge: JARTS ran mostly 14079–14120, so 321
+strong RBN stations, few of them each hour): strong recall classic 23.4 %, DeepRTTY text 30.2, evidence
+balanced 25.9 %; held 22.5 / 27.9 / 2.4 %; busts 1 / 2 / 0 — the same picture as on 40 m (text − evidence
+4.3 points of strong recall there, 4.6 here).
+
 ## Reproduce
 
 - `SKIM_DCW4_WTAP=words.wtap ionospotter-replay …` (with `SKIM_DCW4_SYNC=1`) writes a band-hour's words and their

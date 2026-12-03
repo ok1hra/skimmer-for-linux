@@ -125,6 +125,12 @@ at a hop of 6.6 s at most), not a better loop.
   but not spotted — the extractor's and the feed's part, for the evidence extractor (plan F7). CPU on one hra2
   thread: classic 26 s (4 % of a core), DeepRTTY 370 s (0.62 of a core; 4394 windows, 1619 pairs, 752 let go by
   the squelch).
+- **The window step** (`rtty_deep_hop`; JARTS 40 m, 21Z, 03Z, 07Z — 281 strong RBN stations; the evidence
+  extractor, balanced): 4 s — strong recall 61.2 %, held 3.4 %, spots a median 4–8 s earlier than at 8 s; 8 s —
+  58.4 %, 3.3 %; 10 s — 58.0 %, 2.5 %, 4 s later. CPU on 10 min of 21Z alone on one hra2 thread (the whole
+  pipeline): 386 s at 4 s (0.64 of a core), 237 s at 8 (0.39), 203 s at 10 (0.34). A shorter step catches an
+  over that falls between two windows (an S&P call): 3 points of recall for 1.6× the CPU. The default stays 8;
+  4 where the CPU is there (one RTTY band, a desktop).
 - **How the CPU came down** (2 min of the same slice, CPU on one thread): both polarities on every pair's first
   window, the pair finder's 3-s hangover — 166 s (471 pairs, 268 that read nothing took half the windows); a 10-s
   hangover — more (the windows run on through silence); the network as the squelch — 130 s; the polarity read
