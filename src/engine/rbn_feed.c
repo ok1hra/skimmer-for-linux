@@ -40,6 +40,15 @@
 #define RECENT_S     600
 #define RECENT_HZ    300.0
 
+/* What one client may hold (the audit of 2026-12-03: a client that sent
+ * 500 MB without a line break grew the process by 500 MB): a line, the
+ * clients at once — from one address too (loopback: the RBN Aggregator and
+ * a proxy, no limit) — and the time to give a call. */
+#define LINE_MAX_B     512
+#define CLIENTS_MAX    64
+#define CLIENTS_PER_IP 8
+#define LOGIN_S        60
+
 typedef struct {
   double   freq_hz;
   gint64   at_us;
@@ -52,6 +61,9 @@ typedef struct {
   GSocket           *sock;                     /* borrowed from conn         */
   GSource           *rx;
   GString           *rxbuf;
+  GSource           *login_to;                 /* LOGIN_S to give a call     */
+  char               ip[64];
+  gboolean           loop;
   char               login[24];                /* empty until logged in      */
 } Client;
 
@@ -88,6 +100,10 @@ static void client_free(gpointer data) {
   if (c->rx) {
     g_source_destroy(c->rx);
     g_source_unref(c->rx);
+  }
+  if (c->login_to) {
+    g_source_destroy(c->login_to);
+    g_source_unref(c->login_to);
   }
   g_io_stream_close(G_IO_STREAM(c->conn), NULL, NULL);
   g_object_unref(c->conn);
@@ -157,6 +173,7 @@ static gboolean client_rx_cb(GSocket *sock, GIOCondition cond, gpointer data) {
     gssize n = g_socket_receive(c->sock, buf, sizeof(buf), NULL, &err);
     if (n > 0) {
       g_string_append_len(c->rxbuf, buf, n);
+      if (c->rxbuf->len > 64 * LINE_MAX_B) { break; }    /* judged below    */
       continue;
     }
     if (n < 0 && g_error_matches(err, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK)) {
@@ -168,6 +185,12 @@ static gboolean client_rx_cb(GSocket *sock, GIOCondition cond, gpointer data) {
     return G_SOURCE_REMOVE;
   }
   SkimRbnFeed *f = c->f;                       /* c dies if client_line drops */
+  /* no line this long ever comes from a real client */
+  const char *first_nl = memchr(c->rxbuf->str, '\n', c->rxbuf->len);
+  if ((first_nl ? (gsize)(first_nl - c->rxbuf->str) : c->rxbuf->len) > LINE_MAX_B) {
+    client_drop(c);
+    return G_SOURCE_REMOVE;
+  }
   char *nl;
   while ((nl = strchr(c->rxbuf->str, '\n')) != NULL) {
     *nl = '\0';
@@ -182,21 +205,58 @@ static gboolean client_rx_cb(GSocket *sock, GIOCondition cond, gpointer data) {
   return G_SOURCE_CONTINUE;
 }
 
+static gboolean login_timeout_cb(gpointer data) {
+  Client *c = data;
+  g_source_unref(c->login_to);                 /* this source ends here      */
+  c->login_to = NULL;
+  if (!c->login[0]) { client_drop(c); }
+  return G_SOURCE_REMOVE;
+}
+
 static gboolean incoming_cb(GSocketService *svc, GSocketConnection *conn,
                             GObject *source, gpointer user) {
   (void)svc; (void)source;
   SkimRbnFeed *f = user;
+  char ip[64] = "";
+  gboolean loop = FALSE;
+  GSocketAddress *ra = g_socket_connection_get_remote_address(conn, NULL);
+  if (G_IS_INET_SOCKET_ADDRESS(ra)) {
+    GInetAddress *a = g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(ra));
+    loop = g_inet_address_get_is_loopback(a);
+    char *t = g_inet_address_to_string(a);
+    g_strlcpy(ip, t, sizeof(ip));
+    g_free(t);
+  }
+  g_clear_object(&ra);
+  guint same = 0;
+  for (guint i = 0; i < f->clients->len; i++) {
+    const Client *o = g_ptr_array_index(f->clients, i);
+    same += strcmp(o->ip, ip) == 0;
+  }
+  if (f->clients->len >= CLIENTS_MAX || (!loop && same >= CLIENTS_PER_IP)) {
+    GSocket *s = g_socket_connection_get_socket(conn);
+    g_socket_set_blocking(s, FALSE);
+    static const char FULL[] = "too many connections - try again later\r\n";
+    g_socket_send(s, FULL, sizeof(FULL) - 1, NULL, NULL);
+    g_io_stream_close(G_IO_STREAM(conn), NULL, NULL);
+    return TRUE;
+  }
   Client *c = g_new0(Client, 1);
   c->f     = f;
   c->conn  = g_object_ref(conn);
   c->sock  = g_socket_connection_get_socket(conn);
   c->rxbuf = g_string_new(NULL);
+  c->loop  = loop;
+  g_strlcpy(c->ip, ip, sizeof(c->ip));
   g_socket_set_blocking(c->sock, FALSE);
   g_ptr_array_add(f->clients, c);
   if (!client_send(c, RBN_GREETING RBN_PROMPT)) {
     client_drop(c);
     return TRUE;
   }
+  c->login_to = g_timeout_source_new_seconds(LOGIN_S);
+  g_source_set_callback(c->login_to, login_timeout_cb, c, NULL);
+  g_source_attach(c->login_to, f->ctx);
   c->rx = g_socket_create_source(c->sock, G_IO_IN | G_IO_HUP | G_IO_ERR, NULL);
   g_source_set_callback(c->rx, G_SOURCE_FUNC(client_rx_cb), c, NULL);
   g_source_attach(c->rx, f->ctx);

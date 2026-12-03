@@ -128,8 +128,50 @@ echo "  feed: ${sett:-no SETT answer}"
 [[ $sett == "SETT: vlNormal 7000.0-7091.0,14000.0-14091.0" ]]
 check "SKIMMER/SETT: both bands, 91/96 of the rate around each centre, ascending" $?
 
+# ---- the manager: an address in settings_from AND the password (manager.c) -------------
+M=http://127.0.0.1:$HTTP
+m0=$(curl -s "$M/api/manager")
+l0=$(curl -s -w ' %{http_code}' "$M/api/log")
+[[ $m0 == '{"may":true,"set":false,"in":false,"setup_file":"'*manager-setup.code'"}' && $l0 == *"sign in as the manager first"*403 ]]
+check "manager: no password yet — the log refused (403), the setup code's file named" $?
+SC=$(cat "$T/state/ionospotter/manager-setup.code" 2>/dev/null)
+grep -q "manager: no password yet .* the setup code $SC " "$T/log"; check "log: the setup code" $?
+w0=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $M" -d 'action=set&code=AAAAA-BBBBB&password=gate-secret' "$M/api/manager")
+w1=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -d "action=set&code=$SC&password=gate-secret" "$M/api/manager")
+w2=$(curl -s -c "$T/jar" -H "Origin: $M" -d "action=set&code=$SC&password=gate-secret" "$M/api/manager")
+[[ $w0 == 403 && $w1 == 403 && $w2 == '{"in":true}' && $(stat -c %a "$T/state/ionospotter/manager.pw") == 600 &&
+   ! -e $T/state/ionospotter/manager-setup.code ]]
+check "manager: a wrong code and another page refused, the code sets the password (0600), the code gone" $?
+[[ $(curl -s -b "$T/jar" "$M/api/manager") == '{"may":true,"set":true,"in":true}' ]]; check "manager: signed in" $?
+[[ $(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: cross-site' "$M/api/config") == 403 &&
+   $(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: same-origin' "$M/api/config") == 200 ]]
+check "manager: another site's request refused (Sec-Fetch-Site), the page's own served" $?
+big=$(head -c 2000000 /dev/zero | curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' -H "Origin: $M" --data-binary @- "$M/api/config")
+gb=$(curl -s -o /dev/null -w '%{http_code}' -X GET -d 'x=1' "$M/status.json")
+ch=$(curl -s -o /dev/null -w '%{http_code}' -H 'Transfer-Encoding: chunked' -H "Origin: $M" -d 'call=OK1ABC' "$M/api/visitor")
+nb=$(head -c 300 /dev/zero | curl -s -o /dev/null -w '%{http_code}' -H "Origin: $M" --data-binary @- "$M/api/visitor")
+[[ $big == 413 && $gb == 413 && $ch == 411 && $nb == 413 ]]
+check "web: bodies judged by their length before they are read (2 MB 413, a GET's 413, chunked 411, 300 B sign-in 413)" $?
+tl=$(python3 - "$FEED" <<'PY'
+import socket,sys,time
+s=socket.create_connection(("127.0.0.1",int(sys.argv[1]))); s.settimeout(3); s.recv(200)
+try:
+    s.sendall(b"A"*4000)
+    time.sleep(0.5)
+    print("closed" if s.recv(100)==b"" else "open")
+except (ConnectionResetError, BrokenPipeError): print("closed")
+except socket.timeout: print("open")
+PY
+)
+[[ $tl == closed ]]; check "telnet feed: a 4000-byte line drops the client" $?
+# a page's burst of requests: each connection counts only until it is answered
+# (from this machine's LAN address where it has one: loopback has no limit)
+LANIP=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -m1 -E '^[0-9]+\.' || true)
+BU=http://${LANIP:-127.0.0.1}:$HTTP
+burst=$(for _ in $(seq 60); do curl -s -o /dev/null -w '%{http_code}\n' "$BU/api/visitor"; done | sort | uniq -c | tr -s ' ')
+[[ $burst == " 60 200" ]]; check "web: 60 requests one after another all answered ($burst)" $?
 sleep 1.5                                    # the status snapshot is 1 Hz
-json=$(curl -s "http://127.0.0.1:$HTTP/status.json" || true)
+json=$(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json" || true)
 py() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print($1)" "$json" 2>/dev/null; }
 [[ $(py 'd["streaming"]') == True ]]; check "status: streaming" $?
 [[ $(py 'd["radio"]') == *mock* ]]; check "status: the radio is the mock" $?
@@ -188,10 +230,10 @@ stj=$(curl -s "http://127.0.0.1:$HTTP/stats.json?hours=6")
 # (rtty: null until a minute with RTTY was recorded, and then never on 20m)
 [[ $(python3 -c "import json,sys; d=json.loads(sys.argv[1]); r=d['rtty']; print(d['bands'], d['n'], d['step_min'], r is None or all(v is None for v in r['spots']['20m']), len(d['cw']['spots']['20m']), sorted(d['global']), d['ft8'] is None or len(d['ft8']['active']['40m']), 'js8' in d and (d['js8'] is None or len(d['js8']['active']['40m'])))" "$stj" 2>&1) == "['20m', '40m'] 360 1 True 360 ['clients', 'cpu', 'cpu_cw', 'cpu_helpers', 'cpu_rtty', 'cpu_temp', 'digi_drop', 'ft8_skip', 'js8_skip', 'lost', 'pipe_drop', 'radio', 'rp_clip1', 'rp_clip2', 'rp_load', 'rp_mbps_a', 'rp_mbps_b', 'rp_ovf', 'rp_peak1', 'rp_peak2', 'rp_temp', 'streaming', 'v4_late'] "*" "* ]]
 check "web: stats.json (6 h, both bands, the global series, the helpers' CPU, FT8, JS8, the losses)" $?
-[[ $(curl -s "http://127.0.0.1:$HTTP/api/log") == '[{"t":'*'"text":"ionospotter '* ]]; check "web: the log" $?
-[[ $(curl -s -o /dev/null -w '%{http_code}' --path-as-is "http://127.0.0.1:$HTTP/../headless.ini") == 404 ]]
+[[ $(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/api/log") == '[{"t":'*'"text":"ionospotter '* ]]; check "web: the log" $?
+[[ $(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' --path-as-is "http://127.0.0.1:$HTTP/../headless.ini") == 404 ]]
 check "web: no path out of the page" $?
-spj=$(curl -s "http://127.0.0.1:$HTTP/api/spots?minutes=10")
+spj=$(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/api/spots?minutes=10")
 [[ $(python3 -c "import json,sys; d=json.loads(sys.argv[1]); s=[x for x in d['spots'] if x['call']=='OK1MCK']; print(d['minutes'], bool(s) and s[0]['band'] in ('20m','40m') and s[0]['mode']=='CW' and s[0]['src']=='')" "$spj" 2>&1) == "10 True" ]]
 check "web: /api/spots — the feed's spots, each with its band, made here" $?
 out=$("$HL" --find-spotters 2>&1)
@@ -205,12 +247,12 @@ grep -q "decode: DeepCW asked for, not available (no model at" "$T/log"
 check "log: DeepCW asked for, not available, why" $?
 
 # ---- the DeepCW model from the web page: the bad mirror is refused -------------------
-code=$(curl -s -o "$T/r.json" -w '%{http_code}' -H "Origin: http://evil.example" -X POST "http://127.0.0.1:$HTTP/api/deepcw")
+code=$(curl -s -b "$T/jar" -o "$T/r.json" -w '%{http_code}' -H "Origin: http://evil.example" -X POST "http://127.0.0.1:$HTTP/api/deepcw")
 [[ $code == 403 ]]; check "web: a page from another origin may not fetch the model (403)" $?
-[[ $(curl -s -X POST "http://127.0.0.1:$HTTP/api/deepcw") == '{"ok":true,"state":"running"}' ]]
+[[ $(curl -s -b "$T/jar" -X POST "http://127.0.0.1:$HTTP/api/deepcw") == '{"ok":true,"state":"running"}' ]]
 check "web: the model fetch starts" $?
 for _ in $(seq 50); do                       # (the snapshot is 1 Hz)
-  st=$(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; f=json.load(sys.stdin)['deepcw']['fetch']; print(f['state'], f['error'])" 2>/dev/null)
+  st=$(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; f=json.load(sys.stdin)['deepcw']['fetch']; print(f['state'], f['error'])" 2>/dev/null)
   [[ $st == running* || $st == idle* ]] || break; sleep 0.2
 done
 [[ $st == "failed model.onnx.json: sha256 "*"not installed" && ! -e $T/data/ionospotter/models ]]
@@ -218,8 +260,8 @@ check "web: a file that is not the pinned one is refused, nothing installed ($st
 
 # ---- settings: read, refuse, save + restart, restore -----------------------------
 U=http://127.0.0.1:$HTTP
-started() { curl -s "$U/status.json" | python3 -c "import json,sys; print(json.load(sys.stdin)['started_us'])" 2>/dev/null || echo -1; }
-nbands() { curl -s "$U/status.json" | python3 -c "import json,sys; print(len(json.load(sys.stdin)['bands']))" 2>/dev/null || echo -1; }
+started() { curl -s -b "$T/jar" "$U/status.json" | python3 -c "import json,sys; print(json.load(sys.stdin)['started_us'])" 2>/dev/null || echo -1; }
+nbands() { curl -s -b "$T/jar" "$U/status.json" | python3 -c "import json,sys; print(len(json.load(sys.stdin)['bands']))" 2>/dev/null || echo -1; }
 restarted() {  # wait for a new start: started_us moves on
   local before=$1
   for _ in $(seq 40); do
@@ -228,33 +270,33 @@ restarted() {  # wait for a new start: started_us moves on
   done
   return 1
 }
-cj=$(curl -s "$U/api/config")
+cj=$(curl -s -b "$T/jar" "$U/api/config")
 [[ $(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d['may_change'], len(d['bands']), d['values']['feed.port'], d['readonly'].get('feed.settle_nodict_s'))" "$cj") == "True 2 $FEED 0" ]]
 check "settings: read (may change from 127.0.0.1, bands, values, the read-only rest)" $?
-code=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -d 'feed.call=X' "$U/api/config")
+code=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -d 'feed.call=X' "$U/api/config")
 [[ $code == 403 ]]; check "settings: a page from another origin is refused (403)" $?
 before=$(md5sum < "$T/headless.ini")
-code=$(curl -s -o "$T/r.json" -w '%{http_code}' --data-urlencode 'bands=20m=14045500 psk' "$U/api/config")
+code=$(curl -s -b "$T/jar" -o "$T/r.json" -w '%{http_code}' --data-urlencode 'bands=20m=14045500 psk' "$U/api/config")
 [[ $code == 400 && $(md5sum < "$T/headless.ini") == "$before" ]] && grep -q psk "$T/r.json"
 check "settings: a bad band is refused (400, the reason, the file untouched)" $?
-rcode=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: evil.example:$HTTP" -H "Origin: http://evil.example:$HTTP" \
+rcode=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' -H "Host: evil.example:$HTTP" -H "Origin: http://evil.example:$HTTP" \
         --data-urlencode 'feed.call=EVIL' "$U/api/config")
 [[ $rcode == 403 ]]; check "settings: a page under another name pointed here (DNS rebinding) may not post (403)" $?
 # the page's picture: the block diagram until one is uploaded; PNG/JPEG/
 # WebP/GIF only (never SVG), from a manager only, removed again
-b0=$(curl -s "$U/api/banner")
-bt=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$U/banner.img")
+b0=$(curl -s -b "$T/jar" "$U/api/banner")
+bt=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code} %{content_type}' "$U/banner.img")
 printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' > "$T/pic.png"; printf '<svg onload="x()"/>' > "$T/pic.svg"
-bup=$(curl -s -H "Origin: $U" --data-binary @"$T/pic.png" "$U/api/banner")
-bt2=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$U/banner.img")
-bsv=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" --data-binary @"$T/pic.svg" "$U/api/banner")
-bev=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: evil.example:$HTTP" --data-binary @"$T/pic.png" "$U/api/banner")
-brm=$(curl -s -H "Origin: $U" -X POST "$U/api/banner?remove=1")
+bup=$(curl -s -b "$T/jar" -H "Origin: $U" --data-binary @"$T/pic.png" "$U/api/banner")
+bt2=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code} %{content_type}' "$U/banner.img")
+bsv=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' -H "Origin: $U" --data-binary @"$T/pic.svg" "$U/api/banner")
+bev=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' -H "Host: evil.example:$HTTP" --data-binary @"$T/pic.png" "$U/api/banner")
+brm=$(curl -s -b "$T/jar" -H "Origin: $U" -X POST "$U/api/banner?remove=1")
 [[ $b0 == *'"own":false'* && $bt == "200 image/svg+xml" && $bup == *'"own":true'* && $bt2 == "200 image/png" &&
    $bsv == 415 && $bev == 403 && $brm == *'"own":false'* ]]
 check "the page's picture: the diagram, a PNG uploaded and served, an SVG refused (415), another Host 403, removed" $?
 u0=$(started)
-code=$(curl -s -o "$T/r.json" -w '%{http_code}' -H "Origin: $U" \
+code=$(curl -s -b "$T/jar" -o "$T/r.json" -w '%{http_code}' -H "Origin: $U" \
        --data-urlencode $'bands=20m=14045500\n40m=7045500 cw:v2,rtty\n17m=18113500' "$U/api/config")
 [[ $code == 200 ]] && grep -q '"restart":true' "$T/r.json"; check "settings: saved (200, restart)" $?
 restarted "$u0"; check "settings: the skimmer restarted itself (exec, no supervisor)" $?
@@ -262,11 +304,16 @@ restarted "$u0"; check "settings: the skimmer restarted itself (exec, no supervi
 bak=$(cd "$T" && ls headless.ini.bak-* 2>/dev/null | head -1)
 [[ -n $bak ]] && ! grep -q 17m "$T/$bak"; check "settings: the previous file kept as $bak" $?
 u0=$(started)
-code=$(curl -s -o /dev/null -w '%{http_code}' --data-urlencode "name=$bak" "$U/api/rollback")
+code=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' --data-urlencode "name=$bak" "$U/api/rollback")
 [[ $code == 200 ]] && restarted "$u0" && [[ $(nbands) == 2 ]]
 check "settings: restoring it puts 2 bands back (restart)" $?
-code=$(curl -s -o /dev/null -w '%{http_code}' --data-urlencode "name=../../headless.ini" "$U/api/rollback")
+code=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' --data-urlencode "name=../../headless.ini" "$U/api/rollback")
 [[ $code == 400 ]]; check "settings: restore refuses a name that is no backup" $?
+
+# wrong passwords: five a minute from one address, then 429 even for the right one
+wp=$(for _ in 1 2 3 4 5 6; do curl -s -o /dev/null -w '%{http_code} ' -H "Origin: $U" -d 'action=login&password=nope-nope' "$U/api/manager"; done)
+rp=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -d 'action=login&password=gate-secret' "$U/api/manager")
+[[ $wp == "403 403 403 403 403 429 " && $rp == 429 ]]; check "manager: five wrong passwords a minute, then 429 ($wp$rp)" $?
 
 kill -TERM "$PID"
 rc=0; wait "$PID" || rc=$?
@@ -419,6 +466,10 @@ settle_nodict_s=0
 console_s=0
 http_port=$H4
 EOF
+# the manager's password from the console, before the start (no setup code then)
+spw=$(printf 'gate-secret-4\n' | XDG_STATE_HOME=$T/state4 "$HL" --set-password 2>&1)
+[[ $spw == *"password is set"* && -f $T/state4/ionospotter/manager.pw && ! -e $T/state4/ionospotter/manager-setup.code ]]
+check "--set-password: from stdin, no setup code left" $?
 XDG_STATE_HOME=$T/state4 "$HL" --config "$T/v4.ini" > "$T/v4.log" 2>&1 &
 P4=$!
 g4= partial=
@@ -452,7 +503,8 @@ check "v4: the compute check measured, a capacity, need 2 × 150 (no history), a
 [[ -f $T/state4/ionospotter/v4-bench.ini ]]; check "v4: the measurement cached in the state dir" $?
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -X POST "http://127.0.0.1:$H4/api/v4bench")
 [[ $code == 403 ]]; check "v4: /api/v4bench refused from another origin" $?
-[[ $(curl -s -X POST "http://127.0.0.1:$H4/api/v4bench") == '{"ok":true,"state":"running","started":'* ]]
+curl -s -c "$T/jar4" -H "Origin: http://127.0.0.1:$H4" -d 'action=login&password=gate-secret-4' "http://127.0.0.1:$H4/api/manager" > /dev/null
+[[ $(curl -s -b "$T/jar4" -X POST "http://127.0.0.1:$H4/api/v4bench") == '{"ok":true,"state":"running","started":'* ]]
 check "v4: /api/v4bench measures again for a manager" $?
 grep -q "decode: CW v4 (DeepCW v2 narrow) on " "$T/v4.log"; check "v4: the log names what runs" $?
 kill $P4 2>/dev/null; wait $P4 2>/dev/null

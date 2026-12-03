@@ -1,6 +1,9 @@
 /* update.c — see update.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "update.h"
 
+#include "minisign.h"
+#include "release_keys.h"
+
 #include <curl/curl.h>
 #include <dirent.h>
 #include <errno.h>
@@ -189,6 +192,11 @@ gboolean skim_hd_update_parse_release(const char *body, gsize len, SkimHdRelease
     g_strlcpy(r->version, r->tag + 1, sizeof(r->version));
     g_snprintf(r->asset_name, sizeof(r->asset_name), "ionospotter-%s-x86_64.AppImage",
                r->version);
+    char *sig_name = g_strconcat(r->asset_name, ".minisig", NULL);
+    for (guint i = 0; i < p->n; i++) {
+      if (strcmp(p->assets[i].name, sig_name) == 0) { g_strlcpy(r->sig_url, p->assets[i].url, sizeof(r->sig_url)); }
+    }
+    g_free(sig_name);
     for (guint i = 0; i < p->n; i++) {
       const Asset *a = &p->assets[i];
       if (strcmp(a->name, r->asset_name) != 0) { continue; }
@@ -581,7 +589,12 @@ static gboolean preflight(const SkimHdUpdateEnv *e, const char *exe, const char 
   char *first = g_strndup(out, strcspn(out, "\n"));
   g_strstrip(first);
   const gboolean vok = st == 0 && strcmp(first, want) == 0;
-  if (!vok) {
+  if (!vok && st == 127) {
+    /* the AppImage's AppRun: the network libraries come from the system
+     * since 0.11 (their security fixes with it), and this one lacks some */
+    g_set_error(error, ERR, 5, "the new version needs libraries this system lacks — %.300s "
+                "(install them, see the README's Install; it is tried again in a day)", first);
+  } else if (!vok) {
     g_set_error(error, ERR, 5, "the new program says \"%.80s\" (exit %d) to --version, "
                 "not \"%s\"", first, st, want);
   }
@@ -661,6 +674,41 @@ static gboolean stage(const SkimHdUpdateEnv *e, const SkimHdRelease *r, gboolean
     ok = FALSE;
   }
   g_checksum_free(g.sum);
+  /* the author's signature (minisign.h): the digest above guards the
+   * download, this its author — a release is installed only if signed with
+   * a key built into this program */
+  if (ok) {
+    Get sg = { .mem = g_byte_array_new(), .cap = 4096 };
+    GError *se = NULL;
+    const char *const *keys = e->release_keys ? e->release_keys : SKIM_RELEASE_KEYS;
+    char *comment = NULL;
+    if (!r->sig_url[0]) {
+      g_set_error(error, ERR, 12, "the release has no signature (%s.minisig) — not installed", r->asset_name);
+      ok = FALSE;
+    } else if (!keys[0]) {
+      g_set_error(error, ERR, 12, "this build knows no release key — it installs nothing by itself");
+      ok = FALSE;
+    } else if (!http_get(e, r->sig_url, FALSE, &sg, &se)) {
+      g_propagate_prefixed_error(error, se, "the signature: ");
+      ok = FALSE;
+      *permanent = FALSE;
+    } else {
+      g_byte_array_append(sg.mem, (const guint8 *)"", 1);
+      if (!skim_minisign_verify_file(part, (const char *)sg.mem->data, keys, &comment, &se)) {
+        g_set_error(error, ERR, 12, "%s: %s — not installed", r->asset_name, se->message);
+        g_clear_error(&se);
+        ok = FALSE;
+      } else if (!strstr(comment, r->asset_name)) {
+        /* minisign's own trusted comment names the file: one signature
+         * cannot be shown again under another version's name */
+        g_set_error(error, ERR, 12, "%s: the signature's trusted comment does not name it (\"%s\") — not installed",
+                    r->asset_name, comment);
+        ok = FALSE;
+      }
+    }
+    g_free(comment);
+    g_byte_array_unref(sg.mem);
+  }
   if (ok && g_chmod(part, 0755) != 0) {
     g_set_error(error, ERR, 9, "%s: %s", part, g_strerror(errno));
     ok = FALSE;

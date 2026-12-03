@@ -3318,7 +3318,65 @@ if (tab === 'status' && document.getElementById('tab-settings')) {
     }).catch(() => {});
   }
 }
+// ---- the manager (manager.c): an address in [web] settings_from AND the password ----------
+async function mgrPost(fields) {
+  const r = await fetch('api/manager', { method: 'POST', body: new URLSearchParams(fields), cache: 'no-store',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  let j = {};
+  try { j = await r.json(); } catch (e) { /* none */ }
+  return { ok: r.ok, ...j };
+}
+function mgrDialog(st) {
+  const d = $('#mgr');
+  $('#mgr-login').hidden = !st.set;
+  $('#mgr-setup').hidden = !!st.set;
+  if (st.setup_file) $('#mgr-setup-file').textContent = st.setup_file;
+  if (!d.open) d.showModal();
+  setTimeout(() => (st.set ? $('#mgr-pw') : $('#mgr-code')).focus(), 0);
+}
+let mgrState = null;
+async function mgrCheck() {
+  try { mgrState = await getJSON('api/manager'); } catch (e) { return; }   // an old IonoSpotter
+  // the button where this address may sign in but has not; with no password yet the
+  // dialog opens by itself — nobody can change anything before one is set
+  $('#mgr-open').hidden = !(mgrState.may && !mgrState.in);
+  if (mgrState.may && !mgrState.in && !mgrState.set) mgrDialog(mgrState);
+}
+on('#mgr-open', 'click', () => { if (mgrState) mgrDialog(mgrState); });
+on('#mgr-close', 'click', () => $('#mgr').close());
+on('#mgr', 'click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+on('#mgr-login', 'submit', async (e) => {
+  e.preventDefault();
+  const err = $('#mgr-login-err');
+  const r = await mgrPost({ action: 'login', password: $('#mgr-pw').value });
+  $('#mgr-pw').value = '';
+  if (!r.ok) { err.hidden = false; err.textContent = r.error || 'not signed in'; return; }
+  location.reload();                     // Settings and Log come with the page itself
+});
+on('#mgr-setup', 'submit', async (e) => {
+  e.preventDefault();
+  const err = $('#mgr-setup-err'), a = $('#mgr-new').value, b = $('#mgr-new2').value;
+  if (a !== b) { err.hidden = false; err.textContent = 'the two passwords differ'; return; }
+  const r = await mgrPost({ action: 'set', code: $('#mgr-code').value, password: a });
+  if (!r.ok) { err.hidden = false; err.textContent = r.error || 'not set'; return; }
+  $('#mgr-new').value = $('#mgr-new2').value = '';
+  location.reload();
+});
+// Settings → System → Manager: never part of the config form (no names, no "unsaved")
+on('.mgr-set', 'input', (e) => e.stopPropagation());
+on('#mgr-change', 'click', async () => {
+  const msg = $('#mgr-chg-msg'), a = $('#mgr-chg').value, b = $('#mgr-chg2').value;
+  msg.className = 'small';
+  if (a !== b) { msg.classList.add('bad'); msg.textContent = 'the two new passwords differ'; return; }
+  const r = await mgrPost({ action: 'set', old: $('#mgr-old').value, password: a });
+  $('#mgr-old').value = $('#mgr-chg').value = $('#mgr-chg2').value = '';
+  if (!r.ok) { msg.classList.add('bad'); msg.textContent = r.error || 'not changed'; return; }
+  msg.textContent = 'changed — other browsers sign in again';
+});
+on('#mgr-out', 'click', async () => { await mgrPost({ action: 'logout' }); location.reload(); });
+
 bannerLoad();
+mgrCheck();
 visitorCheck().then(poll);
 setInterval(poll, 2000);
 

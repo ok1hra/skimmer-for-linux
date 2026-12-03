@@ -74,6 +74,7 @@ typedef struct {
   char   asset_url[512];   /* "" = the release has no such asset               */
   char   sha256[65];       /* the asset's digest, hex; "" = none published     */
   gint64 size;             /* the asset's, -1 = unknown                        */
+  char   sig_url[512];     /* <asset_name>.minisig; "" = not signed            */
 } SkimHdRelease;
 
 /* Reads the API's answer for one release. FALSE = not a release this can
@@ -91,6 +92,9 @@ typedef struct {
   const char   *base_url;     /* NULL = SKIM_HD_UPDATE_API; a file:// one lets
                                * every download be file:// (the gate)          */
   const char   *ca_path;      /* NULL = libcurl's own trust store              */
+  const char *const *release_keys;  /* minisign public keys a release must be
+                               * signed with; NULL = the built-in ones
+                               * (release_keys.h) — the gate passes its own    */
   GCancellable *cancel;       /* NULL = not cancellable                        */
   gint64      (*now_s)(gpointer user);   /* NULL = the wall clock             */
   gpointer      now_user;

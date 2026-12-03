@@ -219,6 +219,7 @@ static void visit_free(gpointer p) {
 static void dwell_add(Visit *s, const char *key, gint64 secs) {
   if (!key || secs <= 0) { return; }
   gint64 *t = g_hash_table_lookup(s->dwell, key);
+  if (!t && g_hash_table_size(s->dwell) >= SKIM_VIS_DWELL_MAX) { return; }
   if (!t) {
     t = g_new0(gint64, 1);
     g_hash_table_insert(s->dwell, g_strdup(key), t);
@@ -312,6 +313,9 @@ const char *skim_hd_visitors_path(const SkimHdVisitors *v) { return v->log; }
 static Visit *visit_of(SkimHdVisitors *v, const char *token, const char *call, const char *addr,
                        const char *fwd, gint64 now) {
   Visit *s = g_hash_table_lookup(v->visits, token);
+  if (!s && g_hash_table_size(v->visits) >= SKIM_VIS_OPEN_MAX) {
+    return NULL;                       /* a flood of sign-ins: served, not kept */
+  }
   if (!s) {
     s = g_new0(Visit, 1);
     g_strlcpy(s->call, call, sizeof(s->call));

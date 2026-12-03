@@ -39,6 +39,8 @@ G_BEGIN_DECLS
 #define SKIM_VIS_FAILS_MIN   30         /* refused sign-ins logged a minute at most      */
 #define SKIM_VIS_ROLL_BYTES  (5 * 1024 * 1024)
 #define SKIM_VIS_CALL_MAX    15
+#define SKIM_VIS_OPEN_MAX    5000       /* visits kept open at once (memory)              */
+#define SKIM_VIS_DWELL_MAX   200        /* frequencies kept a visit                       */
 
 typedef struct _SkimHdVisitors SkimHdVisitors;
 

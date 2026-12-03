@@ -26,7 +26,11 @@ typedef char *(*SkimHdDiscoveryInfo)(gpointer user);
 
 /* Answer requests on the default main context. NULL + error when the port
  * cannot be bound. */
+/* allow: the addresses (address/bits) a question is answered for; NULL =
+ * the private networks (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16,
+ * 100.64/10) — never the internet (the audit of 2026-12-03). */
 SkimHdDiscovery *skim_hd_discovery_new(SkimHdDiscoveryInfo info, gpointer user,
+                                       const char *const *allow,
                                        GError **error);
 void             skim_hd_discovery_free(SkimHdDiscovery *d);
 

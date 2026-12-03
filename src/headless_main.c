@@ -93,6 +93,7 @@
 #include "headless/rp_manage.h"
 #include "headless/ppm_rbn.h"
 #include "headless/visitors.h"
+#include "headless/manager.h"
 #include "headless/web.h"
 #include "engine/callsign.h"
 #include "engine/decode_deepcw.h"
@@ -248,6 +249,7 @@ typedef struct {
   SkimHdGovernor *gov_fpga;    /* [thermal] fpga_limit_c: the same guard on the
                                 * Red Pitaya's FPGA °C (its own instance)     */
   SkimHdVisitors *vis;         /* [visitors]: sign-in and the visitors' log   */
+  SkimHdManager  *mgr;         /* the manager's password (manager.h)          */
   SkimHdArchive *archive;      /* [archive]: every spot, a file a day; NULL   */
   SkimHdWaterfall *wf;         /* the page's waterfall (idle while unwatched) */
   SkimHdWspr *wspr;            /* [wspr]: WSPR decoded beside; NULL = off     */
@@ -2005,11 +2007,18 @@ static char *status_public(const char *full, gboolean outside) {
       "\"\\1\":null" },
     /* CW v4's load and the compute check: machine readings too */
     { "\"v4\":\\{[^{}]*\\}", "\"v4\":null" },
-    { "\"(host|addr|model|dir|rmem_command)\":\"(?:[^\"\\\\]|\\\\.)*\"", "\"\\1\":\"\"" },
+    /* any key that names a host, an address or a directory (b_host, peer
+     * addr, archive_dir …), not only the ones there were when written */
+    { "\"([a-z0-9_]*(?:host|addr|dir)|model|rmem_command)\":\"(?:[^\"\\\\]|\\\\.)*\"", "\"\\1\":\"\"" },
     { "\"switches\":\\{[^{}]*\\}", "\"switches\":{}" },
     /* the locator as its square only: six characters are nearly an address */
     { "\"locator\":\"([A-Z]{2}[0-9]{2})[A-Z]*\"", "\"locator\":\"\\1\"" },
     { "\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?\\b", "(address)" },
+    /* IPv6: "::" in it, or four groups at least (a time has two colons) */
+    { "(?<![\\w:.])(?=[0-9A-Fa-f:]*::|(?:[0-9A-Fa-f]{1,4}:){3})(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:%[\\w.]+)?(?![\\w:])",
+      "(address)" },
+    /* a LAN name (rp-f08908.local, nas.lan) */
+    { "\\b[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.(?:local|lan|home|internal|localdomain|home\\.arpa)\\b", "(host)" },
     { "(?<![\\w.])/(?:home|root|var|tmp|etc|usr|srv|mnt|opt|run|media)/[^\"\\s,;)]*", "(path)" },
   };
   char *out = g_strdup(full);
@@ -3507,7 +3516,7 @@ int main(int argc, char **argv) {
   char *cfg = NULL;
   gboolean list_switches = FALSE, check_config = FALSE, fetch_model = FALSE;
   gboolean install_service = FALSE, uninstall_service = FALSE, find_radios = FALSE;
-  gboolean find_spotters = FALSE, version = FALSE;
+  gboolean find_spotters = FALSE, version = FALSE, set_password = FALSE;
   char *rp_cmd = NULL;
   GOptionEntry opts[] = {
     { "config", 'c', 0, G_OPTION_ARG_FILENAME, &cfg,
@@ -3547,6 +3556,10 @@ int main(int argc, char **argv) {
     { "install-service", 0, 0, G_OPTION_ARG_NONE, &install_service,
       "Write a systemd user service that runs this program (with --config, "
       "that config) and exit — it starts nothing; the next steps are printed", NULL },
+    { "set-password", 0, 0, G_OPTION_ARG_NONE, &set_password,
+      "Set the web page's manager password (Settings, Log, every change) from stdin — twice "
+      "without echo on a terminal — and exit; a running IonoSpotter takes it at once",
+      NULL },
     { "uninstall-service", 0, 0, G_OPTION_ARG_NONE, &uninstall_service,
       "Stop and remove that service and exit (the config stays)", NULL },
     { "list-switches", 0, 0, G_OPTION_ARG_NONE, &list_switches,
@@ -3579,6 +3592,12 @@ int main(int argc, char **argv) {
   if (list_switches) {
     skim_switches_print_known();
     return 0;
+  }
+  if (set_password) {
+    char *sdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
+    const int rc = skim_hd_manager_set_password_cli(sdir);
+    g_free(sdir);
+    return rc;
   }
   if (fetch_model) { return fetch_model_cli(); }
   if (find_radios) { return find_radios_cli(); }
@@ -4378,6 +4397,22 @@ int main(int argc, char **argv) {
       }
       /* free_from also says who is at home (sees CPU, temperature, lost) */
       skim_hd_web_set_visitors(web, h->vis, (const char *const *)c->visitors_free);
+      /* the manager: an address in settings_from AND the password */
+      char *mdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
+      h->mgr = skim_hd_manager_new(mdir, &err);
+      g_free(mdir);
+      if (!h->mgr) {
+        g_warning("manager: %s — nobody may change the settings from the page", err->message);
+        g_clear_error(&err);
+      } else {
+        skim_hd_web_set_manager(web, h->mgr);
+        if (skim_hd_manager_setup_code(h->mgr)) {
+          g_message("manager: no password yet — open the page from %s, Manager, and set one with "
+                    "the setup code %s (also in %s), or run: ionospotter --set-password",
+                    c->settings_from[0] ? c->settings_from[0] : "this machine",
+                    skim_hd_manager_setup_code(h->mgr), skim_hd_manager_setup_path(h->mgr));
+        }
+      }
       /* the page's picture (uploaded from Settings) and its text */
       char *bdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
       g_mkdir_with_parents(bdir, 0700);
@@ -4408,7 +4443,7 @@ int main(int argc, char **argv) {
     }
   }
 
-  h->disco = skim_hd_discovery_new(disco_info, h, &err);
+  h->disco = skim_hd_discovery_new(disco_info, h, NULL, &err);
   if (!h->disco) {
     g_warning("discovery: %s — this spotter will not be found on the LAN", err->message);
     g_clear_error(&err);
@@ -4462,6 +4497,7 @@ int main(int argc, char **argv) {
   g_clear_pointer(&h->pskr, skim_pskr_free);         /* … and what waits, sent once */
   g_clear_pointer(&h->wf, skim_hd_waterfall_free);   /* nothing pushes into it */
   g_clear_pointer(&h->vis, skim_hd_visitors_free);   /* the open visits logged */
+  g_clear_pointer(&h->mgr, skim_hd_manager_free);
   g_clear_pointer(&h->hub, skim_hd_hub_free);     /* nothing pushes any more   */
   for (guint i = 0; i < h->nb; i++) {
     for (guint k = 0; k < M_N; k++) { skim_pipeline_free(h->band[i].dec[k].p); }

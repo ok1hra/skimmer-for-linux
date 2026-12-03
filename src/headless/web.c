@@ -6,14 +6,41 @@
 #include <string.h>
 
 #include "json.h"
+#include "manager.h"
 
 #define WEB_RES "/ionospotter/web"
 
+/* What one client may hold (docs/WEB-SECURITY.md, the audit of 2026-12-03:
+ * the server read any body whole before looking at it, kept half-open
+ * connections for ever, and let anyone take every waterfall seat). */
+#define CONN_MAX        1024      /* connections at once                    */
+#define CONN_PER_IP     24        /* … from one address (loopback: no limit) */
+#define CONN_HEAD_S     15        /* a request read whole within this       */
+#define CONN_LIFE_S     120       /* any answer out within this (not a WS)  */
+#define WS_PER_IP       3         /* waterfall sockets from one address     */
+#define BODY_MAX        (1u << 20)   /* a manager's form                    */
+#define BODY_VISITOR    256
+#define BODY_MANAGER    1024
+#define BANNER_MAX      (4u << 20)
+
+typedef struct {
+  GSocketConnection *c;
+  char              *ip;
+  gint64             at;           /* monotonic µs, accepted                 */
+  gboolean           read, ws, loop, cut;
+} Conn;
+
 struct _SkimHdWeb {
   SoupServer    *srv;
+  GSocketService *svc;
+  GHashTable    *conns;                /* "ip|port" → Conn                   */
+  GHashTable    *per_ip;               /* ip → guint (connections, boxed)    */
+  GHashTable    *ws_ip;                /* ip → guint (waterfall sockets)     */
+  guint          sweep;
   GPtrArray     *nets;                 /* GInetAddressMask                   */
   SkimHdWebHooks hooks;
   SkimHdVisitors *vis;                 /* sign-in on; NULL = off             */
+  SkimHdManager *mgr;                  /* the manager's password; NULL = none may manage */
   GPtrArray     *free_nets;            /* [visitors] free_from               */
   char          *banner_dir;           /* the page's picture: <dir>/banner.img */
   char          *banner_text;          /* [page] banner_text                 */
@@ -70,7 +97,7 @@ static void reply(SoupServerMessage *msg, guint status, const char *type, char *
 }
 
 static void reply_error(SoupServerMessage *msg, guint status, const char *what) {
-  char *esc = g_strescape(what, NULL);
+  char *esc = skim_json_str(what);                 /* JSON's escapes, UTF-8 kept */
   reply(msg, status, "application/json", g_strdup_printf("{\"error\":\"%s\"}", esc));
   g_free(esc);
 }
@@ -149,15 +176,56 @@ static gboolean host_ok(SoupServerMessage *msg) {
   return ok;
 }
 
-/* May this client manage the skimmer (Settings, Log, the config, POSTs)?
- * Its address in settings_from, not through a proxy, and asking for this
- * machine by an address or its name. */
-static gboolean client_allowed(SkimHdWeb *w, SoupServerMessage *msg) {
+/* May this client sign in as the manager? Its address in settings_from, not
+ * through a proxy, and asking for this machine by an address or its name. */
+static gboolean addr_ok(SkimHdWeb *w, SoupServerMessage *msg) {
   GSocketAddress *sa = soup_server_message_get_remote_address(msg);
   GInetAddress *a = G_IS_INET_SOCKET_ADDRESS(sa)
                         ? g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(sa))
                         : NULL;
   return allowed(w->nets, a) && !via_proxy(msg) && host_ok(msg);
+}
+
+/* A cookie's value by name, or NULL. */
+static char *cookie_named(SoupServerMessage *msg, const char *name) {
+  const char *c = soup_message_headers_get_list(soup_server_message_get_request_headers(msg), "Cookie");
+  if (!c) { return NULL; }
+  char *out = NULL, *pfx = g_strconcat(name, "=", NULL);
+  char **parts = g_strsplit(c, ";", -1);
+  for (char **p = parts; *p && !out; p++) {
+    const char *x = g_strstrip(*p);
+    if (g_str_has_prefix(x, pfx)) { out = g_strdup(x + strlen(pfx)); }
+  }
+  g_strfreev(parts);
+  g_free(pfx);
+  return out;
+}
+
+/* Signed in with the manager's password (a valid skm cookie)? */
+static gboolean session_ok(SkimHdWeb *w, SoupServerMessage *msg) {
+  if (!w->mgr) { return FALSE; }
+  skim_hd_manager_refresh(w->mgr);
+  char *t = cookie_named(msg, SKIM_MGR_COOKIE);
+  const gboolean ok = t && skim_hd_manager_session_ok(w->mgr, t, g_get_real_time() / G_USEC_PER_SEC);
+  g_free(t);
+  return ok;
+}
+
+/* May this client manage the skimmer (Settings, Log, the config, POSTs)?
+ * From an address that may, and signed in with the manager's password. */
+static gboolean client_allowed(SkimHdWeb *w, SoupServerMessage *msg) {
+  return addr_ok(w, msg) && session_ok(w, msg);
+}
+
+/* A browser's request another site made (Sec-Fetch-Site: cross-site or
+ * same-site — a page of another port or name): never one that manages, nor
+ * one of the costly managers' GETs (an <img> on any page opened on this
+ * machine could call the LAN search). A request without the header (curl,
+ * an old browser) is judged by the other rules. */
+static gboolean fetch_foreign(SoupServerMessage *msg) {
+  const char *s = soup_message_headers_get_one(soup_server_message_get_request_headers(msg),
+                                               "Sec-Fetch-Site");
+  return s && strcmp(s, "same-origin") != 0 && strcmp(s, "none") != 0;
 }
 
 /* ---- visitors (visitors.h) ------------------------------------------------------ */
@@ -192,18 +260,7 @@ static char *forwarded_for(SoupServerMessage *msg) {
 }
 
 /* The sign-in cookie's value, or NULL. */
-static char *cookie_token(SoupServerMessage *msg) {
-  const char *c = soup_message_headers_get_list(soup_server_message_get_request_headers(msg), "Cookie");
-  if (!c) { return NULL; }
-  char *out = NULL;
-  char **parts = g_strsplit(c, ";", -1);
-  for (char **p = parts; *p && !out; p++) {
-    const char *x = g_strstrip(*p);
-    if (g_str_has_prefix(x, SKIM_VIS_COOKIE "=")) { out = g_strdup(x + strlen(SKIM_VIS_COOKIE) + 1); }
-  }
-  g_strfreev(parts);
-  return out;
-}
+static char *cookie_token(SoupServerMessage *msg) { return cookie_named(msg, SKIM_VIS_COOKIE); }
 
 /* Is this client at home? A manager, or an address in free_from not
  * through a proxy. */
@@ -243,6 +300,8 @@ static gboolean may_see(SkimHdWeb *w, SoupServerMessage *msg, gboolean admin) {
 static void reply(SoupServerMessage *msg, guint status, const char *type, char *body);
 static void reply_error(SoupServerMessage *msg, guint status, const char *what);
 static const char *origin_refused(SoupServerMessage *msg);
+static gboolean rate_ok(GHashTable *t, const char *ip, guint limit);
+static GHashTable *signin_rate;          /* sign-ins a minute an address (10)  */
 
 /* GET /api/visitor: must this client sign in, and as whom it is. */
 static void visitor_get(SkimHdWeb *w, SoupServerMessage *msg, gboolean admin) {
@@ -289,7 +348,15 @@ static void visitor_post(SkimHdWeb *w, SoupServerMessage *msg, gboolean admin) {
     const char *typed = g_hash_table_lookup(form, "call");
     char call[SKIM_VIS_CALL_MAX + 1];
     const char *bad = NULL;
-    if (!skim_hd_visitor_call_ok(typed, call, &bad)) {
+    if (!signin_rate) { signin_rate = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free); }
+    /* through a proxy every visitor has its address: the proxy's word then
+     * (forged without one, it only splits the count — the 300 in all stay) */
+    char *key = g_strdup_printf("%s|%s", addr, fwd ? fwd : "");
+    const gboolean rate = rate_ok(signin_rate, "*", 300) && rate_ok(signin_rate, key, 10);
+    g_free(key);
+    if (!rate) {
+      reply_error(msg, 429, "too many sign-ins from this address — a minute, please");
+    } else if (!skim_hd_visitor_call_ok(typed, call, &bad)) {
       skim_hd_visitors_failed(w->vis, now, addr, fwd, typed, bad);
       reply_error(msg, SOUP_STATUS_BAD_REQUEST, bad);
     } else {
@@ -310,16 +377,41 @@ static void visitor_post(SkimHdWeb *w, SoupServerMessage *msg, gboolean admin) {
 }
 
 /* What every answer carries: no sniffing, no framing (the settings page
- * must not be clickjacked), nothing loaded from elsewhere. */
+ * must not be clickjacked), nothing loaded from elsewhere — and the page's
+ * sockets only to this server (ws:/wss: of the Host asked for; a Host of
+ * other characters gets 'self' alone). */
 static void harden(SoupServerMessage *msg) {
   SoupMessageHeaders *h = soup_server_message_get_response_headers(msg);
   soup_message_headers_replace(h, "X-Content-Type-Options", "nosniff");
   soup_message_headers_replace(h, "X-Frame-Options", "DENY");
   soup_message_headers_replace(h, "Referrer-Policy", "no-referrer");
-  soup_message_headers_replace(h, "Content-Security-Policy",
+  const char *host = soup_message_headers_get_one(soup_server_message_get_request_headers(msg), "Host");
+  const gboolean clean = host && host[0] && strlen(host) < 256 &&
+                         strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]") ==
+                             strlen(host);
+  char *ws = clean ? g_strdup_printf(" ws://%s wss://%s", host, host) : g_strdup("");
+  char *csp = g_strdup_printf(
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-      "img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self'; "
-      "frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+      "img-src 'self' data: blob:; connect-src 'self'%s; font-src 'self'; "
+      "frame-ancestors 'none'; base-uri 'none'; form-action 'self'", ws);
+  soup_message_headers_replace(h, "Content-Security-Policy", csp);
+  g_free(csp);
+  g_free(ws);
+}
+
+/* At most `limit` events a minute from one address (a table of minute
+ * counts, emptied when it grows past 4096 addresses). */
+typedef struct { gint64 minute; guint n; } Rate;
+static gboolean rate_ok(GHashTable *t, const char *ip, guint limit) {
+  const gint64 minute = g_get_monotonic_time() / (60 * G_USEC_PER_SEC);
+  if (g_hash_table_size(t) > 4096) { g_hash_table_remove_all(t); }
+  Rate *r = g_hash_table_lookup(t, ip);
+  if (!r) {
+    r = g_new0(Rate, 1);
+    g_hash_table_insert(t, g_strdup(ip), r);
+  }
+  if (r->minute != minute) { r->minute = minute; r->n = 0; }
+  return ++r->n <= limit;
 }
 
 /* A browser's Origin — when it sends one — is this page. */
@@ -342,10 +434,12 @@ static const char *origin_refused(SoupServerMessage *msg) {
 /* May this POST change the skimmer? The client's address must be in
  * settings_from, and a browser's Origin — when it sends one — this page. */
 static const char *post_refused(SkimHdWeb *w, SoupServerMessage *msg) {
-  if (!client_allowed(w, msg)) {
+  if (!addr_ok(w, msg)) {
     return "settings are read-only from this address ([web] settings_from; not through a "
            "proxy; the page asked for by this machine's address or name)";
   }
+  if (!session_ok(w, msg)) { return "sign in as the manager first"; }
+  if (fetch_foreign(msg)) { return "a page from another site may not change the settings"; }
   return origin_refused(msg);
 }
 
@@ -355,7 +449,6 @@ static const char *post_refused(SkimHdWeb *w, SoupServerMessage *msg) {
  * script on this origin — 4 MB at most, its kind read from its first bytes),
  * else the built-in block diagram (docs/block-diagram.svg). Public: the
  * sign-in shows it before anyone has signed in, like the page's own files. */
-#define BANNER_MAX (4u << 20)
 static const char *image_kind(const guint8 *d, gsize n) {
   if (n >= 8 && memcmp(d, "\x89PNG\r\n\x1a\n", 8) == 0) { return "image/png"; }
   if (n >= 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF) { return "image/jpeg"; }
@@ -429,6 +522,150 @@ static void banner_post(SkimHdWeb *w, SoupServerMessage *msg, GHashTable *query)
   g_free(p);
 }
 
+/* ---- the manager (manager.h) ------------------------------------------------------ */
+
+static void mgr_cookie(SoupServerMessage *msg, const char *token) {
+  char *ck = token ? g_strdup_printf(SKIM_MGR_COOKIE "=%s; Max-Age=%d; Path=/; HttpOnly; SameSite=Strict",
+                                     token, SKIM_MGR_MAX_AGE_S)
+                   : g_strdup(SKIM_MGR_COOKIE "=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict");
+  soup_message_headers_append(soup_server_message_get_response_headers(msg), "Set-Cookie", ck);
+  g_free(ck);
+}
+
+/* GET /api/manager: may this client sign in as the manager, is a password
+ * set, is it signed in. The setup code's file only to one that may. */
+static void manager_get(SkimHdWeb *w, SoupServerMessage *msg, gboolean admin) {
+  const gboolean may = w->mgr && addr_ok(w, msg);
+  if (w->mgr) { skim_hd_manager_refresh(w->mgr); }
+  GString *o = g_string_new(NULL);
+  g_string_append_printf(o, "{\"may\":%s,\"set\":%s,\"in\":%s", may ? "true" : "false",
+                         w->mgr && skim_hd_manager_has_password(w->mgr) ? "true" : "false",
+                         admin ? "true" : "false");
+  if (may && !skim_hd_manager_has_password(w->mgr)) {
+    char *f = skim_json_str(skim_hd_manager_setup_path(w->mgr));
+    g_string_append_printf(o, ",\"setup_file\":\"%s\"", f);
+    g_free(f);
+  }
+  g_string_append_c(o, '}');
+  reply(msg, SOUP_STATUS_OK, "application/json", g_string_free(o, FALSE));
+}
+
+/* POST /api/manager: action=login (password), logout, set (password; with
+ * no password yet the setup code as code, else old = the current one, from
+ * a signed-in manager). From an address that may manage, this page only. */
+static void manager_post(SkimHdWeb *w, SoupServerMessage *msg) {
+  const char *why = !w->mgr ? "no manager here (the state directory could not be written)"
+                  : !addr_ok(w, msg) ? "not from this address ([web] settings_from; not through a proxy)"
+                  : fetch_foreign(msg) ? "not for another site's page"
+                  : origin_refused(msg);
+  if (why) {
+    reply_error(msg, SOUP_STATUS_FORBIDDEN, why);
+    return;
+  }
+  skim_hd_manager_refresh(w->mgr);
+  GBytes *bytes = soup_message_body_flatten(soup_server_message_get_request_body(msg));
+  char *text = g_strndup(g_bytes_get_data(bytes, NULL), MIN(g_bytes_get_size(bytes), BODY_MANAGER));
+  g_bytes_unref(bytes);
+  GHashTable *form = text[0] ? soup_form_decode(text) : g_hash_table_new(g_str_hash, g_str_equal);
+  memset(text, 0, strlen(text));
+  g_free(text);
+  const char *action = g_hash_table_lookup(form, "action");
+  const char *pw = g_hash_table_lookup(form, "password");
+  const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
+  char *addr = remote_text(msg);
+  if (action && strcmp(action, "logout") == 0) {
+    mgr_cookie(msg, NULL);
+    reply(msg, SOUP_STATUS_OK, "application/json", g_strdup("{\"in\":false}"));
+  } else if (!action || (strcmp(action, "login") != 0 && strcmp(action, "set") != 0)) {
+    reply_error(msg, SOUP_STATUS_BAD_REQUEST, "action: login, logout or set");
+  } else if (!skim_hd_manager_may_try(w->mgr, addr, now)) {
+    reply_error(msg, 429, "too many wrong passwords — try again in a minute");
+  } else if (strcmp(action, "login") == 0) {
+    if (!skim_hd_manager_has_password(w->mgr)) {
+      reply_error(msg, SOUP_STATUS_CONFLICT, "no password set yet");
+    } else if (!skim_hd_manager_check_password(w->mgr, pw)) {
+      skim_hd_manager_failed(w->mgr, addr, now);
+      g_message("manager: a wrong password from %s", addr);
+      reply_error(msg, SOUP_STATUS_FORBIDDEN, "wrong password");
+    } else {
+      char *t = skim_hd_manager_session_new(w->mgr, now);
+      mgr_cookie(msg, t);
+      g_free(t);
+      g_message("manager: signed in from %s", addr);
+      reply(msg, SOUP_STATUS_OK, "application/json", g_strdup("{\"in\":true}"));
+    }
+  } else {                                                       /* set */
+    const gboolean first = !skim_hd_manager_has_password(w->mgr);
+    const gboolean proof = first ? skim_hd_manager_setup_ok(w->mgr, g_hash_table_lookup(form, "code"))
+                                 : session_ok(w, msg) &&
+                                   skim_hd_manager_check_password(w->mgr, g_hash_table_lookup(form, "old"));
+    GError *e = NULL;
+    if (!proof) {
+      skim_hd_manager_failed(w->mgr, addr, now);
+      reply_error(msg, SOUP_STATUS_FORBIDDEN, first ? "wrong setup code" : "wrong password");
+    } else if (!skim_hd_manager_set_password(w->mgr, pw, &e)) {
+      reply_error(msg, SOUP_STATUS_BAD_REQUEST, e->message);
+      g_error_free(e);
+    } else {
+      char *t = skim_hd_manager_session_new(w->mgr, now);
+      mgr_cookie(msg, t);
+      g_free(t);
+      g_message("manager: the password %s from %s", first ? "set" : "changed", addr);
+      reply(msg, SOUP_STATUS_OK, "application/json", g_strdup("{\"in\":true}"));
+    }
+  }
+  /* the password's bytes out of the form before it goes */
+  GHashTableIter it;
+  gpointer k, v;
+  g_hash_table_iter_init(&it, form);
+  while (g_hash_table_iter_next(&it, &k, &v)) {
+    if (v) { memset(v, 0, strlen(v)); }
+  }
+  g_hash_table_unref(form);
+  g_free(addr);
+}
+
+/* Before the body is read (libsoup's early handler): what may come with one,
+ * and how much. A status set here answers without reading it — the audit of
+ * 2026-12-03 sent 1.5 GB to /api/visitor and the process grew by 2.5 GB. */
+static void early(SoupServer *srv, SoupServerMessage *msg, const char *path, GHashTable *query,
+                  gpointer user) {
+  (void)srv; (void)query;
+  SkimHdWeb *w = user;
+  const char *method = soup_server_message_get_method(msg);
+  SoupMessageHeaders *h = soup_server_message_get_request_headers(msg);
+  const SoupEncoding enc = soup_message_headers_get_encoding(h);
+  const goffset len = enc == SOUP_ENCODING_CONTENT_LENGTH ? soup_message_headers_get_content_length(h) : 0;
+  const gboolean body = enc == SOUP_ENCODING_CHUNKED || enc == SOUP_ENCODING_EOF || len > 0;
+  guint st = 0;
+  const char *why = NULL;
+  if (strcmp(method, "POST") != 0) {
+    if (body) { st = SOUP_STATUS_REQUEST_ENTITY_TOO_LARGE; why = "no body here"; }
+  } else if (enc != SOUP_ENCODING_CONTENT_LENGTH && enc != SOUP_ENCODING_NONE) {
+    st = SOUP_STATUS_LENGTH_REQUIRED; why = "a body with its length only";
+  } else {
+    const gboolean open = strcmp(path, "/api/visitor") == 0 || strcmp(path, "/api/manager") == 0;
+    const goffset max = strcmp(path, "/api/visitor") == 0 ? BODY_VISITOR
+                      : strcmp(path, "/api/manager") == 0 ? BODY_MANAGER
+                      : strcmp(path, "/api/banner") == 0  ? BANNER_MAX
+                                                          : BODY_MAX;
+    if (!open && !addr_ok(w, msg)) {
+      st = SOUP_STATUS_FORBIDDEN;
+      why = "settings are read-only from this address ([web] settings_from; not through a proxy; the "
+            "page asked for by this machine's address or name)";
+    } else if (!open && !session_ok(w, msg)) {
+      st = SOUP_STATUS_FORBIDDEN; why = "sign in as the manager first";
+    } else if (len > max) {
+      st = SOUP_STATUS_REQUEST_ENTITY_TOO_LARGE; why = "too large";
+    }
+  }
+  if (st) {
+    soup_message_headers_replace(soup_server_message_get_response_headers(msg), "Connection", "close");
+    harden(msg);
+    reply_error(msg, st, why);
+  }
+}
+
 static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
                     GHashTable *query, gpointer user) {
   (void)srv;
@@ -448,12 +685,20 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
 
   if (get) {
     /* the config, the log and the LAN search (0.8 s on the main loop) are
-     * for those who may manage the skimmer only */
-    if (!admin && (strcmp(path, "/api/config") == 0 || strcmp(path, "/api/log") == 0 ||
-                   strcmp(path, "/api/spotters") == 0 || strcmp(path, "/api/skimsrv") == 0 ||
-                   strcmp(path, "/api/update") == 0 || strcmp(path, "/api/redpitaya") == 0 ||
-                   strcmp(path, "/api/ppm") == 0 || strcmp(path, "/api/radios") == 0)) {
-      reply_error(msg, SOUP_STATUS_FORBIDDEN, "only from an address that may change the settings");
+     * for the signed-in manager only — and never asked for by another site */
+    if (strcmp(path, "/api/config") == 0 || strcmp(path, "/api/log") == 0 ||
+        strcmp(path, "/api/spotters") == 0 || strcmp(path, "/api/skimsrv") == 0 ||
+        strcmp(path, "/api/update") == 0 || strcmp(path, "/api/redpitaya") == 0 ||
+        strcmp(path, "/api/ppm") == 0 || strcmp(path, "/api/radios") == 0) {
+      if (!admin || fetch_foreign(msg)) {
+        reply_error(msg, SOUP_STATUS_FORBIDDEN, !addr_ok(w, msg)
+                    ? "only from an address that may change the settings"
+                    : fetch_foreign(msg) ? "not for another site's page" : "sign in as the manager first");
+        return;
+      }
+    }
+    if (strcmp(path, "/api/manager") == 0) {
+      manager_get(w, msg, admin);
       return;
     }
     if (strcmp(path, "/api/visitor") == 0) {
@@ -518,13 +763,19 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
     if (!serve_static(msg, path, admin)) { reply_error(msg, SOUP_STATUS_NOT_FOUND, "not found"); }
     return;
   }
+  if (post && strcmp(path, "/api/manager") == 0) {
+    manager_post(w, msg);
+    return;
+  }
   if (post && strcmp(path, "/api/banner") == 0) {
     const char *why = post_refused(w, msg);
     if (why) { reply_error(msg, SOUP_STATUS_FORBIDDEN, why); } else { banner_post(w, msg, query); }
     return;
   }
   if (post && strcmp(path, "/api/visitor") == 0) {
-    if (!w->vis) {
+    if (fetch_foreign(msg)) {
+      reply_error(msg, SOUP_STATUS_FORBIDDEN, "not for another site's page");
+    } else if (!w->vis) {
       reply_error(msg, SOUP_STATUS_NOT_FOUND, "no sign-in here");
     } else {
       visitor_post(w, msg, admin);
@@ -568,6 +819,158 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
   reply_error(msg, SOUP_STATUS_METHOD_NOT_ALLOWED, "method not allowed");
 }
 
+/* ---- connections ----------------------------------------------------------------------
+ * Accepted here, not by libsoup's own listener, so that one address cannot
+ * hold them all and a request must arrive whole within CONN_HEAD_S (a
+ * client that sends a header line a minute held its connection for ever). */
+
+static char *conn_key(GSocketAddress *sa) {
+  if (!G_IS_INET_SOCKET_ADDRESS(sa)) { return NULL; }
+  GInetAddress *u = unmapped(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(sa)));
+  char *ip = g_inet_address_to_string(u);
+  char *k = g_strdup_printf("%s|%u", ip, g_inet_socket_address_get_port(G_INET_SOCKET_ADDRESS(sa)));
+  g_free(ip);
+  g_object_unref(u);
+  return k;
+}
+
+static void conn_free(gpointer data) {
+  Conn *c = data;
+  g_object_unref(c->c);
+  g_free(c->ip);
+  g_free(c);
+}
+
+static void per_ip_add(SkimHdWeb *w, const char *ip, int d) {
+  const guint n = GPOINTER_TO_UINT(g_hash_table_lookup(w->per_ip, ip));
+  if (d > 0) {
+    g_hash_table_insert(w->per_ip, g_strdup(ip), GUINT_TO_POINTER(n + 1));
+  } else if (n <= 1) {
+    g_hash_table_remove(w->per_ip, ip);
+  } else {
+    g_hash_table_insert(w->per_ip, g_strdup(ip), GUINT_TO_POINTER(n - 1));
+  }
+}
+
+/* Every second: forget the closed ones, cut the slow ones. */
+static gboolean conn_sweep(gpointer user) {
+  SkimHdWeb *w = user;
+  const gint64 now = g_get_monotonic_time();
+  GHashTableIter it;
+  gpointer k, v;
+  g_hash_table_iter_init(&it, w->conns);
+  while (g_hash_table_iter_next(&it, &k, &v)) {
+    Conn *c = v;
+    GSocket *sock = g_socket_connection_get_socket(c->c);
+    if (g_io_stream_is_closed(G_IO_STREAM(c->c)) || g_socket_is_closed(sock)) {
+      per_ip_add(w, c->ip, -1);
+      g_hash_table_iter_remove(&it);
+      continue;
+    }
+    const gint64 age = (now - c->at) / G_USEC_PER_SEC;
+    if (!c->ws && !c->cut && ((!c->read && age >= CONN_HEAD_S) || age >= CONN_LIFE_S)) {
+      /* libsoup sees its reads and writes fail and lets the connection go */
+      g_socket_shutdown(sock, TRUE, TRUE, NULL);
+      c->cut = TRUE;
+    } else if (c->cut && age >= CONN_LIFE_S + 30) {
+      g_socket_close(sock, NULL);
+    }
+  }
+  return G_SOURCE_CONTINUE;
+}
+
+static gboolean on_incoming(GSocketService *svc, GSocketConnection *sc, GObject *src, gpointer user) {
+  (void)svc; (void)src;
+  SkimHdWeb *w = user;
+  GSocketAddress *ra = g_socket_connection_get_remote_address(sc, NULL);
+  GSocketAddress *la = g_socket_connection_get_local_address(sc, NULL);
+  char *key = ra ? conn_key(ra) : NULL;
+  if (!key || !la) {
+    g_clear_object(&ra);
+    g_clear_object(&la);
+    g_free(key);
+    return TRUE;                                   /* dropped: unref closes it */
+  }
+  GInetAddress *ia = unmapped(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(ra)));
+  const gboolean loop = g_inet_address_get_is_loopback(ia);
+  char *ip = g_inet_address_to_string(ia);
+  g_object_unref(ia);
+  /* a proxy on this machine brings everyone from loopback: it limits them */
+  const guint n_ip = GPOINTER_TO_UINT(g_hash_table_lookup(w->per_ip, ip));
+  if (g_hash_table_size(w->conns) >= CONN_MAX || (!loop && n_ip >= CONN_PER_IP)) {
+    g_io_stream_close(G_IO_STREAM(sc), NULL, NULL);
+  } else {
+    Conn *c = g_new0(Conn, 1);
+    c->c = g_object_ref(sc);
+    c->ip = g_strdup(ip);
+    c->at = g_get_monotonic_time();
+    c->loop = loop;
+    g_hash_table_replace(w->conns, g_strdup(key), c);
+    per_ip_add(w, ip, +1);
+    GError *e = NULL;
+    if (!soup_server_accept_iostream(w->srv, G_IO_STREAM(sc), la, ra, &e)) {
+      g_warning("web: a connection from %s: %s", ip, e->message);
+      g_clear_error(&e);
+      g_io_stream_close(G_IO_STREAM(sc), NULL, NULL);
+    }
+  }
+  g_free(ip);
+  g_free(key);
+  g_object_unref(ra);
+  g_object_unref(la);
+  return TRUE;
+}
+
+/* The request answered (or given up): one request a connection (Connection:
+ * close), so the connection no longer counts — at once, not at the next
+ * sweep (a page's burst of requests would hit CONN_PER_IP otherwise). A
+ * WebSocket counts on in ws_ip. */
+static void on_request_done(SoupServer *srv, SoupServerMessage *msg, gpointer user) {
+  (void)srv;
+  SkimHdWeb *w = user;
+  char *key = conn_key(soup_server_message_get_remote_address(msg));
+  Conn *c = key ? g_hash_table_lookup(w->conns, key) : NULL;
+  if (c) {
+    per_ip_add(w, c->ip, -1);
+    g_hash_table_remove(w->conns, key);
+  }
+  g_free(key);
+}
+
+/* The request is in (headers and body): the CONN_HEAD_S limit is met. */
+static void on_request_read(SoupServer *srv, SoupServerMessage *msg, gpointer user) {
+  (void)srv;
+  SkimHdWeb *w = user;
+  char *key = conn_key(soup_server_message_get_remote_address(msg));
+  Conn *c = key ? g_hash_table_lookup(w->conns, key) : NULL;
+  if (c) { c->read = TRUE; }
+  g_free(key);
+}
+
+typedef struct {
+  SkimHdWeb *w;
+  char      *ip;
+} WsSeat;
+
+static void ws_seat_free(SoupWebsocketConnection *conn, gpointer data) {
+  (void)conn;
+  WsSeat *s = data;
+  const guint n = GPOINTER_TO_UINT(g_hash_table_lookup(s->w->ws_ip, s->ip));
+  if (n <= 1) {
+    g_hash_table_remove(s->w->ws_ip, s->ip);
+  } else {
+    g_hash_table_insert(s->w->ws_ip, g_strdup(s->ip), GUINT_TO_POINTER(n - 1));
+  }
+  g_clear_pointer(&s->ip, g_free);       /* counted once: "closed" comes once */
+}
+
+static void ws_seat_destroy(gpointer data, GClosure *closure) {
+  (void)closure;
+  WsSeat *s = data;
+  g_free(s->ip);
+  g_free(s);
+}
+
 static void ws_waterfall(SoupServer *srv, SoupServerMessage *msg, const char *path,
                          SoupWebsocketConnection *conn, gpointer user) {
   (void)srv; (void)path;
@@ -594,6 +997,31 @@ static void ws_waterfall(SoupServer *srv, SoupServerMessage *msg, const char *pa
     char call[SKIM_VIS_CALL_MAX + 1];
     token = visitor_token(w, msg, call);
   }
+  /* the socket lives on: no longer cut at CONN_LIFE_S */
+  char *key = conn_key(soup_server_message_get_remote_address(msg));
+  Conn *cn = key ? g_hash_table_lookup(w->conns, key) : NULL;
+  if (cn) { cn->ws = TRUE; }
+  g_free(key);
+  /* WS_PER_IP from one address outside (a proxy's visitors by its word):
+   * anyone who types a call must not take every seat */
+  if (!client_local(w, msg, admin)) {
+    char *a = remote_text(msg), *f = forwarded_for(msg);
+    char *ip = g_strdup_printf("%s|%s", a, f ? f : "");
+    g_free(a);
+    g_free(f);
+    const guint n = GPOINTER_TO_UINT(g_hash_table_lookup(w->ws_ip, ip));
+    if (n >= WS_PER_IP) {
+      g_free(ip);
+      g_free(token);
+      soup_websocket_connection_close(conn, SOUP_WEBSOCKET_CLOSE_POLICY_VIOLATION, "busy");
+      return;
+    }
+    g_hash_table_insert(w->ws_ip, g_strdup(ip), GUINT_TO_POINTER(n + 1));
+    WsSeat *seat = g_new0(WsSeat, 1);
+    seat->w = w;
+    seat->ip = ip;
+    g_signal_connect_data(conn, "closed", G_CALLBACK(ws_seat_free), seat, ws_seat_destroy, 0);
+  }
   char *peer = remote_text(msg);
   if (w->hooks.waterfall) {
     w->hooks.waterfall(conn, peer, token, w->hooks.user);
@@ -609,16 +1037,32 @@ SkimHdWeb *skim_hd_web_new(guint16 port, const char *const *settings_from,
   SkimHdWeb *w = g_new0(SkimHdWeb, 1);
   w->hooks = *hooks;
   w->nets = nets_parse(settings_from);
+  w->conns = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, conn_free);
+  w->per_ip = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  w->ws_ip = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
   w->srv = soup_server_new("server-header", "ionospotter", NULL);
+  soup_server_add_early_handler(w->srv, NULL, early, w, NULL);
   soup_server_add_handler(w->srv, NULL, handler, w, NULL);
   /* the waterfall's rows; permessage-deflate is on by default */
   soup_server_add_websocket_handler(w->srv, "/ws/waterfall", NULL, NULL, ws_waterfall, w, NULL);
-  if (!soup_server_listen_all(w->srv, port, 0, error)) {
+  g_signal_connect(w->srv, "request-read", G_CALLBACK(on_request_read), w);
+  g_signal_connect(w->srv, "request-finished", G_CALLBACK(on_request_done), w);
+  g_signal_connect(w->srv, "request-aborted", G_CALLBACK(on_request_done), w);
+  /* both families on one port, as soup_server_listen_all did; a backlog
+   * that a burst of visitors does not overflow */
+  w->svc = g_socket_service_new();
+  g_socket_listener_set_backlog(G_SOCKET_LISTENER(w->svc), 128);
+  if (!g_socket_listener_add_inet_port(G_SOCKET_LISTENER(w->svc), port, NULL, error)) {
     skim_hd_web_free(w);
     return NULL;
   }
+  g_signal_connect(w->svc, "incoming", G_CALLBACK(on_incoming), w);
+  g_socket_service_start(w->svc);
+  w->sweep = g_timeout_add_seconds(1, conn_sweep, w);
   return w;
 }
+
+void skim_hd_web_set_manager(SkimHdWeb *w, SkimHdManager *m) { w->mgr = m; }
 
 void skim_hd_web_set_visitors(SkimHdWeb *w, SkimHdVisitors *v, const char *const *free_from) {
   w->vis = v;
@@ -635,6 +1079,12 @@ void skim_hd_web_set_banner(SkimHdWeb *w, const char *dir, const char *text) {
 
 void skim_hd_web_free(SkimHdWeb *w) {
   if (!w) { return; }
+  if (w->sweep) { g_source_remove(w->sweep); }
+  if (w->svc) {
+    g_socket_service_stop(w->svc);
+    g_socket_listener_close(G_SOCKET_LISTENER(w->svc));
+    g_object_unref(w->svc);
+  }
   g_free(w->banner_dir);
   g_free(w->banner_text);
   if (w->free_nets) { g_ptr_array_unref(w->free_nets); }
@@ -643,5 +1093,8 @@ void skim_hd_web_free(SkimHdWeb *w) {
     g_object_unref(w->srv);
   }
   g_ptr_array_unref(w->nets);
+  g_hash_table_unref(w->conns);
+  g_hash_table_unref(w->per_ip);
+  g_hash_table_unref(w->ws_ip);
   g_free(w);
 }

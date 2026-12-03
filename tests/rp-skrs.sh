@@ -63,6 +63,13 @@ INI
 export XDG_CONFIG_HOME=$T/cfg XDG_DATA_HOME=$T/data XDG_STATE_HOME=$T/state
 export SKIM_SCP_URL=http://127.0.0.1:9/ SKIM_HPSDR_DISCOVER=127.0.0.8:$P
 export SKIM_DISCOVERY_PORT=$((40000 + RANDOM % 5000))
+# the manager's password, set before the start; its session for every call
+# below (they read the manager's status.json and post as the manager)
+mlogin() {  # port jar
+  curl -s -c "$2" -H "Origin: http://127.0.0.1:$1" -d 'action=login&password=gate-secret' \
+    "http://127.0.0.1:$1/api/manager" > /dev/null
+}
+printf 'gate-secret\n' | "$HL" --set-password > /dev/null 2>&1
 "$HL" --config "$T/headless.ini" > "$T/log" 2>&1 &
 PID=$!
 for _ in $(seq 100); do grep -q "radio: streaming" "$T/log" && break; sleep 0.1; done
@@ -73,8 +80,9 @@ s=$(st)
 want="[(1830000, 48000, 1), (3550000, 192000, 1), (7040000, 96000, 1), (7040000, 96000, 2), (10120000, 96000, 1), (14050000, 192000, 2), (18090000, 48000, 1), (21075000, 192000, 1), (24910000, 48000, 1), (28100000, 384000, 1), (50160000, 384000, 1)]"
 [[ $(py '[(x["hz"], x["rate"], x["input"]) for x in d["skrs"]["streams"]]' "$s") == "$want" ]]
 check "the agent: each band at its own rate and input (40m twice, IN1 and IN2)" $?
-sj=$(curl -s "http://127.0.0.1:$HTTP/status.json")
-ph() { curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); b=[x for x in d['bands'] if x['band']=='40m'][0]['phase']; print($1)"; }
+mlogin "$HTTP" "$T/jar"
+sj=$(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json")
+ph() { curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); b=[x for x in d['bands'] if x['band']=='40m'][0]['phase']; print($1)"; }
 [[ $(ph 'b is not None and b["mode"] == "mvdr" and not b["b_missing"] and b["updates"] >= 2') == True ]]
 check "status.json: 40m phased (mvdr, IN2 there, the combiner updating)" $?
 v=$(ph '"%.3f %.1f" % (b["coherence"] or 0, b["drop_db"] or 0)')
@@ -90,11 +98,11 @@ check "instance A answers busy: SKRS holds its slots" $?
 [[ $(py '[x["active"] for x in d["skrs"]["streams"] if x["hz"] == 10120000]' "$(st)") == "[False]" &&
    $(py '[x["active"] for x in d["skrs"]["streams"] if x["hz"] != 10120000] == [True] * 10' "$(st)") == True ]]
 check "30m outside its utc= window: its slot off on the board, the other 10 streams on" $?
-[[ $(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); print([b['paused'] for b in d['bands'] if b['band']=='30m'][0])") == schedule ]]
+[[ $(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); print([b['paused'] for b in d['bands'] if b['band']=='30m'][0])") == schedule ]]
 check "status.json: 30m paused (schedule)" $?
-[[ $(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); r={b['band']: (b['slots'], b['on'], b['why']) for b in d['rp_bands']}; print(r['30m'] == (1, False, 'schedule') and r['40m'] == (2, True, None) and sum(b['on'] for b in d['rp_bands']) == 9)") == True ]]
+[[ $(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); r={b['band']: (b['slots'], b['on'], b['why']) for b in d['rp_bands']}; print(r['30m'] == (1, False, 'schedule') and r['40m'] == (2, True, None) and sum(b['on'] for b in d['rp_bands']) == 9)") == True ]]
 check "status.json rp_bands: 30m's slot off (schedule), 40m two slots on, 9 bands on" $?
-[[ $(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['rmem_max'] == int(open('/proc/sys/net/core/rmem_max').read()) and d['rmem_min'] == 8 << 20 and 'sysctl' in d['rmem_command'])") == True ]]
+[[ $(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['rmem_max'] == int(open('/proc/sys/net/core/rmem_max').read()) and d['rmem_min'] == 8 << 20 and 'sysctl' in d['rmem_command'])") == True ]]
 check "status.json: the UDP buffer (net.core.rmem_max) and the command that sets it" $?
 kill "$PID"; wait "$PID" 2>/dev/null; PID=
 sleep 0.5

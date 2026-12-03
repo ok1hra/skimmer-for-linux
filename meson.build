@@ -33,6 +33,7 @@ fftw3_dep   = dependency('fftw3')             # WDSP fir.c min-phase path (doubl
 threads_dep = dependency('threads')
 curl_dep  = dependency('libcurl', version : '>=7.85')  # MASTER.SCP updater
 soup_dep  = dependency('libsoup-3.0', version : '>=3.0') # the web page
+crypto_dep = dependency('libcrypto', version : '>=3.0')  # the manager's password (scrypt), release signatures (Ed25519, BLAKE2b)
 
 # WDSP subset (FIR designer + resampler) — declares wdsp_dep. VENDOR.md there
 # records provenance and the subset rationale.
@@ -584,9 +585,9 @@ test('peers', ionospotter_peers_test, timeout : 60)
 # The hub's side of the hub ↔ worker link: handshake, int24 IQ, lines, lag.
 ionospotter_hub_test = executable('ionospotter-hub-test',
   ['src/hub_test.c', 'src/headless/hub.c', 'src/headless/config.c', 'src/headless/schedule.c', 'src/headless/dxcc.c', 'src/headless/web.c',
-   'src/headless/visitors.c'],
+   'src/headless/visitors.c', 'src/headless/manager.c'],
   include_directories : [include_directories('src'), engine_inc],
-  dependencies : engine_deps + [soup_dep],
+  dependencies : engine_deps + [soup_dep, crypto_dep],
 )
 test('hub', ionospotter_hub_test, timeout : 60)
 
@@ -753,9 +754,9 @@ test('cpu-ctl', ionospotter_cpu_ctl_test, timeout : 30)
 # The visitors: the callsign check, the signed cookie, visits and what they
 # watched, the refused sign-ins and their cap, the web's sign-in gate.
 ionospotter_visitors_test = executable('ionospotter-visitors-test',
-  ['src/visitors_test.c', 'src/headless/visitors.c', 'src/headless/web.c'],
+  ['src/visitors_test.c', 'src/headless/visitors.c', 'src/headless/web.c', 'src/headless/manager.c'],
   include_directories : [include_directories('src'), engine_inc],
-  dependencies : engine_deps + [soup_dep],
+  dependencies : engine_deps + [soup_dep, crypto_dep],
 )
 test('visitors', ionospotter_visitors_test, timeout : 60)
 
@@ -805,12 +806,21 @@ test('scp-update', ionospotter_scp_test, timeout : 180)
 # size, the preflight's version and config), the install hour, a crash loop
 # rolled back, the rollback asked for.
 ionospotter_update_test = executable('ionospotter-update-test',
-  ['src/update_test.c', 'src/headless/update.c'],
+  ['src/update_test.c', 'src/headless/update.c', 'src/headless/minisign.c', 'src/minisign_testkit.c'],
   include_directories : [include_directories('src'), engine_inc],
-  dependencies : [glib_dep, gio_dep, curl_dep],
+  dependencies : [glib_dep, gio_dep, curl_dep, crypto_dep],
 )
 test('update', ionospotter_update_test,
   args : [meson.current_source_dir() / 'tests' / 'update'], timeout : 120)
+
+# A release's signature (minisign's format, Ed25519 + BLAKE2b): the right key
+# takes it, another key, a changed file or comment, junk do not.
+ionospotter_minisign_test = executable('ionospotter-minisign-test',
+  ['src/minisign_test.c', 'src/headless/minisign.c', 'src/minisign_testkit.c'],
+  include_directories : [include_directories('src')],
+  dependencies : [glib_dep, crypto_dep],
+)
+test('minisign', ionospotter_minisign_test, timeout : 30)
 
 # Multi-band skimmer without a GUI: one HPSDR P1 receiver (Red Pitaya) with
 # up to 8 RX, one pipeline per band, one telnet feed, console + web status.
@@ -840,8 +850,10 @@ headless_sources = files(
   'src/headless/stats.c',           # the 7-day per-minute history
   'src/headless/phase_hist.c',      # what phasing gave, kept (docs/PHASING.md)
   'src/headless/update.c',          # [update]: a newer release swapped in
+  'src/headless/minisign.c',        # … only if signed with a key built in
   'src/headless/switches.c',        # the SKIM_* switches a start runs with
   'src/headless/visitors.c',        # the page's visitors: sign-in, their log
+  'src/headless/manager.c',         # the manager's password, sessions
   'src/headless/waterfall.c',       # the page's waterfall (only while watched)
   'src/headless/web.c',             # the web page (libsoup 3)
   'src/headless/wspr.c',            # [wspr]: WSPR decoded beside, WSPRnet
@@ -874,7 +886,7 @@ test('dxcc', ionospotter_dxcc_test, timeout : 30)
 ionospotter = executable('ionospotter',
   ['src/headless_main.c', headless_sources, weights_res, web_res],
   include_directories : [include_directories('src'), engine_inc],
-  dependencies : engine_deps + [curl_dep, soup_dep],
+  dependencies : engine_deps + [curl_dep, soup_dep, crypto_dep],
   link_with : engine_lib,
 )
 
