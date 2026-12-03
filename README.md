@@ -514,6 +514,22 @@ that are not in git; without them it reports SKIP
    gh release upload vX.Y.Z /tmp/rel/ionospotter-X.Y.Z-x86_64.AppImage.minisig
    ```
 
+   The secret key need not be on this machine's disk: minisign reads it
+   from a pipe as well as from a file. From the clipboard (Wayland:
+   `wl-paste`, wl-clipboard; X11: `xclip -o -selection clipboard`):
+
+   ```sh
+   minisign -Sm /tmp/rel/ionospotter-X.Y.Z-x86_64.AppImage -s <(wl-paste)
+   ```
+
+   or pasted into the terminal — `-s <(cat)`, paste both lines of the key,
+   Enter, Ctrl+D; then minisign asks for its password. Never put the key
+   into the command line itself (`printf '…' | …`): it would stay in the
+   shell's history. Clear the clipboard afterwards (`wl-copy --clear`) — a
+   clipboard manager keeps a history. The key file is encrypted with its
+   password (scrypt), so the password is what guards it: a strong one,
+   never written next to the key.
+
    minisign's own trusted comment names the file — the updater requires
    that. Until the `.minisig` is there the running skimmers refuse the
    release and try again the next day. The public key (CC75DAD715F2C9BC) is
