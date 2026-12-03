@@ -76,7 +76,8 @@ grown far from it:*
 4. Open `http://localhost:8073/`. Without a manager's password the page
    asks for one first, with the setup code from the program's log (or
    `--set-password` on the console) — Settings, the log and every change
-   need it. Then **Settings**: set your call. The telnet feed stays off
+   need it ([how](#settings-and-the-managers-password)). Then **Settings**:
+   set your call. The telnet feed stays off
    without it. Then click *Save and restart*.
 5. Point a logger or cluster client at `telnet localhost 7300`.
 6. After a while, correct the Red Pitaya's clock (`clock_ppm`). See
@@ -396,7 +397,7 @@ the new password — whoever can read the machine's log may set it, a
 stranger who reached the page first may not. `--set-password` sets or
 resets it on the console (every manager signs in again); Settings → System
 → Manager changes it. It is kept as scrypt in `manager.pw`, never in the
-config.
+config. Step by step: [Settings and the manager's password](#settings-and-the-managers-password).
 
 **The UDP receive buffer.** The Red Pitaya sends up to ~7.6 MB/s of IQ
 (13 streams of its own bitstream) to one socket. Linux lets a program
@@ -448,7 +449,10 @@ restarts into it; the old file stays as `<file>.prev` (Settings → Updates →
 *Back to*). A version that crashes three times right after an update goes
 back to the one before it by itself — where something starts it again
 after a crash: the service, or a supervisor. `mode=notify` only shows a
-newer release (and *Install now*); `mode=off` never asks.
+newer release (and *Install now*); `mode=off` never asks. Coming from 0.10 or older, the
+first version with the manager's password updates by itself like any
+other; only Settings and Log wait until the password is set once
+([how](#settings-and-the-managers-password)).
 
 Only a release AppImage in a directory it may write updates itself. A
 development build (an AppImage built from a commit without its tag) or a
@@ -841,6 +845,50 @@ skimmer runs on; every credit and licence is under [Credits](#credits)). A
 newly opened page starts on Status. It needs no internet; the JSON behind it is `/status.json`,
 `/stats.json`, `/api/log` and `/api/config` (and `POST /api/deepcw`, the
 model fetch).
+
+### Settings and the manager's password
+
+Settings and Log are for the manager only: until you sign in they are not
+in the page at all — not hidden, left out by the server. Two things make
+the manager: the address (`[web] settings_from`, default the machine
+itself) and the password.
+
+**The first time — no password yet:**
+
+1. Open the page from the machine itself: `http://localhost:8073/`. From
+   another computer, through an SSH tunnel to it:
+   `ssh -L 8073:127.0.0.1:8073 user@spotter-pc`, then
+   `http://localhost:8073/` in that computer's browser. (Or add your LAN
+   to `[web] settings_from` — never a public network.)
+2. The *Manager* dialog opens by itself (else: **Manager** in the menu).
+3. Type the setup code. It is in the program's log —
+   `journalctl --user -u ionospotter | grep "setup code"` for the service,
+   the terminal for a run by hand — and in the file
+   `~/.local/state/ionospotter/manager-setup.code`. A new start makes a new
+   code until a password is set.
+4. The new password twice (8 characters at least) → *Set the password*.
+   The page reloads with **Settings** and **Log**.
+
+Or on the console, no code needed — as the user the service runs as:
+
+```sh
+~/ionospotter/ionospotter-x86_64.AppImage --set-password
+```
+
+A running IonoSpotter takes it at once; then **Manager** in the menu, the
+password, *Sign in*.
+
+**Afterwards:** **Manager** in the menu → the password → *Sign in*; the
+browser stays signed in for 14 days. Settings → System → Manager changes
+the password or signs this browser out. Five wrong passwords a minute
+from one address, then that address waits a minute.
+
+**Forgotten:** `--set-password` on the console sets a new one; every
+browser signs in again.
+
+**After an update from 0.10 or older:** the update itself needs nothing —
+it is installed by itself as before and the spotter decodes on. Only
+Settings and Log stay closed until the password is set once, as above.
 
 **Waterfall** shows one received band, live, the height of the page: the
 whole band (96 kHz) or zoomed in (the span, the mouse wheel around the
