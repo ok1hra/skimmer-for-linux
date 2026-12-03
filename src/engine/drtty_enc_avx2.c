@@ -1,8 +1,13 @@
 /* drtty_enc_avx2.c — the DeepRTTY encoder on AVX2 + FMA (8 lanes, one
  * __m256). Compiled with -mavx2 -mfma in the same library as CW v4's;
- * drtty_kernel.c runs it only where the CPU has both. A head is 5 vectors,
- * so an attention block takes 2 queries (10 accumulators and the 5 values
- * in the 16 registers); the depthwise conv 9 vectors a pass.
+ * drtty_kernel.c runs it only where the CPU has both. Measured on hra2
+ * (i5-1135G7, turbo off; F1b, docs/DEEPRTTY.md): a GEMM block of 4 rows × 3
+ * vectors (24 columns: 144, 288, 432 and 48 divide — conv 0's outputs are
+ * padded to 48 for it; 12 accumulators, 3
+ * loads and a broadcast) beats 6 × 2 by ~13 % on the FFN; the attention's
+ * scores 4 queries at a time (each key row loaded once for 4), their values
+ * 2 (a head is 5 vectors: 10 accumulators) — ~10 % on the window. The
+ * depthwise conv 9 vectors a pass.
  *
  * Part of IonoSpotter. GPL-3.0-or-later.
  */
@@ -14,7 +19,10 @@
 
 #define CF_ENCODE   drtty_encode_avx2
 #define CF_MATMUL   drtty_matmul_avx2
-#define CF_ATT_ROWS 2
+#define CF_ROWS     4
+#define CF_GEMM_NV  3
+#define CF_ATT_ROWS 4
+#define CF_AV_ROWS  2
 #define CF_DW_VECS  9
 #include "conformer.inc"
 

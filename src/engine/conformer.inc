@@ -16,11 +16,16 @@
  *   CF_QK_SCALE          optional: q and k each scaled by it before their
  *                        product, as the model does; without it q alone by
  *                        0.25 (DeepCW: 0.5 each, a power of two, so exact)
+ *   CF_GEMM_NV           optional: a GEMM block's columns in 8-lane vectors
+ *                        (2: 16 columns; every N a multiple of 8 · it)
  *   CF_ROWS              optional: the rows of a GEMM block (6; an ISA whose
  *                        8 lanes take two of its 16 registers sets fewer, so
  *                        that 4 · CF_ROWS accumulators fit)
- *   CF_ATT_ROWS          optional: the queries of an attention block
- *                        (CF_ROWS; 2 · CF_HEAD_PAD / 8 · rows accumulators)
+ *   CF_ATT_ROWS          optional: the queries of an attention block, their
+ *                        scores together (CF_ROWS; 2 · rows accumulators)
+ *   CF_AV_ROWS           optional: of those, the queries whose values are
+ *                        summed together (CF_ATT_ROWS; CF_HEAD_PAD / 8 · rows
+ *                        accumulators — a wide head wants fewer)
  *   CF_DW_VECS           optional: the depthwise conv's 8-lane vectors a pass
  * A head wider than CF_HEAD_DIM leaves the attention's output [T1][CF_ZD],
  * CF_ZD = CF_HEADS · CF_HEAD_PAD, so out_proj's weight has CF_ZD rows, the
@@ -45,11 +50,18 @@
 #ifndef CF_ROWS
 #define CF_ROWS 6
 #endif
+#ifndef CF_GEMM_NV
+#define CF_GEMM_NV 2
+#endif
 #ifndef CF_ATT_ROWS
 #define CF_ATT_ROWS CF_ROWS
 #endif
+#ifndef CF_AV_ROWS
+#define CF_AV_ROWS CF_ATT_ROWS
+#endif
 
-#if CF_ROWS < 1 || CF_ROWS > 6 || CF_ATT_ROWS < 1 || CF_ATT_ROWS > CF_ROWS
+#if CF_ROWS < 1 || CF_ROWS > 6 || CF_ATT_ROWS < 1 || CF_ATT_ROWS > 6 || CF_AV_ROWS < 1 || \
+    CF_AV_ROWS > CF_ATT_ROWS
 #error "the scores buffer holds 6 query rows (*_work_floats)"
 #endif
 #if CF_HEAD_PAD % 8 != 0 || CF_HEAD_PAD < CF_HEAD_DIM
@@ -85,41 +97,45 @@ CF_INLINE void cf_silu_inplace(float *p, size_t n) {
   }
 }
 
-/* R rows of Y = X W + b (W [K][N], N a multiple of 16), then the epilogue:
- * STORE Y = v; SILU Y = v * sigmoid(v) (over the finished rows, outside the
- * register-blocked loop); RESIDUAL Y += v * scale. */
+/* R rows of Y = X W + b (W [K][N], N a multiple of 8 · CF_GEMM_NV), then
+ * the epilogue: STORE Y = v; SILU Y = v * sigmoid(v) (over the finished
+ * rows, outside the register-blocked loop); RESIDUAL Y += v * scale. Each
+ * output's sum runs over k in order, whatever the blocking. */
 CF_INLINE void cf_gemm_rows(const int R, const int E, const float *X, unsigned ldx,
                                 unsigned K, const float *W, unsigned N, const float *bias,
                                 float *Y, unsigned ldy, float scale) {
-  for (unsigned n = 0; n < N; n += 16) {
-    V8 a0[6], a1[6];
+  for (unsigned n = 0; n < N; n += 8 * CF_GEMM_NV) {
+    V8 a[6][CF_GEMM_NV];
     CF_UNROLL
     for (int r = 0; r < R; r++) {
-      a0[r] = vzero();
-      a1[r] = vzero();
+      CF_UNROLL
+      for (int c = 0; c < CF_GEMM_NV; c++)
+        a[r][c] = vzero();
     }
     const float *w = W + n;
     for (unsigned k = 0; k < K; k++, w += N) {
-      const V8 w0 = vload(w), w1 = vload(w + 8);
+      V8 wv[CF_GEMM_NV];
+      CF_UNROLL
+      for (int c = 0; c < CF_GEMM_NV; c++)
+        wv[c] = vload(w + 8 * c);
       CF_UNROLL
       for (int r = 0; r < R; r++) {
         const V8 x = vbcast(X + (size_t)r * ldx + k);
-        a0[r] = vfma(x, w0, a0[r]);
-        a1[r] = vfma(x, w1, a1[r]);
+        CF_UNROLL
+        for (int c = 0; c < CF_GEMM_NV; c++)
+          a[r][c] = vfma(x, wv[c], a[r][c]);
       }
     }
-    const V8 b0 = vload(bias + n), b1 = vload(bias + n + 8);
     CF_UNROLL
     for (int r = 0; r < R; r++) {
       float *y = Y + (size_t)r * ldy + n;
-      V8 v0 = vadd(a0[r], b0), v1 = vadd(a1[r], b1);
-      if (E == CF_RESIDUAL) {
-        const V8 s = vset1(scale);
-        v0 = vadd(vload(y), vmul(v0, s));
-        v1 = vadd(vload(y + 8), vmul(v1, s));
+      CF_UNROLL
+      for (int c = 0; c < CF_GEMM_NV; c++) {
+        V8 v = vadd(a[r][c], vload(bias + n + 8 * c));
+        if (E == CF_RESIDUAL)
+          v = vadd(vload(y + 8 * c), vmul(v, vset1(scale)));
+        vstore(y + 8 * c, v);
       }
-      vstore(y, v0);
-      vstore(y + 8, v1);
     }
   }
   if (E == CF_SILU) {
@@ -197,6 +213,42 @@ static void cf_layer_norm(const float *x, unsigned M, const float *g, const floa
   }
 }
 
+/* R2 queries (rows i…) of one head: the weighted sum of the values, the
+ * weights their exponentials in sc [R2][T1p], scaled by inv [R2]. */
+CF_INLINE void cf_attn_av(const int R2, unsigned i, unsigned T1, unsigned h, const float *vh,
+                          const float *sc, const float *inv, float *out) {
+  const unsigned T1p = cf_round16(T1);
+  V8 o[6][CF_HV];
+  CF_UNROLL
+  for (int r = 0; r < R2; r++) {
+    CF_UNROLL
+    for (int c = 0; c < CF_HV; c++)
+      o[r][c] = vzero();
+  }
+  const float *v = vh;
+  for (unsigned j = 0; j < T1; j++, v += CF_HEAD_PAD) {
+    V8 vv[CF_HV];
+    CF_UNROLL
+    for (int c = 0; c < CF_HV; c++)
+      vv[c] = vload(v + 8 * c);
+    CF_UNROLL
+    for (int r = 0; r < R2; r++) {
+      const V8 p = vbcast(sc + (size_t)r * T1p + j);
+      CF_UNROLL
+      for (int c = 0; c < CF_HV; c++)
+        o[r][c] = vfma(p, vv[c], o[r][c]);
+    }
+  }
+  CF_UNROLL
+  for (int r = 0; r < R2; r++) {
+    float *dst = out + (size_t)(i + r) * CF_ZD + h * CF_HEAD_PAD;
+    const V8 s = vset1(inv[r]);
+    CF_UNROLL
+    for (int c = 0; c < CF_HV; c++)
+      vstore(dst + 8 * c, vmul(o[r][c], s));
+  }
+}
+
 /* R queries of one head: scores over every key, softmax, the weighted sum
  * of the values. kt [CF_HEAD_DIM][T1p] (the head's keys, transposed, zero
  * padded to T1p = T1 rounded up to 16), vh [T1][CF_HEAD_PAD] (its values,
@@ -269,34 +321,28 @@ CF_INLINE void cf_attn_rows(const int R, const float *qkv, unsigned i, unsigned 
     }
     inv[r] = 1.0f / (vhsum(vs) + tail);
   }
-  V8 o[6][CF_HV];
-  CF_UNROLL
-  for (int r = 0; r < R; r++) {
-    CF_UNROLL
-    for (int c = 0; c < CF_HV; c++)
-      o[r][c] = vzero();
-  }
-  const float *v = vh;
-  for (unsigned j = 0; j < T1; j++, v += CF_HEAD_PAD) {
-    V8 vv[CF_HV];
-    CF_UNROLL
-    for (int c = 0; c < CF_HV; c++)
-      vv[c] = vload(v + 8 * c);
-    CF_UNROLL
-    for (int r = 0; r < R; r++) {
-      const V8 p = vbcast(sc + (size_t)r * T1p + j);
-      CF_UNROLL
-      for (int c = 0; c < CF_HV; c++)
-        o[r][c] = vfma(p, vv[c], o[r][c]);
-    }
-  }
-  CF_UNROLL
-  for (int r = 0; r < R; r++) {
-    float *dst = out + (size_t)(i + r) * CF_ZD + h * CF_HEAD_PAD;
-    const V8 s = vset1(inv[r]);
-    CF_UNROLL
-    for (int c = 0; c < CF_HV; c++)
-      vstore(dst + 8 * c, vmul(o[r][c], s));
+  /* the values, CF_AV_ROWS queries at a time (each query's sum in the same
+   * order whatever the blocking: the bits do not depend on it) */
+  int r0 = 0;
+  for (; r0 + CF_AV_ROWS <= R; r0 += CF_AV_ROWS)
+    cf_attn_av(CF_AV_ROWS, i + r0, T1, h, vh, sc + (size_t)r0 * T1p, inv + r0, out);
+  switch (R - r0) {
+#if CF_AV_ROWS > 5
+  case 5: cf_attn_av(5, i + r0, T1, h, vh, sc + (size_t)r0 * T1p, inv + r0, out); break;
+#endif
+#if CF_AV_ROWS > 4
+  case 4: cf_attn_av(4, i + r0, T1, h, vh, sc + (size_t)r0 * T1p, inv + r0, out); break;
+#endif
+#if CF_AV_ROWS > 3
+  case 3: cf_attn_av(3, i + r0, T1, h, vh, sc + (size_t)r0 * T1p, inv + r0, out); break;
+#endif
+#if CF_AV_ROWS > 2
+  case 2: cf_attn_av(2, i + r0, T1, h, vh, sc + (size_t)r0 * T1p, inv + r0, out); break;
+#endif
+#if CF_AV_ROWS > 1
+  case 1: cf_attn_av(1, i + r0, T1, h, vh, sc + (size_t)r0 * T1p, inv + r0, out); break;
+#endif
+  default: break;
   }
 }
 

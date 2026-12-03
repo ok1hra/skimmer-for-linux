@@ -43,7 +43,9 @@ extern GResource *skim_drtty_weights_get_resource(void);
 #define C1    48u
 #define G     8u                  /* both GroupNorms                      */
 #define K0    9u                  /* conv 0's taps                        */
-#define N0    32u                 /* conv 0's outputs padded to 16 lanes  */
+#define N0    48u                 /* conv 0's outputs padded to whole GEMM
+                                   * blocks: 16 lanes (SSE, plain) and 24
+                                   * (drtty_enc_avx2.c) both divide 48     */
 #define K1    (C0 * 9u)           /* conv 1's taps: 216                   */
 #define N1    48u
 #define PE_ROWS 2048u             /* the position code kept for windows up to 30 s */
@@ -53,7 +55,7 @@ struct _SkimDrttyNet {
   gsize        arena_n, arena_cap;
   DrttyNet     net;
   float        in_scale[2];      /* the QDQ scales of conv 0's and conv 1's inputs */
-  const float *w0;               /* [9][32]: [kt][kf][out], dequantised */
+  const float *w0;               /* [9][48]: [kt][kf][out], dequantised */
   const float *w1;               /* [216][48]: [cin][kt][kf][out]       */
   const float *zero;             /* [48] zeros: the convs' bias         */
   const float *gn_scale[2], *gn_bias[2], *gamma[2], *beta[2];
@@ -229,7 +231,7 @@ static gboolean bind(SkimDrttyNet *m, const guint8 *blob, gsize len, GError **er
       FAIL("%s", b.bad);
     }
     m->in_scale[c] = sc[0];
-    /* im2col weights [in][kt][kf][out]: conv 0 [9][32] (24 outputs padded),
+    /* im2col weights [in][kt][kf][out]: conv 0 [9][48] (24 outputs padded),
      * conv 1 [24 · 9][48] */
     const gsize N = c == 0 ? N0 : N1;
     float *dq = arena_alloc(m, c == 0 ? (gsize)K0 * N0 : (gsize)K1 * N1);
@@ -495,7 +497,7 @@ static void front_end(const SkimDrttyNet *m, const float *tile, guint T, float *
   const gsize R1 = (gsize)T1 * F1;         /* conv 1's outputs: frames × 4 bins */
   float *xq = grow(&s->xq, &s->n_xq, (gsize)T * BINS);
   for (gsize i = 0; i < (gsize)T * BINS; i++) { xq[i] = qdq_u8(tile[i], m->in_scale[0]); }
-  /* conv 0: col [T1 · 7][9] x w0 [9][32] */
+  /* conv 0: col [T1 · 7][9] x w0 [9][48] */
   float *col = grow(&s->col, &s->n_col, MAX(R0 * K0, R1 * K1));
   zero(col, R0 * K0);
   for (guint t = 0; t < T1; t++) {

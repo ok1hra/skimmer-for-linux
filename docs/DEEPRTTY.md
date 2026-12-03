@@ -79,6 +79,21 @@ station with REV, 84 % CER without; a 12-s window 6.6 s in node and 4.6–5.1 s 
 load (doubles instead of float32 in the inner loops and four output columns a pass took node from 9.5 s); the
 mock's OK1RTY read clean on the tape where the classic decoder prints noise between the overs.
 
+## The kernel tuned (F1b)
+
+On DeepRTTY's shapes (a 12-s window, T1 = 801) the encoder spent ~56 % in the attention (12 ms a layer, ~15
+GMAC/s) and ~42 % in the GEMMs (~27 GMAC/s, 70 % of an AVX2 core's FMA peak at hra2's 2.4 GHz). A head of 36
+lanes is 5 vectors, so a query block that sums the values can hold 2 queries (10 accumulators), and the scores
+were computed 2 queries at a time too — 2 key loads per 4 FMAs. `conformer.inc` now takes the two apart
+(CF_ATT_ROWS for the scores, CF_AV_ROWS for the values) and the GEMM block's width (CF_GEMM_NV); DeepRTTY's AVX2
+encoder runs scores 4 queries at a time, values 2, GEMM blocks of 4 rows × 3 vectors (conv 0's outputs padded
+to 48 for it). Each output's sum keeps its order, so the bits do not move: DeepRTTY's and CW v4's outputs are
+the same as before on every ISA. Measured on thread CPU time in a harness: attention 10.5 → 9.3 ms a layer,
+the FFN 2.8 → 2.4 ms, a window ~80 → ~73 ms; the bench, wall time, interleaved A/B on a loaded hra2: 116 → 112
+ms (old 113–120, new 102–121). About 5–10 %: what is left is the FFN at ~75 % of peak and an attention whose
+values phase is bound by loads; a larger step needs fewer operations (a shorter window: 8 s costs 0.66 of 12 s,
+at a hop of 6.6 s at most), not a better loop.
+
 ## Measured
 
 - **Against ONNX Runtime 1.32** (gate `drtty-kernel`): |Δp| ≤ 6.9e-7 on every ISA, the same greedy path on every
