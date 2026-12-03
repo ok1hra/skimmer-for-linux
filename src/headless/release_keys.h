@@ -14,5 +14,6 @@
 #pragma once
 
 static const char *const SKIM_RELEASE_KEYS[] = {
+  "RWS8yfIV19p1zE5cWwa+Meoww5wy2LT9GzJqMwauyhByQYmUGysY7bE2",   /* CC75DAD715F2C9BC — Dan OK1HRA, 2026-12-03 */
   NULL
 };

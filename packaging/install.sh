@@ -28,7 +28,7 @@ set -euo pipefail
 
 REPO=ok1hra/ionospotter
 # minisign's public key of the releases (src/headless/release_keys.h has the same)
-PUBKEY=""
+PUBKEY="RWS8yfIV19p1zE5cWwa+Meoww5wy2LT9GzJqMwauyhByQYmUGysY7bE2"   # CC75DAD715F2C9BC, also packaging/ionospotter.pub
 DIR=$HOME/ionospotter
 DEPS_ONLY= YES=
 while (($#)); do

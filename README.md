@@ -378,7 +378,7 @@ a public address is [yours](#running-it-on-a-public-address).
 ```sh
 sudo apt install libglib2.0-0t64 libsoup-3.0-0 libcurl4t64 libssl3t64 fuse3   # Debian 12: libglib2.0-0 libcurl4 libssl3
 chmod +x ionospotter-*-x86_64.AppImage
-minisign -Vm ionospotter-*-x86_64.AppImage -P <the key in packaging/install.sh>   # optional: its author
+minisign -Vm ionospotter-*-x86_64.AppImage -P RWS8yfIV19p1zE5cWwa+Meoww5wy2LT9GzJqMwauyhByQYmUGysY7bE2   # its author (packaging/ionospotter.pub)
 ./ionospotter-*-x86_64.AppImage --find-radios      # the Red Pitayas on the LAN
 ./ionospotter-*-x86_64.AppImage --set-password     # the web page's manager password
 ./ionospotter-*-x86_64.AppImage                    # first run writes the config and starts
@@ -516,9 +516,10 @@ that are not in git; without them it reports SKIP
 
    minisign's own trusted comment names the file — the updater requires
    that. Until the `.minisig` is there the running skimmers refuse the
-   release and try again the next day. The public key is in
-   `src/headless/release_keys.h` and `packaging/install.sh`; a new key goes
-   into both, beside the old one until every installation has it.
+   release and try again the next day. The public key (CC75DAD715F2C9BC) is
+   in `src/headless/release_keys.h`, `packaging/install.sh` and
+   `packaging/ionospotter.pub`; a new key goes into all three, beside the
+   old one until every installation has it.
 
 ## Run
 
