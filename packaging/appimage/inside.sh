@@ -74,7 +74,7 @@ cp /dl/linuxdeploy-x86_64.AppImage /build/linuxdeploy && chmod +x /build/linuxde
   --custom-apprun /pkg/AppRun
 ln -sf libonnxruntime.so.1.21.0 $A/usr/lib/libonnxruntime.so.1
 # nothing of the list above may have slipped in (a dependency's dependency)
-left=$(cd $A/usr/lib && for l in "${SYSTEM_LIBS[@]}"; do ls $l 2>/dev/null; done)
+left=$(cd $A/usr/lib && shopt -s nullglob && for l in "${SYSTEM_LIBS[@]}"; do for f in $l; do echo "$f"; done; done)
 if [[ -n $left ]]; then echo "inside.sh: system libraries in the AppDir: $left" >&2; exit 1; fi
 echo "inside.sh: bundled: $(cd $A/usr/lib && ls | tr '\n' ' ')"
 LINUXDEPLOY_OUTPUT_VERSION=$VERSION /build/linuxdeploy --appdir $A "${EXCL[@]}" --output appimage
