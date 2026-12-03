@@ -2100,11 +2100,12 @@ function setUp(b) {
 // with an optional schedule (schedule.h), CW with its engine. A new band
 // decodes everything; the row of Bands carries it (tr.dataset.modes).
 const MX_MODES = [['cw', 'CW'], ['rtty', 'RTTY'], ['ft8', 'FT8'], ['ft4', 'FT4'], ['js8', 'JS8'], ['wspr', 'WSPR'], ['jtty', 'JTTY']];
-const defModes = () => ({ cw: true, engine: '', rtty: true, ft8: true, ft4: true, js8: true, wspr: true, jtty: true, sched: {} });
+const defModes = () => ({ cw: true, engine: '', rtty: true, rtty_engine: '', ft8: true, ft4: true, js8: true, wspr: true, jtty: true, sched: {} });
 function modesOf(tr) {
   try { return { ...defModes(), ...JSON.parse(tr.dataset.modes || '{}') }; } catch (e) { return defModes(); }
 }
-const modesPick = (b) => ({ cw: !!b.cw, engine: b.engine || '', rtty: !!b.rtty, ft8: !!b.ft8, ft4: !!b.ft4,
+const modesPick = (b) => ({ cw: !!b.cw, engine: b.engine || '', rtty: !!b.rtty, rtty_engine: b.rtty_engine || '',
+  ft8: !!b.ft8, ft4: !!b.ft4,
   js8: !!b.js8, wspr: !!b.wspr, jtty: !!b.jtty, sched: { ...(b.sched || {}) } });
 // the board's two IPs: a Red Pitaya source only; extended = IN1 → A, IN2 → B
 const rpOn = () => $('[name="radio.type"]').value === 'hpsdr-p1';
@@ -2122,6 +2123,12 @@ const ENGINE_SHORT = { v3: 'v3.1', v4: 'v4.0 DeepCW', v2: 'v2', deepcw: 'DeepCW 
 function defaultEngineText() {
   const e = $('[name="decode.engine"]').value || 'v3';
   return `default (${ENGINE_SHORT[e] || e})`;
+}
+// the RTTY engine the same way: a band's own (rtty:deep) or [decode] rtty_engine's
+const RTTY_ENGINE_SHORT = { classic: 'classic', deep: 'DeepRTTY' };
+function defaultRttyEngineText() {
+  const e = $('[name="decode.rtty_engine"]').value || 'classic';
+  return `default (${RTTY_ENGINE_SHORT[e] || e})`;
 }
 
 function bandRow(b, may, rx, rate) {
@@ -2485,7 +2492,7 @@ function drawMatrix() {
   const list = readBands().filter((b) => b.on && b.name);
   const offNow = (status && status.sched_off) || {};
   const clock = (band, mode, w) => `<button type="button" class="mx-t${w ? ' set' : ''}" data-band="${esc(band)}" data-mode="${mode}"` +
-    ` title="${w ? `schedule: ${esc(w)}` : 'a schedule (always now)'}${mode === 'cw' ? ' · the CW engine' : ''}"${dis}>⏱</button>`;
+    ` title="${w ? `schedule: ${esc(w)}` : 'a schedule (always now)'}${mode === 'cw' ? ' · the CW engine' : mode === 'rtty' ? ' · the RTTY engine' : ''}"${dis}>⏱</button>`;
   // each column's own switch (Dan, 2026-12-02): on = the mode on every band,
   // off = on none; half-checked while some bands have it
   const colState = (k) => (list.length && list.every((b) => b[k]) ? 'all' : list.some((b) => b[k]) ? 'some' : 'none');
@@ -2497,7 +2504,8 @@ function drawMatrix() {
       `${esc(b.name)} ${clock(b.name, 'band', sb)}${sb ? `<small>${esc(sb)}</small>` : ''}</th>`;
     for (const [k, l] of MX_MODES) {
       const w = (b.sched || {})[k] || '', dial = mxDial(k, b), now = b[k] && off.includes(k);
-      const eng = k === 'cw' && b.engine ? ENGINE_SHORT[b.engine] || b.engine : '';
+      const eng = k === 'cw' && b.engine ? ENGINE_SHORT[b.engine] || b.engine
+        : k === 'rtty' && b.rtty_engine ? RTTY_ENGINE_SHORT[b.rtty_engine] || b.rtty_engine : '';
       h += `<td class="mx-c${b[k] ? ' on' : ''}${now ? ' now-off' : ''}${dial ? '' : ' nodial'}"` +
         ` title="${esc(`${b.name} ${l}`)}${dial ? '' : ' — no frequency of this mode inside the band at its rate'}${now ? ' — off now: its schedule' : ''}">` +
         `<input type="checkbox" data-band="${esc(b.name)}" data-mx="${k}"${b[k] ? ' checked' : ''}${dis}>${k === 'jtty' ? '' : clock(b.name, k, w)}` +   /* JTTY: the band's schedule only, for now */
@@ -2549,7 +2557,13 @@ function mxOpen(btn) {
   mxCell = { band, mode };
   const m = modesOf(tr), pop = $('#mx-pop');
   $('#mx-pop-title').textContent = `${band} · ${mode === 'band' ? 'the whole band' : MX_MODES.find(([k]) => k === mode)[1]}`;
-  $('#mx-pop-eng').hidden = mode !== 'cw';
+  $('#mx-pop-eng').hidden = mode !== 'cw' && mode !== 'rtty';
+  $('#mx-pop-eng-l').textContent = mode === 'rtty' ? 'RTTY engine' : 'CW engine';
+  if (mode === 'rtty') {
+    $('#mx-pop-engine').innerHTML = `<option value="">${esc(defaultRttyEngineText())}</option>` +
+      '<option value="classic">classic</option><option value="deep">DeepRTTY (neural, on the CPU)</option>';
+    $('#mx-pop-engine').value = m.rtty_engine || '';
+  }
   if (mode === 'cw') {
     $('#mx-pop-engine').innerHTML = `<option value="">${esc(defaultEngineText())}</option><option value="v3">v3.1</option>` +
       '<option value="v4">v4.0 DeepCW</option><option class="adv" value="v2">v2</option>';
@@ -2590,6 +2604,7 @@ on('#mx-pop', 'click', (e) => {
 on('#mx-pop-engine', 'change', () => {
   if (!mxCell) return;
   const v = $('#mx-pop-engine').value;
+  if (mxCell.mode === 'rtty') { mxSet(mxCell.band, (m) => { m.rtty_engine = v; }); return; }
   mxSet(mxCell.band, (m) => { m.engine = v; });
 });
 addEventListener('keydown', (e) => {
@@ -2876,7 +2891,8 @@ function fillSettings(d) {
   $('#lan-find').disabled = false;                   // a search changes nothing
   const fileEngine = d.values['decode.engine'] || 'v3';
   drawBands(withSegments(d.bands.map((b) => ({ name: b.name, khz: fmtKhz(b.centre_hz / 1000, null, ' '), cw: b.cw,
-                                  engine: b.engine === fileEngine ? '' : b.engine, rtty: b.rtty, ft8: !!b.ft8,
+                                  engine: b.engine === fileEngine ? '' : b.engine, rtty: b.rtty,
+                                  rtty_engine: b.rtty_engine || '', ft8: !!b.ft8,
                                   ft4: !!b.ft4, js8: !!b.js8, wspr: !!b.wspr, jtty: !!b.jtty, sched: b.sched || {}, on: b.on !== false,
                                   worker: b.worker || '', ip: b.ip || 'a', input: b.input || 1,
                                   rate: b.rate || 0, phase: b.phase || '' })), bandRate()));
@@ -2933,7 +2949,7 @@ function formBody() {
     const hz = bandHz(b);
     const modes = [];
     if (b.cw) modes.push(b.engine ? `cw:${b.engine}` : 'cw');
-    if (b.rtty) modes.push('rtty');
+    if (b.rtty) modes.push(b.rtty_engine ? `rtty:${b.rtty_engine}` : 'rtty');
     for (const k of ['ft8', 'ft4', 'js8', 'wspr', 'jtty']) if (b[k]) modes.push(k);
     if (!modes.length) modes.push('none');          // received, nothing decoded
     for (const [k, v] of Object.entries(b.sched || {})) {

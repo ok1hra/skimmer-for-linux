@@ -14,7 +14,7 @@
  *  - the projection, LayerNorm, the sinusoidal position code;
  *  - 3 macaron Conformer blocks at d 64 and the log-softmax head.
  * Its log-probs match ONNX Runtime's to about 1e-5 with the same greedy
- * text (gate dcw4-kernel). The encoder (dcw4_encoder.inc) runs on AVX2 +
+ * text (gate dcw4-kernel). The encoder (conformer.inc) runs on AVX2 +
  * FMA where the CPU has them, else on SSE2 (x86-64), else on plain arrays.
  *
  * Input: a tile [T][3] — per 16 ms frame the magnitudes of the line's

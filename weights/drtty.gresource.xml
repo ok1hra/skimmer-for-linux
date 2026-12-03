@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <!-- The DeepRTTY engine's network, built into the engine
+       (src/engine/drtty_kernel.c): e04's DeepRTTY model (e04/DeepRTTY
+       model.onnx 0a77a50d…, MIT) in the kernel's layout, written by
+       tools/deeprtty_extract.py. A new model = a new blob here and a new
+       SKIM_DRTTY_BLOB_SHA256. Its licence: deeprtty.NOTICE. -->
+  <gresource prefix="/ionospotter/drtty">
+    <file>deeprtty.bin</file>
+  </gresource>
+</gresources>

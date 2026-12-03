@@ -29,6 +29,7 @@
 #include "decode_deepcw.h"
 #include "decode_cw_v4.h"
 #include "decode_rtty.h"
+#include "decode_rtty_deep.h"
 #include "feed_fold.h"
 #include "oracle.h"
 #include "feed_gate.h"
@@ -181,6 +182,7 @@ static void hit_free_ops(GArray *ops) {
 struct _SkimPipeline {
   SkimPipelineConfig cfg;
   SkimCwEngine       cw_engine;        /* resolved once (config + env)     */
+  SkimRttyEngine     rtty_engine;      /* resolved once (config + env)     */
   char              *host;
   FILE              *wmap;             /* SKIM_DCW4_WTAP: "<path>.map", a
                                         * line per v4 word the extractor eats:
@@ -386,6 +388,26 @@ static SkimCwEngine cw_engine_pick(const SkimPipelineConfig *cfg) {
   return e;
 }
 
+/* The RTTY engine: the config's, SKIM_RTTY_ENGINE=classic|deep over it
+ * (replays, probes); DeepRTTY falls back to the classic engine only if its
+ * built-in network cannot load. Once, at pipeline_new. */
+static SkimRttyEngine rtty_engine_pick(const SkimPipelineConfig *cfg) {
+  SkimRttyEngine e = cfg->rtty_engine;
+  const char *env = g_getenv("SKIM_RTTY_ENGINE");
+  if (env && env[0]) {
+    if (g_ascii_strcasecmp(env, "classic") == 0)   { e = SKIM_RTTY_ENGINE_CLASSIC; }
+    else if (g_ascii_strcasecmp(env, "deep") == 0) { e = SKIM_RTTY_ENGINE_DEEP; }
+    else { g_warning("SKIM_RTTY_ENGINE=%s: unknown (classic|deep) — ignored", env); }
+  }
+  const char *why = NULL;
+  if (e == SKIM_RTTY_ENGINE_DEEP && !skim_decode_rtty_deep_available(&why)) {
+    g_warning("DeepRTTY not available (%s) — falling back to the classic RTTY engine",
+              why ? why : "?");
+    e = SKIM_RTTY_ENGINE_CLASSIC;
+  }
+  return e;
+}
+
 static const SkimDecodeBackend *cw_backend(const SkimPipeline *p) {
   switch (p->cw_engine) {
     case SKIM_CW_ENGINE_V1:     return skim_decode_cw();
@@ -399,12 +421,16 @@ static const SkimDecodeBackend *cw_backend(const SkimPipeline *p) {
 /* The pipeline's backend follows its configured mode. One process = one
  * backend per pipeline (per-channel states are not mixable). */
 static const SkimDecodeBackend *pipe_backend(const SkimPipeline *p) {
-  return p->cfg.mode == SKIM_PIPELINE_MODE_RTTY ? skim_decode_rtty()
-                                                : cw_backend(p);
+  if (p->cfg.mode == SKIM_PIPELINE_MODE_RTTY) {
+    return p->rtty_engine == SKIM_RTTY_ENGINE_DEEP ? skim_decode_rtty_deep() : skim_decode_rtty();
+  }
+  return cw_backend(p);
 }
 
 const char *skim_pipeline_cw_engine_name(const SkimPipeline *p) {
-  if (p->cfg.mode == SKIM_PIPELINE_MODE_RTTY) { return "rtty"; }
+  if (p->cfg.mode == SKIM_PIPELINE_MODE_RTTY) {
+    return p->rtty_engine == SKIM_RTTY_ENGINE_DEEP ? "rtty-deep" : "rtty";
+  }
   switch (p->cw_engine) {
     case SKIM_CW_ENGINE_V1:     return "cw-v1";
     case SKIM_CW_ENGINE_DEEPCW: return "deepcw";
@@ -494,6 +520,8 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
   SkimPipeline *p = g_new0(SkimPipeline, 1);
   p->cfg = *cfg;
   p->cw_engine = cw_engine_pick(cfg);
+  p->rtty_engine = cfg->mode == SKIM_PIPELINE_MODE_RTTY ? rtty_engine_pick(cfg)
+                                                       : SKIM_RTTY_ENGINE_CLASSIC;
   p->pairs = skim_rtty_pairs_ref(cfg->rtty_pairs);
   p->host = g_strdup(cfg->host ? cfg->host
                     : cfg->source == SKIM_PIPELINE_SOURCE_HPSDR ? "192.168.1.21"
@@ -504,6 +532,9 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
     p->cfg.chan_bw_hz =
         p->cfg.mode == SKIM_PIPELINE_MODE_RTTY ? 250.0 : 125.0;
   }
+  /* DeepRTTY reads 800 S/s channels: its bank is 400 Hz apart, whatever
+   * the caller asked for the classic engine */
+  if (p->rtty_engine == SKIM_RTTY_ENGINE_DEEP) { p->cfg.chan_bw_hz = SKIM_RTTY_DEEP_CHAN_HZ; }
   /* SKIM_TONE_FOCUS arms the splitter too (focus lives inside it): a lone
    * carrier gets a narrow slot on its own tone (~4 dB of envelope SNR on a
    * 125 Hz channel). Numeric values ≥ 5 pick the cutoff; "1" = 25 Hz.
@@ -579,9 +610,11 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
     p->near = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
   }
   {
-    const char *wt = g_getenv("SKIM_DCW4_WTAP");
-    if (wt && *wt && p->cw_engine == SKIM_CW_ENGINE_V4 &&
-        p->cfg.mode == SKIM_PIPELINE_MODE_CW) {
+    const gboolean rdeep = p->cfg.mode == SKIM_PIPELINE_MODE_RTTY &&
+                           p->rtty_engine == SKIM_RTTY_ENGINE_DEEP;
+    const char *wt = g_getenv(rdeep ? "SKIM_DRTTY_WTAP" : "SKIM_DCW4_WTAP");
+    if (wt && *wt && ((p->cw_engine == SKIM_CW_ENGINE_V4 && p->cfg.mode == SKIM_PIPELINE_MODE_CW) ||
+                      rdeep)) {
       char *mp = g_strdup_printf("%s.map", wt);
       p->wmap = fopen(mp, "w");
       g_free(mp);
@@ -600,6 +633,20 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
       if (p->heard_cb) { skim_callev_set_callers(p->ev, TRUE); }
       p->ev_batch = g_ptr_array_new_with_free_func((GDestroyNotify)skim_callev_word_free);
       skim_decode_cw_v4_words(TRUE);
+    }
+  }
+  if (p->cfg.mode == SKIM_PIPELINE_MODE_RTTY && p->rtty_engine == SKIM_RTTY_ENGINE_DEEP) {
+    gboolean on = p->cfg.rtty_ev;
+    SkimCallevPreset pre = p->cfg.rtty_ev_preset;
+    const char *e = g_getenv("SKIM_EXTRACT_RTTY");
+    if (e && *e) {
+      if (g_ascii_strcasecmp(e, "current") == 0) { on = FALSE; }
+      else if (skim_callev_preset_parse(e, &pre)) { on = TRUE; }
+    }
+    if (on) {
+      p->ev = skim_callev_new_rtty(pre, ev_spot, p);
+      p->ev_batch = g_ptr_array_new_with_free_func((GDestroyNotify)skim_callev_word_free);
+      skim_decode_rtty_deep_words(TRUE);
     }
   }
   if (p->cfg.tap_path || p->cfg.gatelog_path) {
@@ -689,7 +736,8 @@ void skim_pipeline_free(SkimPipeline *p) {
   if (p->ev) {
     g_clear_pointer(&p->ev, skim_callev_free);
     g_clear_pointer(&p->ev_batch, g_ptr_array_unref);
-    skim_decode_cw_v4_words(FALSE);
+    if (p->cfg.mode == SKIM_PIPELINE_MODE_RTTY) { skim_decode_rtty_deep_words(FALSE); }
+    else { skim_decode_cw_v4_words(FALSE); }
   }
   g_clear_pointer(&p->fgate, skim_feed_gate_free);
   g_clear_pointer(&p->pairs, skim_rtty_pairs_unref);
@@ -1501,7 +1549,7 @@ static void ev_spot(const SkimCallevSpot *s, gpointer user) {
   }
   g_strlcpy(st.mode, pipe_mode_str(p), sizeof(st.mode));
   st.freq_hz = s->hz;
-  st.speed = s->wpm;
+  st.speed = p->cfg.mode == SKIM_PIPELINE_MODE_RTTY ? 45.45 : s->wpm;   /* RTTY: its baud */
   st.snr_db = s->snr_db;
   st.snr2_db = NAN;
   st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = NAN;
@@ -1545,7 +1593,9 @@ static void take_text(SkimPipeline *p, guint ix, double sig_hz,
     /* the evidence extractor decides: the word (contested or not — its
      * voices sort a beat out) waits for the block's end, nothing of the
      * text extractor's path runs */
-    SkimCallevWord *w = d->word_id ? skim_decode_cw_v4_take_word(d->word_id) : NULL;
+    SkimCallevWord *w = !d->word_id ? NULL
+                        : p->cfg.mode == SKIM_PIPELINE_MODE_RTTY ? skim_decode_rtty_deep_take_word(d->word_id)
+                                                                 : skim_decode_cw_v4_take_word(d->word_id);
     if (w) {
       char hz[G_ASCII_DTOSTR_BUF_SIZE];
       w->te = p->ev_te;

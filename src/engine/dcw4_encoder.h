@@ -1,6 +1,6 @@
 /* dcw4_encoder.h — the encoder of e04's DeepCW v2 narrow model as
  * hand-written loops: the shapes, the weight pointers, and one entry per
- * instruction set (dcw4_encoder.inc, compiled once per ISA by
+ * instruction set (conformer.inc, compiled once per ISA by
  * dcw4_enc_{generic,sse,avx2}.c). dcw4_kernel.h is what the rest of the
  * engine uses; this header is its private half.
  *

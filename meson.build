@@ -69,6 +69,12 @@ engine_sources = [
   'src/engine/decode_cw_v4.c', # CW v4: DeepCW v2 narrow on the CPU (dcw4_*)
   'src/engine/dcw4_stitch.c',  # CW v4: e04's posterior stitcher
   'src/engine/dcw4_callread.c',# CW v4: CTC call reader against MASTER.SCP
+  'src/engine/nn_pool.c',     # the neural decoders' shared worker threads
+  'src/engine/drtty_front.c',  # DeepRTTY: e04's spectrogram from a channel's IQ
+  'src/engine/drtty_merge.c',  # DeepRTTY: e04's tokens, overlap merger, ITA2
+  'src/engine/rtty_pairscan.c',# DeepRTTY: the pair finder (decode_rtty.c's, parameters)
+  'src/engine/decode_rtty_deep.c', # the DeepRTTY engine (rtty:deep)
+  'src/engine/drtty_kws.c',    # DeepRTTY: calls on the posteriors in ITA2 code space
   'src/engine/callev.c',       # CW v4: the evidence extractor (voices, roles)
   'src/engine/cw_reader.c',    # neural over re-reader (TCN+CTC, pane-only)
   'src/engine/tone_split.c',   # per-channel carrier splitter (multi-signal)
@@ -90,7 +96,7 @@ engine_deps = [glib_dep, gio_dep, lws_dep, wdsp_dep, fftw3f_dep, m_dep, dl_dep]
 
 # CW v4's network (src/engine/dcw4_kernel.h): e04's DeepCW v2 narrow model
 # as a hand-written forward pass, its weights built in (weights/dcw4.*).
-# The encoder (dcw4_encoder.inc) is compiled once per instruction set and
+# The encoder (conformer.inc) is compiled once per instruction set and
 # picked at run time: AVX2 + FMA in a library of its own (only that file
 # may hold AVX2 code), SSE2 (x86-64's baseline) and plain arrays beside the
 # loader. -ffp-contract=off: the front end must round as ONNX Runtime does.
@@ -99,14 +105,25 @@ dcw4_res = gnome.compile_resources('ionospotter-dcw4-weights',
   source_dir : 'weights',
   c_name : 'skim_dcw4_weights',
 )
+# The DeepRTTY engine's network (src/engine/drtty_kernel.h): e04's DeepRTTY
+# model the same way — the same encoder source with its own shapes
+# (drtty_cf.h), its weights built in (weights/drtty.*), in the same two
+# libraries.
+drtty_res = gnome.compile_resources('ionospotter-drtty-weights',
+  'weights/drtty.gresource.xml',
+  source_dir : 'weights',
+  c_name : 'skim_drtty_weights',
+)
 dcw4_x86_64 = host_machine.cpu_family() == 'x86_64'
 dcw4_avx2_lib = static_library('dcw4-avx2',
-  'src/engine/dcw4_enc_avx2.c',
+  ['src/engine/dcw4_enc_avx2.c', 'src/engine/drtty_enc_avx2.c'],
   c_args : dcw4_x86_64 ? ['-mavx2', '-mfma'] : [],
 )
 dcw4_lib = static_library('dcw4',
   ['src/engine/dcw4_kernel.c', 'src/engine/dcw4_enc_sse.c',
-   'src/engine/dcw4_enc_generic.c', dcw4_res],
+   'src/engine/dcw4_enc_generic.c', dcw4_res,
+   'src/engine/drtty_kernel.c', 'src/engine/drtty_enc_sse.c',
+   'src/engine/drtty_enc_generic.c', drtty_res],
   c_args : ['-ffp-contract=off'],
   dependencies : [glib_dep, gio_dep, m_dep],
   link_with : dcw4_avx2_lib,
@@ -326,6 +343,18 @@ ionospotter_dcw4_kernel_test = executable('ionospotter-dcw4-kernel-test',
 )
 test('dcw4-kernel', ionospotter_dcw4_kernel_test, timeout : 120)
 
+# The DeepRTTY network (drtty_kernel.h): the built-in blob, every encoder
+# against the plain-array one, all of them against ONNX Runtime's log-probs
+# of tests/drtty/ (tools/deeprtty_extract.py --fixture), the text read back.
+ionospotter_drtty_kernel_test = executable('ionospotter-drtty-kernel-test',
+  ['src/drtty_kernel_test.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+test('drtty-kernel', ionospotter_drtty_kernel_test,
+  args : [meson.current_source_dir() / 'tests' / 'drtty'], timeout : 300)
+
 # The web page's CW palette: the same network in JavaScript
 # (web/cw/deepcw-net.js) against the C kernel's plain-array encoder on
 # synthetic CW through the palette's own front end — the probabilities within
@@ -342,6 +371,13 @@ if node_prog.found()
     args : [files('tests/cw-palette-net.js'), files('web/cw/deepcw-net.js'),
             files('weights/deepcw-v4-narrow.bin'), ionospotter_dcw4_ref],
     timeout : 120)
+  # The RTTY palette's DeepRTTY in JavaScript (web/drtty/deeprtty.js): the
+  # network against ONNX Runtime's log-probs of tests/drtty/, and the
+  # palette's path on synthetic 8 kHz audio (IQ, windows, merger, ITA2).
+  test('rtty-palette-net', node_prog,
+    args : [files('tests/rtty-palette-net.js'), files('web/drtty/deeprtty.js'),
+            files('weights/deeprtty.bin'), meson.current_source_dir() / 'tests' / 'drtty'],
+    timeout : 600)
   # The waterfall's audio through WebRTC's NetEq in JavaScript (web/neteq/):
   # drift, stalls, gaps, the tone across stretches, and its DSP parts
   # bit-exact with upstream's C++ (tools/neteq-ref/compare.sh).
@@ -365,6 +401,50 @@ test('dcw4-stream', ionospotter_dcw4_stream_test, timeout : 120)
 # keyed channels carried, CPU per channel-second.
 executable('ionospotter-dcw4-bench',
   ['src/dcw4_bench_main.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+executable('ionospotter-drtty-bench',
+  ['src/drtty_bench_main.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+
+# e04's rtty_stream.py on our code: a 3200 S/s recording through e04's front
+# end, our kernel and merger (tools/deeprtty-ref/compare.sh holds it to the
+# Python with ONNX Runtime).
+ionospotter_drtty_front_test = executable('ionospotter-drtty-front-test',
+  ['src/drtty_front_test.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+test('drtty-front', ionospotter_drtty_front_test, timeout : 300)
+
+# The DeepRTTY engine's backend (decode_rtty_deep.c) on synthetic channels:
+# acquisition, windows, polarity, an over's end, ownership, noise.
+ionospotter_drtty_stream_test = executable('ionospotter-drtty-stream-test',
+  ['src/drtty_stream_test.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+test('drtty-stream', ionospotter_drtty_stream_test, timeout : 300)
+
+# Calls scored on DeepRTTY's posteriors in ITA2 code space (a lost shift
+# included) and the call reader against MASTER.SCP.
+ionospotter_drtty_callread_test = executable('ionospotter-drtty-callread-test',
+  ['src/drtty_callread_test.c'],
+  include_directories : include_directories('src'),
+  dependencies : engine_deps,
+  link_with : engine_lib,
+)
+test('drtty-callread', ionospotter_drtty_callread_test, timeout : 60)
+
+executable('ionospotter-drtty-ref',
+  ['src/drtty_ref_main.c'],
   include_directories : include_directories('src'),
   dependencies : engine_deps,
   link_with : engine_lib,

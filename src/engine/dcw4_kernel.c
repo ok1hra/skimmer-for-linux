@@ -2,7 +2,7 @@
  *
  * The blob reader, the QDQ front end (0.6 of a window's 61 MMAC, plain
  * loops over the output channels), the position code and the log-softmax
- * head; the encoder is dcw4_encoder.inc. Built with -ffp-contract=off: the
+ * head; the encoder is conformer.inc. Built with -ffp-contract=off: the
  * front end must round as ONNX Runtime does (the first GroupNorm feeds a
  * uint8 quantiser, so a last-bit difference moves a feature a whole 0.04
  * step), and SDRIAK measured it bit-exact that way on an FMA CPU.

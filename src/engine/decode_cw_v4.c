@@ -15,6 +15,7 @@
 #include "dcw4_callread.h"
 #include "dcw4_kernel.h"
 #include "dcw4_stitch.h"
+#include "nn_pool.h"
 #include "snr_meter.h"
 
 #include <gio/gio.h>
@@ -172,9 +173,6 @@ typedef struct {
   gint64  queued_us;
 } Job;
 
-static GThreadPool *g_pool;
-static gsize        g_pool_once;
-static guint        g_pool_workers;
 static GMutex       g_stats_lock;
 static SkimCwV4Stats g_stats;
 
@@ -198,8 +196,7 @@ static gint64 thread_cpu_ns(void) {
   return (gint64)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
 
-static void job_run(gpointer data, gpointer user) {
-  (void)user;
+static void job_run(gpointer data) {
   Job *j = data;
   const double wait_ms = (g_get_monotonic_time() - j->queued_us) / 1000.0;
   if (!g_atomic_int_get(&j->box->dying)) {
@@ -227,7 +224,6 @@ static void job_run(gpointer data, gpointer user) {
   g_free(j);
 }
 
-void skim_decode_cw_v4_set_workers(guint n) { g_workers_cfg = n; }
 
 static guint workers_wanted(void) {
   tune_init();
@@ -236,21 +232,27 @@ static guint workers_wanted(void) {
   return MAX(g_get_num_processors() / 2, 1u);
 }
 
-guint skim_decode_cw_v4_workers(void) { return g_pool_workers ? g_pool_workers : workers_wanted(); }
-
-static void pool_ensure(void) {
-  if (!g_once_init_enter(&g_pool_once)) { return; }
-  g_pool_workers = workers_wanted();
-  g_pool = g_thread_pool_new(job_run, NULL, (gint)g_pool_workers, TRUE, NULL);
-  g_once_init_leave(&g_pool_once, 1);
+/* [decode] v4_workers sizes the shared pool, the DeepRTTY engine's too */
+void skim_decode_cw_v4_set_workers(guint n) {
+  g_workers_cfg = n;
+  skim_nn_pool_set_workers(workers_wanted());
 }
+
+/* The shared pool (nn_pool.c) takes CW v4's knobs: [decode] v4_workers,
+ * SKIM_DCW4_WORKERS. */
+guint skim_decode_cw_v4_workers(void) {
+  skim_nn_pool_set_workers(workers_wanted());
+  return skim_nn_pool_workers();
+}
+
+static void pool_ensure(void) { skim_nn_pool_set_workers(workers_wanted()); }
 
 void skim_decode_cw_v4_stats(SkimCwV4Stats *out, gboolean reset_max) {
   g_mutex_lock(&g_stats_lock);
   *out = g_stats;
   if (reset_max) { g_stats.wait_max_ms = 0; }
   g_mutex_unlock(&g_stats_lock);
-  out->queued = g_pool ? g_thread_pool_unprocessed(g_pool) : 0;
+  out->queued = skim_nn_pool_unprocessed();
   out->workers = skim_decode_cw_v4_workers();
 }
 
@@ -1187,7 +1189,7 @@ static void submit(V4 *c, guint T, gint64 s, gboolean final) {
   j->queued_us = g_get_monotonic_time();
   c->flush_inflight = final;
   c->inflight = TRUE;
-  g_thread_pool_push(g_pool, j, NULL);
+  skim_nn_pool_push(job_run, j);
 }
 
 /* ---- TX hold ---------------------------------------------------------------------- */
