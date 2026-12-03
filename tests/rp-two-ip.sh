@@ -158,8 +158,8 @@ done
 [[ $back == 0 ]] && grep -q "IP B streaming" "$T/logp"
 check "IP B free again: phasing comes back by itself" $?
 kill "$PID"; wait "$PID" 2>/dev/null; PID=
-# [record] of the phased band: A and B side by side, each .meta naming the other
-ra=$(ls "$T"/rec/hd-20m-*Z.cf32 2>/dev/null | head -1); rb=${ra%.cf32}-b.cf32
+# [record] of the phased band: A and B side by side (YYYYMMDD-20m-HHMMZ.cf32 and its -b), each .meta naming the other
+ra=$(ls "$T"/rec/*-20m-*Z.cf32 2>/dev/null | grep -v -- '-b\.cf32$' | head -1); rb=${ra%.cf32}-b.cf32
 [[ -n $ra && -s $ra && -s $rb && $(stat -c %s "$ra") == $(stat -c %s "$rb") ]] &&
   grep -q "^pair_b: $(basename "$rb")$" "$ra.meta" && grep -q "^pair_a: $(basename "$ra")$" "$rb.meta"
 check "[record] of a phased band: A and B as long as each other, each .meta naming the other" $?
