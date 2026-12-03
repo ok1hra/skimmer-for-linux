@@ -48,8 +48,11 @@ splatter reaches the edge bins.
 ## The engine
 
 `decode_rtty_deep.c`, per channel: a pair finder (`rtty_pairscan.c`: the classic engine's, with its numbers as
-parameters — acquired at a weaker tone 7 dB over the median, the classic 9 dB; released after 3 s under 4 dB);
-the channel's last 16 s of IQ kept; once a pair is acquired, windows of the last 12 s (from 1 s before the
+parameters — acquired at a weaker tone 7 dB over the median, the classic 9 dB; released after 3 s under 4 dB;
+a new pair only within ±200 Hz of the channel's centre, half the bank's spacing — with the tracking limit of
+±220 Hz for both, a pair between two channels was read by both: every word twice, twice the CPU, about one
+station in ten); the channel's last 22 s of IQ kept (a window, its lag, and a word's oldest character, whose own
+level and pair centre the word's record carries for the evidence extractor — docs/EXTRACTOR.md, RTTY); once a pair is acquired, windows of the last 12 s (from 1 s before the
 acquisition) every `[decode] rtty_deep_hop` s (4–10.5, default 8 — e04's; the merger needs two characters of
 overlap past both 0.5-s edge guards, so 10.67 at most), one more when the pair is let go; the tokens through the
 merger and one ITA2 decoder a pair. The network is its own squelch: a pair whose first window reads no token
@@ -102,6 +105,16 @@ at a hop of 6.6 s at most), not a better loop.
   both synthetic recordings tried (47.5 s, overs from +10 to −10 dB).
 - **Synthetic AWGN**, e04's front end, SNR in 2500 Hz: CER 0 % to −6 dB, 0.3 % at −8, 4.6 % at −10, 12.4 % at −11
   (10 % near −10.7 dB; e04's benchmark −11.1 dB against fldigi −7.4, MMTTY −6.5).
+- **Synthetic AWGN through the whole pipeline against the classic engine** (96 kHz IQ, 12 stations at −16…+6 dB
+  SNR in 2500 Hz, 2 min of random 5-character groups each, three seeds; CER over A–Z 0–9 of the decode log):
+
+  | SNR | −12 dB | −10 dB | −8 dB | −6 dB | −4 dB | ≥ −2 dB |
+  |---|---|---|---|---|---|---|
+  | classic | 100 % | 58–69 % | 34–40 % | 12–20 % | 4–7 % | ≤ 2 % |
+  | DeepRTTY | 36–38 % | 12–15 % | 1–4 % | 2–5 % | 0–2 % | 0–5 % |
+
+  About 4 dB deeper, as e04 measured. (Before the ±200 Hz acquisition the stations between two channels read
+  every word twice: up to 23 % "CER" at +2 dB.)
 - **Cost** (`ionospotter-drtty-bench`, hra2 i5-1135G7, turbo off, the live service beside it): a 12-s window
   107 ms on AVX2 (SSE2 ~300, plain arrays ~790); 4 threads 19 windows/s — 156 stations at a window every 8 s,
   20 ms of CPU per station-second. An 8-s window 71 ms. JARTS 40 m held ~23 pairs at once (the classic engine,

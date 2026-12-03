@@ -25,6 +25,9 @@ typedef struct {
   double rel_ratio;       /* … under which the release clock runs          */
   double rel_secs;        /* … for this long, then released                */
   double centre_lim_hz;   /* a pair's centre within ± this of the channel's */
+  double acq_lim_hz;      /* … a new pair's within ± this (0 = centre_lim_hz):
+                           * half the bank's spacing, so a pair between two
+                           * channels is the nearer one's only               */
 } SkimRttyPairScanCfg;
 
 typedef struct _SkimRttyPairScan SkimRttyPairScan;

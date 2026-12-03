@@ -155,6 +155,7 @@ static guint scan(SkimRttyPairScan *ps) {
                               tone_centroid(ps, best_c - HALF, floor_p));
   ps->level = 0.5 * best_sum;
   if (!ps->acq) {
+    if (ps->c.acq_lim_hz > 0 && fabs(c_ref) > ps->c.acq_lim_hz) { return 0; }   /* the neighbour's */
     ps->acq = TRUE;
     ps->centre_hz = c_ref;
     ps->lost_s = 0.0;

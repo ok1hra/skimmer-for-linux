@@ -18,7 +18,7 @@
 #include "rtty_pairscan.h"
 
 #define RATE        SKIM_DRTTY_IQ_RATE          /* 800 S/s                       */
-#define RING_S      16.0                        /* IQ kept: a window + lag       */
+#define RING_S      22.0                        /* IQ kept: a window + lag, and a word's oldest character (its level) */
 #define WIN_FRAMES  1601                        /* 12 s: e04's window            */
 #define WIN_IQ      (SKIM_DRTTY_IQ_WIN + SKIM_DRTTY_IQ_HOP * (WIN_FRAMES - 1)) /* 9624 */
 #define GRID        (2 * SKIM_DRTTY_IQ_HOP)     /* 12 IQ samples = one output frame */
@@ -290,7 +290,8 @@ static gpointer deep_new(double rate) {
     g_warning("rtty-deep: a channel of %.1f S/s — the engine needs %.0f (a %.0f Hz bank)", rate,
               RATE, SKIM_RTTY_DEEP_CHAN_HZ);
   }
-  const SkimRttyPairScanCfg cfg = { RATE, 128, 32, g_tune.acq, g_tune.rel, g_tune.rel_s, CENTRE_LIM };
+  const SkimRttyPairScanCfg cfg = { RATE, 128, 32, g_tune.acq, g_tune.rel, g_tune.rel_s, CENTRE_LIM,
+                                     0.5 * SKIM_RTTY_DEEP_CHAN_HZ };
   d->ps = skim_rtty_pairscan_new(&cfg);
   d->ring_n = (guint)(RING_S * RATE);
   d->ring = g_new0(float complex, d->ring_n);
@@ -411,6 +412,75 @@ static const float *rows_of(const Deep *d, const SkimDrttyToken *tk, guint n, gu
   return best;
 }
 
+/* A character's own tones (its IQ in the ring, ±CH_HALF samples around its
+ * token): the pair centre c within ±CH_SEARCH Hz of the pair finder's that
+ * maximises P(c − 85) + P(c + 85) (Hann, a 2.5 Hz grid, parabolic between),
+ * the mean tone power at it and the median power over the channel (a 25 Hz
+ * grid, ±350 Hz) — a caller's own level and offset beside the runner's
+ * (callev's voices; CW v4's cl/co). FALSE = its IQ left the ring. */
+#define CH_HALF   66                            /* ≈ one character (165 ms) */
+#define CH_SEARCH 60.0
+#define CH_STEP   2.5
+static gboolean char_tones(const Deep *d, gint64 s_model, double centre, double *co, double *cl,
+                           double *cf) {
+  const gint64 c = s_model / 4, s0 = c - CH_HALF, n = 2 * CH_HALF;
+  if (s0 < 0 || s0 + n > d->total || s0 < d->total - (gint64)d->ring_n) { return FALSE; }
+  float complex x[2 * CH_HALF];
+  double wsum = 0;
+  for (gint64 i = 0; i < n; i++) {
+    const double w = 0.5 - 0.5 * cos(2.0 * G_PI * ((double)i + 0.5) / (double)n);
+    x[i] = d->ring[(guint)((s0 + i) % d->ring_n)] * (float)w;
+    wsum += w * w;
+  }
+  /* the power at f Hz (the channel's baseband) */
+#define PW(f, out) do { \
+    const double ph = -2.0 * G_PI * (f) / RATE; \
+    double complex acc = 0, rot = 1, step = cexp(I * ph); \
+    for (gint64 i = 0; i < n; i++) { acc += x[i] * rot; rot *= step; } \
+    (out) = creal(acc * conj(acc)) / wsum; \
+  } while (0)
+  enum { NG = (int)(2 * CH_SEARCH / CH_STEP) + 1 };
+  double sc[NG];
+  int bi = 0;
+  for (int g = 0; g < NG; g++) {
+    const double cc = centre - CH_SEARCH + g * CH_STEP;
+    double pm, ps;
+    PW(cc - 85.0, pm);
+    PW(cc + 85.0, ps);
+    sc[g] = pm + ps;
+    if (sc[g] > sc[bi]) { bi = g; }
+  }
+  double delta = 0;
+  if (bi > 0 && bi < NG - 1) {
+    const double l = sc[bi - 1], m = sc[bi], r = sc[bi + 1], den = l - 2 * m + r;
+    if (den < 0) { delta = CLAMP(0.5 * (l - r) / den, -0.5, 0.5); }
+  }
+  double fl[29];
+  for (int k = 0; k < 29; k++) { PW(-350.0 + 25.0 * k, fl[k]); }
+#undef PW
+  for (int i = 1; i < 29; i++) {        /* the median: insertion sort */
+    const double v = fl[i];
+    int j = i - 1;
+    while (j >= 0 && fl[j] > v) { fl[j + 1] = fl[j]; j--; }
+    fl[j + 1] = v;
+  }
+  *co = centre - CH_SEARCH + (bi + delta) * CH_STEP;
+  *cl = 10.0 * log10(MAX(0.5 * sc[bi], 1e-20));
+  *cf = 10.0 * log10(MAX(fl[14], 1e-20));
+  return TRUE;
+}
+
+static int dbl_cmp(const void *a, const void *b) {
+  const double x = *(const double *)a, y = *(const double *)b;
+  return (x > y) - (x < y);
+}
+
+static double median_of(double *v, guint n) {
+  if (!n) { return NAN; }
+  qsort(v, n, sizeof *v, dbl_cmp);
+  return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+}
+
 /* the word's record (callev.c skim_callev_word_parse): its characters'
  * frames and the network's rows in the window of its first character */
 static char *word_record(const Deep *d, const char *txt, const SkimDrttyToken *tk, guint n) {
@@ -455,7 +525,6 @@ static char *word_record(const Deep *d, const char *txt, const SkimDrttyToken *t
   const double now = 4.0 * (double)d->total;      /* model samples */
   char b0[G_ASCII_DTOSTR_BUF_SIZE], b1[G_ASCII_DTOSTR_BUF_SIZE], bf[G_ASCII_DTOSTR_BUF_SIZE],
        bo[G_ASCII_DTOSTR_BUF_SIZE], bl[G_ASCII_DTOSTR_BUF_SIZE];
-  const double lvl = skim_rtty_pairscan_level(d->ps);
   GString *r = g_string_new(NULL);
   g_string_append_printf(r, "\"d0\":%s,\"d1\":%s,\"w\":\"%s\",\"fix\":\"%s\",\"fhz\":%s",
       g_ascii_formatd(b0, sizeof b0, "%.3f", (now - (double)tk[0].sample) / SKIM_DRTTY_RATE),
@@ -465,14 +534,35 @@ static char *word_record(const Deep *d, const char *txt, const SkimDrttyToken *t
   for (guint i = 0; i < n; i++) {
     g_string_append_printf(r, "%s%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT, i ? "," : "", f0[i] - F, f1[i] - F);
   }
-  /* the floor: the level under the pair's weaker tone over the median bin
-   * (the extractor's SNR = lvl − flo) */
-  char bfl[G_ASCII_DTOSTR_BUF_SIZE];
-  const double pq = MAX(skim_rtty_pairscan_q(d->ps), 1.0);
+  /* each character's own level and pair centre (a caller beside the runner),
+   * the word's their medians; the floor the channel's median power (the
+   * extractor's SNR = lvl − flo) */
+  const double centre = skim_rtty_pairscan_centre(d->ps);
+  double co[WMAX], cl[WMAX], cf[WMAX], mo[WMAX], ml[WMAX], mf[WMAX];
+  guint nm = 0;
+  for (guint i = 0; i < n; i++) {
+    if (char_tones(d, tk[i].sample, centre, &co[i], &cl[i], &cf[i])) {
+      mo[nm] = co[i]; ml[nm] = cl[i]; mf[nm] = cf[i]; nm++;
+    } else {
+      co[i] = cl[i] = cf[i] = NAN;
+    }
+  }
+  const double off = nm ? median_of(mo, nm) : centre, wl = median_of(ml, nm), wf = median_of(mf, nm);
+  char bfl[G_ASCII_DTOSTR_BUF_SIZE], bx[G_ASCII_DTOSTR_BUF_SIZE];
+  g_string_append(r, "],\"cl\":[");
+  for (guint i = 0; i < n; i++) {
+    g_string_append_printf(r, "%s%s", i ? "," : "",
+                           isfinite(cl[i]) ? g_ascii_formatd(bx, sizeof bx, "%.1f", cl[i]) : "null");
+  }
+  g_string_append(r, "],\"co\":[");
+  for (guint i = 0; i < n; i++) {
+    g_string_append_printf(r, "%s%s", i ? "," : "",
+                           isfinite(co[i]) ? g_ascii_formatd(bx, sizeof bx, "%.1f", co[i]) : "null");
+  }
   g_string_append_printf(r, "],\"off\":%s,\"lvl\":%s,\"flo\":%s,\"nc\":%d,\"fps\":66.667,\"r0\":-4",
-      g_ascii_formatd(bo, sizeof bo, "%.1f", skim_rtty_pairscan_centre(d->ps)),
-      lvl > 0 ? g_ascii_formatd(bl, sizeof bl, "%.1f", 10.0 * log10(lvl)) : "null",
-      lvl > 0 ? g_ascii_formatd(bfl, sizeof bfl, "%.1f", 10.0 * log10(lvl) - 10.0 * log10(pq)) : "null",
+      g_ascii_formatd(bo, sizeof bo, "%.1f", off),
+      isfinite(wl) ? g_ascii_formatd(bl, sizeof bl, "%.1f", wl) : "null",
+      isfinite(wf) ? g_ascii_formatd(bfl, sizeof bfl, "%.1f", wf) : "null",
       SKIM_DRTTY_CLASSES);
   gchar *b64 = g_base64_encode(q, (gsize)nrows * SKIM_DRTTY_CLASSES);
   g_string_append_printf(r, ",\"rows\":\"%s\"", b64);
