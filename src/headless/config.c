@@ -57,7 +57,7 @@ static const char DEFAULT_CONFIG[] =
   "# up, the v4 band with the fewest spots is paused (one always stays)\n"
   "#v4_workers=0\n#v4_guard=true\n"
   "# who decides a v4 band's spots: the evidence extractor (fast, balanced or\n"
-  "# strict: how long a call waits for its proof) or current (the text extractor)\n"
+  "# strict: how long a call waits for its proof)\n"
   "#extractor=balanced\n# per-band raw decode logs in ~/.local/share/ionospotter/headless\n"
   "log=false\n"
   "# on a band that decodes RTTY too, keep its CW decoders off the RTTY stations\n"
@@ -974,11 +974,13 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     h->ev = TRUE;
     h->ev_preset = SKIM_CALLEV_BALANCED;
     if (ex) { g_strstrip(ex); }
-    if (ex && ex[0]) {
-      if (g_ascii_strcasecmp(ex, "current") == 0) {
-        h->ev = FALSE;
-      } else if (!ev_preset_of(ex, &h->ev_preset)) {
-        bad(error, path, "[decode] extractor \"%s\" (fast, balanced, strict or current)", ex);
+    /* "current" (the text extractor) left the choices on 2026-12-04 (Dan):
+     * off a contest it spots callers (held 9 %) and busts (7 %); a config
+     * that still names it gets balanced. SKIM_EXTRACT=current keeps it for
+     * the benches. */
+    if (ex && ex[0] && g_ascii_strcasecmp(ex, "current") != 0) {
+      if (!ev_preset_of(ex, &h->ev_preset)) {
+        bad(error, path, "[decode] extractor \"%s\" (fast, balanced or strict)", ex);
         g_free(ex);
         return FALSE;
       }

@@ -2,8 +2,10 @@
 
 `src/engine/callev.c` decides a CW v4 band's spots from v4's words — each with when it was keyed, its own
 frequency and level and the network's log-posterior rows under it — instead of from the text the decoder
-prints. `[decode] extractor = fast | balanced | strict | current` (default `balanced`); `current` is the text
-extractor (`callsign.c`) of before. v2, v3 and DeepCW v1 always use the text extractor.
+prints. `[decode] extractor = fast | balanced | strict` (default `balanced`). `current`, the text extractor
+(`callsign.c`) of before, left the choices on 2026-12-04 (Dan; "Off a contest" below: it spots callers and busts):
+a config that still names it gets `balanced`, `SKIM_EXTRACT=current` keeps it for the benches. v2, v3 and DeepCW
+v1 always use the text extractor.
 
 ## Why
 

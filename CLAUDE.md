@@ -161,8 +161,9 @@ here; what was done and why is in git.
   repeats (`skim_dcw4_kws_score`), the frequency's owner from CQ/TEST/TU vs
   "<call> 5NN"/"R <call>"; its spots go to the station table, the TCI sinks and
   the feed without the RBN gate. Presets fast / balanced / strict (how long a
-  call read once waits), `current` = the text extractor; `SKIM_EXTRACT`
-  overrides. CQWW 2026, 160 band-hours: held 1.2 % (W 1.1, text 28.1), recall
+  call read once waits); `current` (the text extractor) left the choices
+  2026-12-04 (Dan) — a config naming it gets balanced, `SKIM_EXTRACT=current`
+  is the benches' way to it. CQWW 2026, 160 band-hours: held 1.2 % (W 1.1, text 28.1), recall
   86.8 (W 81.1), bust 0.2 (W 3.0). `ionospotter-callev-replay DIR` = the pipeline's
   decisions on a word dump (`SKIM_CALLEV_TRACE`); gate `callev`. Off a contest
   it lost a station calling "CQ CQ DE <call>" (live 0.10.0 vs CW Skimmer
@@ -173,7 +174,8 @@ here; what was done and why is in git.
   4.7 vs 9.2, bust 0 vs 7.1); CQWW recall 87.5, held 1.7, bust 0.3. Calls
   outside MASTER.SCP are what it still misses there (EXTRACTOR.md "Off a
   contest"); `SKIM_CALLEV_WHY=1` says why a call was not spotted. hra2 runs
-  `extractor=current` since 2026-12-03 until a build with this. Its spot
+  `extractor=current` since 2026-12-03 until a build with this (which reads
+  it as balanced). Its spot
   SNR is the word window's SNR in 500 Hz (`wsnr`, as the text path) since
   2026-12-03; a bin's level over the floor (`lvl − flo`) read 7–9 dB over CW
   Skimmer on the same stations. `skim_callev_set_callers` adds the callers it

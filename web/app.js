@@ -2868,7 +2868,11 @@ function fillSettings(d) {
     const inp = f.elements[k];
     if (!inp) continue;
     if (inp.type === 'checkbox') inp.checked = v === '' ? inp.dataset.default === 'true' : v === 'true' || v === '1';
-    else if (inp.tagName === 'SELECT') inp.value = v || inp.dataset.default || inp.options[0].value;
+    else if (inp.tagName === 'SELECT') {
+      inp.value = v || inp.dataset.default || inp.options[0].value;
+      // a value no longer offered (extractor=current before 2026-12-04): the default
+      if (inp.selectedIndex < 0 && inp.dataset.default) inp.value = inp.dataset.default;
+    }
     // a text of several lines (the page's words): the file keeps \n and \\ (config.c)
     else if (inp.tagName === 'TEXTAREA') inp.value = String(v || '').replace(/\\(n|\\)/g, (m, c) => (c === 'n' ? '\n' : '\\'));
     else inp.value = v;
