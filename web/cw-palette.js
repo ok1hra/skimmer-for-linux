@@ -31,7 +31,7 @@ const CwPal = (() => {
   const RING = Math.ceil(WIN_S / HOP_S) + 64;        // frames kept
   const SEARCH_HZ = 100;
   const DEF = { bandwidth: 500, autotune: true, sound: true, open_on_spot: true };
-  const KEY = 'skcw', MIN_W = 360, MIN_H = 240, MAX_TEXT = 8000;
+  const KEY = 'skcw', MIN_W = 360, MIN_H = 240, DEF_W = 440, DEF_H = 300, MAX_TEXT = 8000;
   const mem = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } })();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) { /* private */ } };
   const cfg = () => ({ ...DEF, ...(mem.prefs || {}) });
@@ -322,8 +322,8 @@ const CwPal = (() => {
   // ---- where it stands ---------------------------------------------------------------------
   function clampBox() {
     const vw = innerWidth, vh = innerHeight;
-    mem.w = Math.max(MIN_W, Math.min(vw - 8, Math.round(mem.w || 440)));
-    mem.h = Math.max(MIN_H, Math.min(vh - 8, Math.round(mem.h || 300)));
+    mem.w = Math.max(MIN_W, Math.min(vw - 8, Math.round(mem.w || DEF_W)));
+    mem.h = Math.max(MIN_H, Math.min(vh - 8, Math.round(mem.h || DEF_H)));
     if (typeof mem.x !== 'number' || typeof mem.y !== 'number') {
       const box = document.querySelector('#wf-box'), r = box ? box.getBoundingClientRect() : null;
       mem.x = r ? r.right - mem.w - 8 : vw - mem.w - 16;
@@ -337,14 +337,16 @@ const CwPal = (() => {
     el.style.left = `${mem.x}px`; el.style.top = `${mem.y}px`;
     el.style.width = `${mem.w}px`; el.style.height = `${mem.h}px`;
   }
-  // the waterfall's right half (Dan, 2026-12-04: every palette, as JS8); the
+  // at the waterfall's right half (Dan, 2026-12-04: every palette, as JS8); the
   // frequency heard goes to the left half where the view can move — the
   // view's width stays (only FT8, JS8, WSPR and JTTY zoom to their window)
   function toRight() {
     const w = wf(), r = w && w.rightHalf ? w.rightHalf() : null;
     if (w && w.leftHalf) w.leftHalf();
     if (!r || !el) return;
-    Object.assign(mem, { x: r.x, y: r.y, w: Math.max(MIN_W, r.w), h: Math.max(MIN_H, r.h) });
+    // its own small size, its left edge on the waterfall's half — not
+    // stretched over that half (Dan, 2026-12-04: the palette stays minimal)
+    Object.assign(mem, { x: r.x, y: r.y, w: DEF_W, h: DEF_H });
     place();
     save();
   }

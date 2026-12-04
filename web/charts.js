@@ -18,6 +18,17 @@ const Charts = (() => {
     return e;
   };
   const seriesColor = (i) => css(`--s${(i % 8) + 1}`);
+  // a y-axis label at the left, and the same at the right, where the fresh
+  // data are (Dan, 2026-12-04); the right one only where no second axis is
+  function yLab(svg, m, W, y, text, attrs, right = true) {
+    const l = el('text', { x: m.l - 6, y, 'text-anchor': 'end', ...attrs }, svg);
+    l.textContent = text;
+    if (right) {
+      const r = el('text', { x: W - m.r + 6, y, 'text-anchor': 'start', ...attrs }, svg);
+      r.textContent = text;
+    }
+    return l;
+  }
   // one plot frame for every chart: their time axes line up under each other
   // (the right margin holds the CPU chart's second axis)
   const ML = 48, MR = 46;
@@ -94,16 +105,14 @@ const Charts = (() => {
   }
 
   // y grid + ticks (4 lines), x ticks at ~6 positions; returns the plot area
-  function axes(svg, W, H, x, yMax, left = 40, right = 8) {
+  function axes(svg, W, H, x, yMax, left = 40, right = 8, mirrorY = true) {
     const m = { l: left, r: right, t: 6, b: 22 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
     for (let i = 0; i <= 4; i++) {
       const v = (yMax * i) / 4, y = m.t + ph - (ph * i) / 4;
       el('line', { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: i ? css('--grid') : css('--axis'),
                    'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-      const t = el('text', { x: m.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11,
-                             fill: css('--tick') }, svg);
-      t.textContent = compact(v);
+      yLab(svg, m, W, y + 4, compact(v), { 'font-size': 11, fill: css('--tick') }, mirrorY);
     }
     const n = x.t.length, every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(pw / 90))));
     for (let i = 0; i < n; i += every) {
@@ -209,8 +218,7 @@ const Charts = (() => {
         const y = yv(v);
         el('line', { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: css('--grid'), 'stroke-width': 1,
                      'shape-rendering': 'crispEdges' }, svg);
-        const t = el('text', { x: m.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: css('--tick') }, svg);
-        t.textContent = compact(v);
+        yLab(svg, m, W, y + 4, compact(v), { 'font-size': 11, fill: css('--tick') });
       }
       const lab = el('text', { x: m.l + 6, y: k ? zero + halfH - 6 : m.t + 12, 'font-size': 11,
                                'font-weight': 700, fill: h.color || css('--mut'), stroke: css('--panel'),
@@ -263,8 +271,7 @@ const Charts = (() => {
     el('line', { x1: m.l, x2: W - m.r, y1: zero, y2: zero, stroke: css('--axis'), 'stroke-width': 1,
                  'shape-rendering': 'crispEdges' }, svg);
     for (const h of halves) { svg.appendChild(h.lab); delete h.lab; }       // above the columns
-    const t0 = el('text', { x: m.l - 6, y: zero + 4, 'text-anchor': 'end', 'font-size': 11, fill: css('--tick') }, svg);
-    t0.textContent = '0';
+    yLab(svg, m, W, zero + 4, '0', { 'font-size': 11, fill: css('--tick') });
     const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(pw / 90))));
     for (let i = 0; i < n; i += every) {
       const t = el('text', { x: m.l + ((i + 0.5) * pw) / n, y: H - 6, 'text-anchor': 'middle',
@@ -333,9 +340,7 @@ const Charts = (() => {
                    stroke: css('--grid'), 'stroke-width': 1 }, svg);
       r.parts.forEach((p, k) => {
         const py = yy + k * partH;
-        const lb = el('text', { x: m.l - 6, y: py + partH / 2 + 3.5, 'text-anchor': 'end', 'font-size': 10,
-                                fill: p.color || css('--mut') }, svg);
-        lb.textContent = p.label;
+        yLab(svg, m, W, py + partH / 2 + 3.5, p.label, { 'font-size': 10, fill: p.color || css('--mut') });
         if (!p.values) {                                         // the band does not decode it
           el('rect', { x: m.l, y: py, width: pw - gap, height: partH, fill: css('--grid'), opacity: 0.5 }, svg);
           return;
@@ -412,7 +417,7 @@ const Charts = (() => {
   function area(box, x, layers, total, fmtV, totalName, right) {
     const { svg, W, H } = frame(box, 180);
     const yMax = niceMax(Math.max(0, ...total.filter((v) => v != null)));
-    const a = axes(svg, W, H, x, yMax, ML, MR);
+    const a = axes(svg, W, H, x, yMax, ML, MR, !right);
     night(svg, a.l, a.t, a.pw, a.ph, x);
     const n = x.t.length, px = (i) => a.l + ((i + 0.5) * a.pw) / n,
       py = (v) => a.t + a.ph - (a.ph * Math.min(v, yMax)) / yMax;
@@ -516,9 +521,7 @@ const Charts = (() => {
       const y = lo + ((hi - lo) * i) / 2, yy = py(y);
       el('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: i ? css('--grid') : css('--axis'),
                    'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-      const t = el('text', { x: m.l - 6, y: yy + 4, 'text-anchor': 'end', 'font-size': 11,
-                             fill: opts.ramp ? css('--tick') : opts.color }, svg);
-      t.textContent = opts.fmtTick(y);
+      yLab(svg, m, W, yy + 4, opts.fmtTick(y), { 'font-size': 11, fill: opts.ramp ? css('--tick') : opts.color });
     }
     const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(pw / 90))));
     for (let i = 0; i < n; i += every) {
