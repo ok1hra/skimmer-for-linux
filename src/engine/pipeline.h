@@ -44,7 +44,7 @@ typedef enum {
  * front end, calibrated LLRs and an audio-confirmed callsign reader — the
  * default on the v3 branch (docs/CW-V3.md). V2 stays 0: a zeroed config
  * still means v2, which keeps the v0.7 golden reference reachable.
- * v4 ("v4.0 DeepCW", decode_cw_v4.c) is e04's DeepCW v2 narrow network on
+ * v4 ("v4.1 DeepCW", decode_cw_v4.c) is e04's DeepCW v2 narrow network on
  * the CPU with its weights built in — nothing to fetch or load, so it
  * falls back to v3 only when the network cannot load (docs/DEEPCW-V4.md).
  * The DEEPCW engine is shown as "DeepCW v1". */

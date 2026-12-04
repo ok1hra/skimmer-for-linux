@@ -436,7 +436,8 @@ const char *skim_pipeline_cw_engine_name(const SkimPipeline *p) {
     case SKIM_CW_ENGINE_V1:     return "cw-v1";
     case SKIM_CW_ENGINE_DEEPCW: return "deepcw";
     case SKIM_CW_ENGINE_V3:     return "cw-v3.1";   /* v3 + the precision rules */
-    case SKIM_CW_ENGINE_V4:     return "cw-v4";
+    case SKIM_CW_ENGINE_V4:     /* v4.1 = v4 + the evidence extractor (2026-12-04, Dan) */
+                                return p->ev ? "cw-v4.1" : "cw-v4";
     default:                    return "cw-v2";
   }
 }

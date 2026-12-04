@@ -1116,7 +1116,7 @@ static void v4_json(Hd *h, GString *o) {
   guint cw_bands = 0;
   for (guint i = 0; i < h->nb; i++) {
     const Band *b = &h->band[i];
-    any |= b->dec[M_CW].p && strcmp(skim_pipeline_cw_engine_name(b->dec[M_CW].p), "cw-v4") == 0;
+    any |= b->dec[M_CW].p && g_str_has_prefix(skim_pipeline_cw_engine_name(b->dec[M_CW].p), "cw-v4");
     cw_bands += b->dec[M_CW].p != NULL;
   }
   GError *e = NULL;
@@ -4352,7 +4352,7 @@ int main(int argc, char **argv) {
       g_free(rt);
     }
     h->v4_wanted = TRUE;
-    if (strcmp(skim_pipeline_cw_engine_name(b->dec[M_CW].p), "cw-v4") != 0) {
+    if (!g_str_has_prefix(skim_pipeline_cw_engine_name(b->dec[M_CW].p), "cw-v4")) {
       g_warning("decode: %s asks for CW v4, runs %s", b->name,
                 skim_pipeline_cw_engine_name(b->dec[M_CW].p));
     }
@@ -4444,7 +4444,7 @@ int main(int argc, char **argv) {
     gboolean v4[SKIM_HD_MAX_BANDS];
     for (guint i = 0; i < h->nb; i++) {
       v4[i] = h->band[i].dec[M_CW].p &&
-              strcmp(skim_pipeline_cw_engine_name(h->band[i].dec[M_CW].p), "cw-v4") == 0;
+              g_str_has_prefix(skim_pipeline_cw_engine_name(h->band[i].dec[M_CW].p), "cw-v4");
     }
     skim_hd_governor_set_v4(h->gov, v4);
     /* the FPGA's guard only where a pause cools the board: on the decoder

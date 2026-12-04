@@ -140,7 +140,9 @@ here; what was done and why is in git.
   status says why. The model (AGPL) is never shipped: `--fetch-deepcw-model`
   / the web page fetch e04/deepcw-engine at a pinned commit, sha256-checked
   (`src/headless/deepcw_model.c` — a new model = a new pin there).
-- **CW v4 ("v4.0 DeepCW", `[decode] engine=v4` / `cw:v4`, 2026-11-22 at
+- **CW v4 ("v4.1 DeepCW" since v0.10.1 = v4 + the evidence extractor, reported
+  `cw-v4.1`; with the text extractor, `SKIM_EXTRACT=current`, it is `cw-v4`;
+  `[decode] engine=v4` / `cw:v4`, 2026-11-22 at
   Dan's request; default stays v3.1)**: e04's DeepCW v2 narrow network
   (MIT) as a C forward pass on the CPU — a bit-exact port of SDRIAK's
   fused kernel, AVX2/SSE2/generic picked at run time, the weights built in

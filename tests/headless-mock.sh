@@ -489,8 +489,8 @@ echo "  v4 feed: ${g4:-nothing}"
 [[ $g4 == "DX de TEST-#:"*OK1MCK*CW*CQ* ]]; check "v4: the mock's CQ is spotted on the feed by CW v4" $?
 d4=$(curl -s "http://127.0.0.1:$H4/status.json")
 py4() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print($1)" "$d4" 2>&1; }
-[[ $(py4 '",".join(b["band"] + ":" + b["engine"] + ":" + b["engine_wanted"] for b in d["bands"])') == "20m:cw-v4:v4,40m:cw-v4:v4" ]]
-check "v4: status — both bands run cw-v4" $?
+[[ $(py4 '",".join(b["band"] + ":" + b["engine"] + ":" + b["engine_wanted"] for b in d["bands"])') == "20m:cw-v4.1:v4,40m:cw-v4.1:v4" ]]
+check "v4: status — both bands run cw-v4.1" $?
 [[ $(py4 'd["v4"]["running"], d["v4"]["workers"], d["v4"]["windows"] > 0, d["v4"]["error"], d["v4_guard"]["state"] in ("ok", "late", "paused")') == "True 2 True None True" ]]
 check "v4: status — running on 2 workers, windows read, the load guard on" $?
 for _ in $(seq 30); do

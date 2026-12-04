@@ -295,7 +295,7 @@ const antIn = (k) => (antName(k) ? `IN${k + 1} · ${antName(k)}` : `IN${k + 1}`)
 const antAB = (k) => `antenna ${k ? 'B' : 'A'} (${antIn(k)})`;
 
 // the header's CW engine: the default, and any other one with its bands
-// ("cw-v3.1 · cw-v4 40m 20m") — a band's own engine (cw:v4) is not the default
+// ("cw-v3.1 · cw-v4.1 40m 20m") — a band's own engine (cw:v4) is not the default
 function engines(d) {
   const other = new Map();
   for (const b of d.bands || []) {
@@ -525,7 +525,7 @@ function renderStatus(d) {
       `${b.waiting ? 'waiting for' : `${esc(b.engine)} · on`} <b>${esc(b.worker)}</b></td>`
     : b.mode === 'CW' && b.engine_wanted === 'deepcw' && b.engine !== 'deepcw'
     ? `<td class="bad" title="DeepCW v1 not available: ${esc(dc.fallback || '')}">${esc(b.engine)} · DeepCW v1 not available</td>`
-    : b.mode === 'CW' && b.engine_wanted === 'v4' && b.engine !== 'cw-v4'
+    : b.mode === 'CW' && b.engine_wanted === 'v4' && !String(b.engine || '').startsWith('cw-v4')
     ? `<td class="bad" title="CW v4 not available: ${esc((d.v4 && d.v4.error) || '')}">${esc(b.engine)} · v4 not available</td>`
     : b.paused
     ? `<td class="${offClass(b.paused)}" title="${esc(pausedText(b.paused))}">${esc(b.engine || d.engine)} · OFF ${esc(pausedShort(b.paused))}</td>`
@@ -636,7 +636,7 @@ function renderV4(v) {
   if (!v) { box.innerHTML = ''; box.dataset.html = ''; return; }
   const may = cfg.data && cfg.data.may_change;
   const [cls, say] = V4_VERDICT[v.verdict] || V4_VERDICT.unknown;
-  let html = '<div class="k">v4.0 DeepCW · compute check</div>';
+  let html = '<div class="k">v4.1 DeepCW · compute check</div>';
   if (v.error) {
     html += `<div class="bad">not available: ${esc(v.error)}</div>`;
   } else {
@@ -2160,7 +2160,7 @@ const ipRate = (ip) => (ip === 'b' && Number($('[name="rp.b_rate"]').value)) || 
 // so a new default reaches it; a named one (cw:v4) stays whatever the
 // default becomes. The file cannot tell "cw:v3" under a v3 default from
 // "cw", so a band on the default's engine reads back as the default.
-const ENGINE_SHORT = { v3: 'v3.1', v4: 'v4.0 DeepCW', v2: 'v2', deepcw: 'DeepCW v1' };
+const ENGINE_SHORT = { v3: 'v3.1', v4: 'v4.1 DeepCW', v2: 'v2', deepcw: 'DeepCW v1' };
 function defaultEngineText() {
   const e = $('[name="decode.engine"]').value || 'v3';
   return `default (${ENGINE_SHORT[e] || e})`;
@@ -2607,7 +2607,7 @@ function mxOpen(btn) {
   }
   if (mode === 'cw') {
     $('#mx-pop-engine').innerHTML = `<option value="">${esc(defaultEngineText())}</option><option value="v3">v3.1</option>` +
-      '<option value="v4">v4.0 DeepCW</option><option class="adv" value="v2">v2</option>';
+      '<option value="v4">v4.1 DeepCW</option><option class="adv" value="v2">v2</option>';
     $('#mx-pop-engine').value = m.engine || '';
   }
   $('#mx-pop-sched').value = (m.sched || {})[mode] || '';
@@ -3175,7 +3175,7 @@ on('#settings', 'submit', async (e) => {
     if (inp && !inp.value.trim() && inp.placeholder) inp.value = inp.placeholder;
   }
   if (v4Chosen() && v4Short() &&
-      !confirm('The compute check says this machine is short of compute for v4.0 DeepCW on these bands. ' +
+      !confirm('The compute check says this machine is short of compute for v4.1 DeepCW on these bands. ' +
                'Under load the governor will pause the quietest bands. Save with v4 anyway?')) return;
   const body = formBody();
   $('#set-msg').textContent = 'checking…';
@@ -4079,7 +4079,7 @@ function wzShow() {
     const own = plan.bands.filter((b) => b.rate);
     li.push(`${st.bands.length} band${st.bands.length === 1 ? '' : 's'}: <b>${st.bands.map(esc).join(', ') || 'none'}</b>, ` +
       (own.length ? `each its own width: ${plan.bands.map((b) => `${esc(b.name)} ${(b.rate || st.rate) / 1000} k`).join(', ')}.` : `${st.rate / 1000} kHz each.`));
-    li.push(`Decoded: <b>${MX_MODES.filter(([k]) => st.modes[k]).map(([, l]) => l).join(', ') || 'nothing'}</b>${st.modes.cw ? `, CW with ${st.eng === 'v4' ? 'v4.0 DeepCW' : 'v3.1'}` : ''} — about ${plan.cpu.toFixed(1)} CPU cores. Per band and with schedules: Bands → Modes and schedules.`);
+    li.push(`Decoded: <b>${MX_MODES.filter(([k]) => st.modes[k]).map(([, l]) => l).join(', ') || 'nothing'}</b>${st.modes.cw ? `, CW with ${st.eng === 'v4' ? 'v4.1 DeepCW' : 'v3.1'}` : ''} — about ${plan.cpu.toFixed(1)} CPU cores. Per band and with schedules: Bands → Modes and schedules.`);
     li.push(st.call ? `Spots under <b>${esc(st.call)}</b>${st.loc ? ` from ${esc(st.loc)}` : ''}.` : '<span class="bad">No call yet — the spots need one.</span>');
     if (rp && !plan.fits) li.push('<span class="bad">Too many bands for the receivers — go back and take some off.</span>');
     $('#wz-plan').innerHTML = `<ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul>`;

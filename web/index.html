@@ -483,9 +483,9 @@
           <fieldset>
             <legend>CW</legend>
             <label>CW engine <select name="decode.engine">
-              <option value="v3">v3.1 (classical, weak-signal, precision rules)</option><option value="v4">v4.0 DeepCW (neural, on the CPU)</option><option class="adv" value="v2">v2 (classical, v0.7)</option></select>
+              <option value="v3">v3.1 (classical, weak-signal, precision rules)</option><option value="v4">v4.1 DeepCW (neural, on the CPU)</option><option class="adv" value="v2">v2 (classical, v0.7)</option></select>
               <small>for the bands that do not name one</small>
-              <small class="warn" id="v4-warn">v4.0 DeepCW reads 3–5 dB deeper than v3 and far better in fading, at about three times its CPU on a busy band — see its compute check below</small></label>
+              <small class="warn" id="v4-warn">v4.1 DeepCW reads 3–5 dB deeper than v3 and far better in fading, at about three times its CPU on a busy band — see its compute check below</small></label>
             <label>CW v4 extractor <select name="decode.extractor" data-default="balanced">
               <option value="fast">Fast · q13 · held 2.3 %</option><option value="balanced">Balanced · q12 · held 1.7 %</option><option value="strict">Strict · q10 · held 1.7 %</option></select>
               <small>who decides a v4 band's spots. The evidence extractor follows each station's voice (its own frequency
@@ -976,7 +976,7 @@
       <div class="wz-modes" id="wz-modes"></div>
       <h3>CW decoder</h3>
       <label class="wz-opt"><input type="radio" name="wz-eng" value="v3" checked> <b>v3.1</b> — classical, light on the CPU</label>
-      <label class="wz-opt"><input type="radio" name="wz-eng" value="v4"> <b>v4.0 DeepCW</b> — a neural network: 3–5 dB deeper, far better in fading, about 3× the CPU of v3</label>
+      <label class="wz-opt"><input type="radio" name="wz-eng" value="v4"> <b>v4.1 DeepCW</b> — a neural network: 3–5 dB deeper, far better in fading, about 3× the CPU of v3</label>
       <div class="wz-cap" id="wz-cpu"></div>
     </section>
     <section class="wz-step" data-step="station" hidden>

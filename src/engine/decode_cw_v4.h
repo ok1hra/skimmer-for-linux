@@ -1,4 +1,4 @@
-/* decode_cw_v4.h — CW v4 ("v4.0 DeepCW"): e04's DeepCW v2 narrow network on
+/* decode_cw_v4.h — CW v4 ("v4.1 DeepCW"): e04's DeepCW v2 narrow network on
  * the channelizer's complex baseband, on the CPU (dcw4_kernel.h), read by
  * e04's posterior stitcher (dcw4_stitch.h), with the network's posteriors
  * turned into what the rest of the engine reads — text and one confidence

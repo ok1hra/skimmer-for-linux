@@ -1,6 +1,6 @@
 # CW v4 — DeepCW v2 narrow on the CPU
 
-CW v4 ("v4.0 DeepCW", config key `v4`) is e04's DeepCW v2 **narrow** model
+CW v4 ("v4.1 DeepCW" since v0.10.1, with the evidence extractor — `docs/EXTRACTOR.md`; config key `v4`) is e04's DeepCW v2 **narrow** model
 run by a hand-written forward pass in C: no ONNX Runtime, no GPU, the
 weights built into the engine. The plan and its decisions (Dan, 2026-11-22):
 the narrow model, our own C kernel, CTC posteriors used to confirm calls
