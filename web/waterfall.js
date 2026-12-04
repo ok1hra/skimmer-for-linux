@@ -16,7 +16,10 @@
 'use strict';
 
 const Wf = (() => {
-  const SPANS = [0, 48000, 24000, 12000, 6000, 3000, 1500];   // 0 = the whole band
+  const SPANS = [0, 48000, 24000, 16000, 12000, 6000, 3000, 1500];   // 0 = the whole band
+  // the DX cluster's speaker listens with the view this wide
+  // around the spot (Dan, 2026-12-04)
+  const LISTEN_SPAN = 16000;
   const RATES = [1, 2, 5, 10, 20];
   const DEF = { band: '', span: 0, centre: 0, rate: 5, range: 50, floor: 0, spec: true, calls: true, abw: 250,
                 phaseLine: 'drop', fast: false, amode: 'cw', wbw: 2400, pitch: 600 };
@@ -1132,7 +1135,7 @@ const Wf = (() => {
       sel.innerHTML = m.bands.map((b, i) => [b, i]).sort(([a], [b]) => b.centre_hz - a.centre_hz)
         .map(([b, i]) => `<option value="${i}">${b.name} · ${fmtKhz(b.centre_hz / 1000, 0)}</option>`).join('');
       const pi = pending ? m.bands.findIndex((b) => b.name === pending.name) : -1;
-      if (pi >= 0) { opt.band = pending.name; if (opt.span) opt.centre = pending.hz; }
+      if (pi >= 0) { opt.band = pending.name; if (pending.zoom) opt.span = LISTEN_SPAN; if (opt.span) opt.centre = pending.hz; }
       const i = m.bands.findIndex((b) => b.name === opt.band);
       band = i >= 0 ? i : 0;
       sel.value = String(band);
@@ -1220,7 +1223,9 @@ const Wf = (() => {
     if (p.mode === 'WSPR' && typeof WsprPal !== 'undefined' && WsprPal.openAt(p.hz)) return;
     // a JTTY spot: the JTTY palette on its dial
     if (p.mode === 'JTTY' && typeof JttyPal !== 'undefined' && JttyPal.openAt(p.hz)) return;
+    if (p.zoom) opt.span = LISTEN_SPAN;                // the spot in the middle of 16 kHz
     if (i !== band) { setBand(i, p.hz); send(false); }   // the band first, then the audio in it
+    else if (p.zoom) { opt.centre = p.hz; reframe(false); }
     else follow(p.hz);
     audioTune(p.hz);
     // an RTTY spot: the palette decodes it
@@ -1234,7 +1239,9 @@ const Wf = (() => {
     try {
       audioCtx();
     } catch (e) { /* no audio here */ }
-    pending = { name, hz: Math.round(hz), mode: mode || '' };
+    // a palette's mode (FT8/FT4, JS8, WSPR, JTTY) frames its dial itself
+    const zoom = !['FT8', 'FT4', 'JS8', 'WSPR', 'JTTY'].includes(mode || '');
+    pending = { name, hz: Math.round(hz), mode: mode || '', zoom };
     if (hello && ws && ws.readyState === 1) applyPending();
   }
   // the field: kHz as shown; a number under 100 is MHz, from 100 000 Hz
