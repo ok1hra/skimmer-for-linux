@@ -2,6 +2,7 @@
 #include "config.h"
 
 #include "engine/combiner.h"
+#include "headless/datalog.h"
 #include "headless/dxcc.h"
 
 #include <gio/gio.h>
@@ -244,7 +245,14 @@ static const char DEFAULT_CONFIG[] =
   "mode=auto\nhour_utc=3\n"
   "\n[record]\n# raw IQ of these bands (cf32 + .meta for ionospotter-replay) while\n"
   "# decoding; ~0.8 MB/s per band at 96 kHz; start_utc=HH:MM or empty = at once\n"
-  "bands=\nminutes=10\ndir=/var/tmp/ionospotter-iq\nstart_utc=\n";
+  "bands=\nminutes=10\ndir=/var/tmp/ionospotter-iq\nstart_utc=\n"
+  "\n[datalog]\n# for analysis and development, beside the IQ or without it: a directory\n"
+  "# a start under dir with what the decoders saw and decided — what: meta\n"
+  "# (the config, the status a minute), words (CW v4 / DeepRTTY words), trace\n"
+  "# (the evidence extractor's decisions), tap (the text extractors' input),\n"
+  "# decodes, spots, rbn (the RBN's telnet feed under [feed] call; rbn= its\n"
+  "# host:port list); empty = all. Nothing is deleted — mind the disk\n"
+  "enabled=false\ndir=/var/tmp/ionospotter-data\nwhat=\nrbn=\n";
 
 gboolean skim_hd_config_write_default(const char *path, const char *radios, GError **error) {
   char *dir = g_path_get_dirname(path);
@@ -276,6 +284,8 @@ void skim_hd_config_clear(SkimHdConfig *cfg) {
   g_strfreev(cfg->hub_allow);
   g_strfreev(cfg->rec_bands);
   g_free(cfg->rec_dir);
+  g_free(cfg->datalog_dir);
+  g_strfreev(cfg->datalog_rbn);
   g_free(cfg->archive_dir);
   g_free(cfg->filter_call);
   g_free(cfg->filter_up);
@@ -1741,6 +1751,32 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
   }
   g_free(rb);
 
+  /* [datalog]: what the decoders saw and decided, for development (datalog.h) */
+  if (!opt_bool(kf, "datalog", "enabled", FALSE, &h->datalog_on, path, error)) { return FALSE; }
+  {
+    char *dd = g_key_file_get_string(kf, "datalog", "dir", NULL);
+    h->datalog_dir = dd && g_strstrip(dd)[0] ? g_strdup(dd) : g_strdup("/var/tmp/ionospotter-data");
+    g_free(dd);
+    char *dw = g_key_file_get_string(kf, "datalog", "what", NULL), *badw = NULL;
+    const gboolean wok = skim_hd_datalog_parse_what(dw, &h->datalog_what, &badw);
+    g_free(dw);
+    if (!wok) {
+      gboolean r = bad(error, path, "[datalog] what \"%s\": meta, words, trace, tap, decodes, spots, rbn", badw);
+      g_free(badw);
+      return r;
+    }
+    char *dr = g_key_file_get_string(kf, "datalog", "rbn", NULL);
+    GPtrArray *hl = g_ptr_array_new();
+    char **hp = g_strsplit_set(dr ? dr : "", ", \t", -1);
+    for (char **q = hp; *q; q++) {
+      if (**q) { g_ptr_array_add(hl, g_strdup(*q)); }
+    }
+    g_strfreev(hp);
+    g_free(dr);
+    g_ptr_array_add(hl, NULL);
+    h->datalog_rbn = (char **)g_ptr_array_free(hl, FALSE);
+  }
+
   gsize n = 0;
   char **keys = g_key_file_get_keys(kf, "bands", &n, NULL);   /* file order */
   /* the matrix: once a band line names a digital mode (or none), the lines
@@ -2095,6 +2131,7 @@ const char *const SKIM_HD_EDITABLE[] = {
   "peers.hosts", "hub.name", "hub.port", "station.locator",
   "status.console_s", "status.http_port",
   "record.enabled", "record.bands", "record.minutes", "record.dir", "record.start_utc",
+  "datalog.enabled", "datalog.dir", "datalog.what", "datalog.rbn",
   "archive.dir", "visitors.login", "visitors.free_from",
   "access.per_ip", "access.users", "access.max_min", "access.busy_min", "cpu.turbo", "cpu.max_mhz",
   "voacap.enabled", "voacap.power_w", "voacap.gain_dbi", "voacap.noise", "voacap.min_angle", "voacap.req_snr",

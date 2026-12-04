@@ -354,6 +354,11 @@ typedef struct {
   char           **rec_bands;         /* NULL = no recording                 */
   double           rec_minutes;
   char            *rec_dir;
+  /* [datalog] (datalog.h): what the decoders saw and decided */
+  gboolean         datalog_on;
+  char            *datalog_dir;       /* never NULL after parsing            */
+  guint            datalog_what;      /* SKIM_DL_* bits                      */
+  char           **datalog_rbn;       /* host:port …, NULL-terminated (may be empty) */
   gint64           rec_at_us;         /* real time to start, 0 = at once     */
   /* [archive] */
   char            *archive_dir;       /* absolute; NULL = off                */

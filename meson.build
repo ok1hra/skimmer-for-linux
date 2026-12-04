@@ -760,6 +760,15 @@ ionospotter_visitors_test = executable('ionospotter-visitors-test',
 )
 test('visitors', ionospotter_visitors_test, timeout : 60)
 
+# [datalog]: what= parsed, the session, meta and spots files, the RBN reader
+# against a fake feed on loopback.
+ionospotter_datalog_test = executable('ionospotter-datalog-test',
+  ['src/datalog_test.c', 'src/headless/datalog.c'],
+  include_directories : [include_directories('src'), engine_inc],
+  dependencies : engine_deps,
+)
+test('datalog', ionospotter_datalog_test, timeout : 60)
+
 # SkimSrv.ini under wine: found, the newest wins, only the band keys leave.
 ionospotter_skimsrv_test = executable('ionospotter-skimsrv-test',
   ['src/skimsrv_test.c', 'src/headless/skimsrv.c'],
@@ -836,6 +845,7 @@ headless_sources = files(
   'src/headless/hub.c',             # the hub: bands passed to workers on other PCs
   'src/headless/logring.c',         # the last log lines (/api/log)
   'src/headless/archive.c',         # [archive]: every spot, a gzip file a day
+  'src/headless/datalog.c',         # [datalog]: what the decoders saw and decided, for development
   'src/headless/spotlog.c',         # the page's spots, kept across a restart
   'src/headless/peers.c',           # [peers]: other skimmers' feeds, aggregated
   'src/headless/record.c',          # [record]: a band's IQ to disk

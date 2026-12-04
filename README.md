@@ -989,6 +989,24 @@ line a spot (time UTC, kHz, call, mode, dB, WPM or baud, band, source — local,
 or the worker or peer it came from), appended once a minute; `zcat` reads a
 day whole, and a crash loses at most the last minute.
 
+**Data for development** (`[datalog]`, Settings → Radio, advanced; off by
+default): beside the IQ recording or without it, each start opens
+`<dir>/YYYYMMDD-HHMMSSZ/` (`dir` default `/var/tmp/ionospotter-data`) with
+what the decoders saw and decided, every line written at once —
+`meta.jsonl` (the version, the config's text and the bands at the start,
+then status.json once a minute), `words-cw.wtap` / `words-rtty.wtap` (every
+CW v4 and DeepRTTY word as the evidence extractor gets it) with
+`words-<band>.map` (which words each band took), `callev-<band>.jsonl` (the
+extractor's decisions), `tap-<band>.log` (the text extractors' input,
+`ionospotter-tap-replay`), `decodes-<band>.log`, `spots-YYYYMMDD.tsv` (every
+spot, ms) and `rbn-<host>-<port>-YYYYMMDD.txt` (the RBN's telnet feed under
+`[feed] call`, each line after its arrival in unix ms). `what=` picks some
+(meta, words, trace, tap, decodes, spots, rbn); `rbn=` other feeds
+(`telnet.reversebeacon.net:7001` is the RBN's FT8). Nothing is deleted —
+the words take a few GB a day on busy bands. To replay one band's
+extractor: `words-cw.wtap` as `words.wtap` and `words-<band>.map` as
+`words.wtap.map` in a directory for `ionospotter-callev-replay`.
+
 The **callsign filter** (`[filter] call=`, `regex=`) is IP-rotator's DX
 filter: part of a call (any case), or a regular expression (any case);
 **Bad calls** (`[filter] bad=`) leaves calls out the other way:

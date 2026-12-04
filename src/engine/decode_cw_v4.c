@@ -87,13 +87,22 @@ static FILE  *g_wtap;
 static GMutex g_wtap_lock;
 static gsize  g_wtap_once;
 static guint64 g_wtap_id;
+static char  *g_wtap_path;             /* skim_decode_cw_v4_set_wtap's       */
+
+void skim_decode_cw_v4_set_wtap(const char *path) {
+  g_free(g_wtap_path);
+  g_wtap_path = g_strdup(path);
+}
 
 static gboolean wtap_on(void) {
   if (g_once_init_enter(&g_wtap_once)) {
     const char *path = g_getenv("SKIM_DCW4_WTAP");
+    const gboolean set = !(path && *path) && g_wtap_path;
+    if (set) { path = g_wtap_path; }
     if (path && *path) {
-      g_wtap = fopen(path, "w");
+      g_wtap = fopen(path, set ? "a" : "w");
       if (!g_wtap) { g_warning("cw-v4: SKIM_DCW4_WTAP %s: cannot write", path); }
+      else if (set) { setvbuf(g_wtap, NULL, _IOLBF, 0); }   /* a restart execs: nothing waits in a buffer */
     }
     g_once_init_leave(&g_wtap_once, 1);
   }

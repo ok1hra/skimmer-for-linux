@@ -65,6 +65,7 @@
 #include <unistd.h>
 
 #include "headless/archive.h"
+#include "headless/datalog.h"
 #include "headless/spotlog.h"
 #include "headless/config.h"
 #include "headless/deepcw_model.h"
@@ -263,6 +264,7 @@ typedef struct {
   SkimHdWeb      *web;         /* the page (its seats: [access])               */
   SkimHdManager  *mgr;         /* the manager's password (manager.h)          */
   SkimHdArchive *archive;      /* [archive]: every spot, a file a day; NULL   */
+  SkimHdDatalog *dlog;         /* [datalog]: the decoders' data, for development; NULL */
   SkimHdWaterfall *wf;         /* the page's waterfall (idle while unwatched) */
   SkimHdWspr *wspr;            /* [wspr]: WSPR decoded beside; NULL = off     */
   GHashTable *wspr_fold;       /* "CALL band" → the unix s it went to the page
@@ -2043,6 +2045,13 @@ static gboolean tick(gpointer data) {
       g_clear_pointer(&h->archive_err, g_free);
     }
   }
+  if (h->dlog && h->ticks % 60 == 0 && (skim_hd_datalog_what(h->dlog) & SKIM_DL_META)) {
+    g_mutex_lock(&h->snap_lock);                /* [datalog]: the status a minute */
+    char *snap = g_strdup(h->snap_json);
+    g_mutex_unlock(&h->snap_lock);
+    skim_hd_datalog_meta(h->dlog, "status", snap);
+    g_free(snap);
+  }
   const gboolean print = h->console_s > 0 && h->ticks % (guint)h->console_s == 0;
   status_build(h, print);
   if (h->cfg.source == SKIM_HD_SOURCE_HUB) {
@@ -2109,6 +2118,14 @@ static char *web_status(GHashTable *q, SkimHdWebWho who, guint *st, const char *
     char *ja = skim_json_str(h->cfg.feed_address);
     char *with = g_strdup_printf("{\"feed_address\":\"%s\",%s", ja, body + 1);
     g_free(ja);
+    g_free(body);
+    body = with;
+  }
+  /* [datalog]: where and what, for the manager (a path of this machine) */
+  if (h->dlog && who == SKIM_HD_WEB_MANAGER && body[0] == '{') {
+    char *dj = skim_hd_datalog_json(h->dlog);
+    char *with = g_strdup_printf("{\"datalog\":%s%s%s", dj, body[1] == '}' ? "" : ",", body + 1);
+    g_free(dj);
     g_free(body);
     body = with;
   }
@@ -3253,6 +3270,14 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
     skim_hd_archive_add(h->archive, s->t, call, mode, freq_hz, snr_db, speed, band,
                         s->nocq ? "(not CQ)" : s->src);
   }
+  if (h->dlog) {                               /* [datalog]: every spot, whatever its route */
+    const char *band = "";
+    for (guint i = 0; i < h->nb; i++) {
+      if (fabs(freq_hz - h->band[i].centre_hz) <= h->cfg.band[i].rate / 2.0) { band = h->band[i].name; break; }
+    }
+    skim_hd_datalog_spot(h->dlog, g_get_real_time() / 1000, call, mode, freq_hz, snr_db, speed, band,
+                         s->src, s->nocq, phase ? phase->gain_db : NAN);
+  }
   skim_hd_spotlog_add(h->spot_log, s);
   if (!spot_origin && !s->nocq && (strcmp(mode, "CW") == 0 || strcmp(mode, "RTTY") == 0)) {
     skim_ppm_rbn_own_spot(h->ppm, call, freq_hz);   /* a ppm measurement, if one runs */
@@ -3632,6 +3657,21 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
                              : NULL;
   char *tap = learndir ? g_strdup_printf("%s/tap-%s%s-%s.log", learndir, b->name, sfx, start)
                        : NULL;
+  /* [datalog]: this band's taps into its session (datalog.h) */
+  char *dl_name = g_strdup_printf("tap-%s%s.log", b->name, sfx);
+  char *dl_tap = skim_hd_datalog_path(h->dlog, SKIM_DL_TAP, dl_name);
+  g_free(dl_name);
+  if (dl_tap) { g_free(tap); tap = dl_tap; }
+  dl_name = g_strdup_printf("decodes-%s%s.log", b->name, sfx);
+  char *dl_dec = skim_hd_datalog_path(h->dlog, SKIM_DL_DECODES, dl_name);
+  g_free(dl_name);
+  if (dl_dec) { g_free(dlog); dlog = dl_dec; }
+  dl_name = g_strdup_printf("words-%s%s.map", b->name, sfx);
+  char *dl_map = skim_hd_datalog_path(h->dlog, SKIM_DL_WORDS, dl_name);
+  g_free(dl_name);
+  dl_name = g_strdup_printf("callev-%s%s.jsonl", b->name, sfx);
+  char *dl_trace = skim_hd_datalog_path(h->dlog, SKIM_DL_TRACE, dl_name);
+  g_free(dl_name);
   SkimPipelineConfig pc = {
     .source = SKIM_PIPELINE_SOURCE_EXTERNAL,
     .host = b->label,
@@ -3656,6 +3696,8 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
     .rbn_fresh_s = c->feed_fresh_s,
     .rbn_fold_s = c->feed_fold_s,
     .tap_path = tap,
+    .wmap_path = dl_map,
+    .ev_trace_path = dl_trace,
     .feed_gate = rtty ? NULL : h->gate,
     .feed_gate_on = gate_on(h),
     .band = b->name,
@@ -3682,6 +3724,8 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
   d->p = skim_pipeline_new(&pc);
   g_free(dlog);
   g_free(tap);
+  g_free(dl_map);
+  g_free(dl_trace);
   skim_pipeline_set_text_cb(d->p, text_cb, d);
   skim_pipeline_set_station_cb(d->p, station_cb, d);
   skim_pipeline_set_station_gone_cb(d->p, gone_cb, d);
@@ -4061,6 +4105,50 @@ int main(int argc, char **argv) {
     } else {
       g_warning("archive: %s — no spot archive", aerr->message);
       g_clear_error(&aerr);
+    }
+  }
+  /* [datalog]: before the pipelines — they write into its session */
+  if (c->datalog_on) {
+    GError *derr = NULL;
+    h->dlog = skim_hd_datalog_new(c->datalog_dir, c->datalog_what, &derr);
+    if (!h->dlog) {
+      g_warning("datalog: %s — nothing kept", derr->message);
+      g_clear_error(&derr);
+    } else {
+      char *what = skim_hd_datalog_what_text(c->datalog_what);
+      g_message("datalog: %s into %s", what, skim_hd_datalog_dir(h->dlog));
+      g_free(what);
+      char *wc = skim_hd_datalog_path(h->dlog, SKIM_DL_WORDS, "words-cw.wtap");
+      char *wr = skim_hd_datalog_path(h->dlog, SKIM_DL_WORDS, "words-rtty.wtap");
+      if (wc) { skim_decode_cw_v4_set_wtap(wc); }
+      if (wr) { skim_decode_rtty_deep_set_wtap(wr); }
+      g_free(wc);
+      g_free(wr);
+      if (!skim_hd_datalog_rbn_start(h->dlog, (const char *const *)c->datalog_rbn, c->feed_call, &derr)) {
+        g_warning("datalog: %s — no RBN data", derr->message);
+        g_clear_error(&derr);
+      }
+      /* the start: what ran, on what config, with which bands */
+      char *text = NULL;
+      g_file_get_contents(h->cfg_path, &text, NULL, NULL);
+      char *jt = skim_json_str(text ? text : ""), *jp = skim_json_str(h->cfg_path ? h->cfg_path : "");
+      GString *bj = g_string_new("[");
+      for (guint i = 0; i < c->nb; i++) {
+        char *jn = skim_json_str(c->band[i].name);
+        g_string_append_printf(bj, "%s{\"name\":\"%s\",\"centre_hz\":%.0f,\"rate\":%.0f,\"cw\":%s,\"rtty\":%s}",
+                               i ? "," : "", jn, c->band[i].centre_hz, (double)c->band[i].rate,
+                               c->band[i].cw ? "true" : "false", c->band[i].rtty ? "true" : "false");
+        g_free(jn);
+      }
+      g_string_append_c(bj, ']');
+      char *start = g_strdup_printf("{\"version\":\"%s%s\",\"config_path\":\"%s\",\"config\":\"%s\",\"bands\":%s}",
+                                    SKIMMER_VERSION, SKIMMER_BUILD, jp, jt, bj->str);
+      skim_hd_datalog_meta(h->dlog, "start", start);
+      g_free(start);
+      g_string_free(bj, TRUE);
+      g_free(jt);
+      g_free(jp);
+      g_free(text);
     }
   }
   if (c->cpu_turbo >= 0 || c->cpu_max_mhz >= 0) {   /* [cpu]: the CPU's turbo and top, now */
@@ -4763,6 +4851,7 @@ int main(int argc, char **argv) {
   g_clear_pointer(&h->gov, skim_hd_governor_free);
   g_clear_pointer(&h->gov_fpga, skim_hd_governor_free);
   g_clear_pointer(&h->archive, skim_hd_archive_free);   /* flushes             */
+  g_clear_pointer(&h->dlog, skim_hd_datalog_free);
   g_clear_pointer(&h->archive_err, g_free);
   g_clear_pointer(&h->temp_paths, g_ptr_array_unref);
   g_clear_pointer(&h->peers, skim_hd_peers_free);  /* they spot into the feed */

@@ -144,6 +144,13 @@ typedef struct {
    * ionospotter-tap-replay; gatelog: the gate's view as JSON lines. */
   const char  *tap_path;
   const char  *gatelog_path;
+  /* [datalog] (headless): the word map of this pipeline (a v4 / DeepRTTY
+   * word's stream µs, wall µs, slot, Hz, id — SKIM_DCW4_WTAP's "<path>.map",
+   * which several bands would share) and the evidence extractor's decisions
+   * (SKIM_CALLEV_TRACE's JSON lines), each appended and flushed a line at a
+   * time. NULL = off (the environment's way stays). */
+  const char  *wmap_path;
+  const char  *ev_trace_path;
 
   /* The learned feed gate (feed_gate.h), SHADOW mode: p is computed for
    * every line the RBN feed sends and only reported — gatelog "spot" rows,

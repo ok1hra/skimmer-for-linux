@@ -344,6 +344,22 @@
                 already past today = tomorrow</small></label>
             </div>
           </fieldset>
+          <fieldset class="adv">
+            <legend>Data for development</legend>
+            <label class="check"><input type="checkbox" name="datalog.enabled"> keep what the decoders saw and decided</label>
+            <small class="note-s">Beside the IQ or without it, for analysis later: each start a directory
+              <code>YYYYMMDD-HHMMSSZ</code> with the metadata (the config, the status a minute), the CW v4 and DeepRTTY
+              words and the evidence extractor's decisions, the text extractors' input, the raw decodes, every spot sent
+              and the RBN's own telnet feed — each line written at once. Nothing is deleted: the words take a few GB a
+              day on busy bands.</small>
+            <div class="set-grid">
+              <label>Directory <input name="datalog.dir" placeholder="/var/tmp/ionospotter-data"></label>
+              <label>What <input name="datalog.what" placeholder="everything" spellcheck="false"><small>meta, words, trace,
+                tap, decodes, spots, rbn — comma separated; empty = all</small></label>
+              <label class="wide">The RBN's feed <input name="datalog.rbn" placeholder="telnet.reversebeacon.net:7000" spellcheck="false">
+                <small>host:port, comma separated (7001: the RBN's FT8/FT4 feed); logged in under Feed → Call</small></label>
+            </div>
+          </fieldset>
         </div>
       </div>
       <div class="set-pane rp-only" data-pane="rp" role="tabpanel" hidden>

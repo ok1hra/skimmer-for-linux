@@ -566,6 +566,16 @@ here; what was done and why is in git.
   spot the feed tap sees, a gzip file a UTC day (`YYYYMMDD-spots.gz`, TSV),
   one more gzip member a minute from the main loop; a refused disk keeps
   the lines for the next try.
+- **Data for development** (`[datalog]`, 2026-12-04, Dan; default off;
+  `src/headless/datalog.c`, Settings → Radio): a session dir a start under
+  `dir` — meta.jsonl (start: config text, bands; status.json a minute),
+  the v4/DeepRTTY word dumps (`skim_decode_cw_v4_set_wtap` /
+  `_rtty_deep_set_wtap`, the env vars win) + a map per band
+  (`SkimPipelineConfig.wmap_path` — the env's single "<wtap>.map" was
+  clobbered by several bands), callev decisions (`ev_trace_path`), the
+  tap, decodes, every spot (spot_log_add) and the RBN telnet feed raw
+  (`rbn=` host:port list, a thread each, [feed] call); every file line
+  buffered. status.json `datalog` for the manager.
 - **Good calls** (2026-12-02, Dan; Settings → Filters): `[filter] good=`
   (calls, spaces or commas) and `<config>/ionospotter/good-calls.txt`
   (uploaded on the page — `POST /api/goodcalls` text= / remove=1, managers,

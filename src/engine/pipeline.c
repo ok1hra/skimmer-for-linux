@@ -184,6 +184,7 @@ struct _SkimPipeline {
   SkimCwEngine       cw_engine;        /* resolved once (config + env)     */
   SkimRttyEngine     rtty_engine;      /* resolved once (config + env)     */
   char              *host;
+  FILE              *evtrace;          /* cfg.ev_trace_path: ev_spot's lines   */
   FILE              *wmap;             /* SKIM_DCW4_WTAP: "<path>.map", a
                                         * line per v4 word the extractor eats:
                                         * stream µs, wall µs, slot, Hz, id     */
@@ -613,11 +614,18 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
     const gboolean rdeep = p->cfg.mode == SKIM_PIPELINE_MODE_RTTY &&
                            p->rtty_engine == SKIM_RTTY_ENGINE_DEEP;
     const char *wt = g_getenv(rdeep ? "SKIM_DRTTY_WTAP" : "SKIM_DCW4_WTAP");
-    if (wt && *wt && ((p->cw_engine == SKIM_CW_ENGINE_V4 && p->cfg.mode == SKIM_PIPELINE_MODE_CW) ||
-                      rdeep)) {
+    const gboolean words = (p->cw_engine == SKIM_CW_ENGINE_V4 && p->cfg.mode == SKIM_PIPELINE_MODE_CW) || rdeep;
+    if (wt && *wt && words) {
       char *mp = g_strdup_printf("%s.map", wt);
       p->wmap = fopen(mp, "w");
       g_free(mp);
+    } else if (cfg->wmap_path && words) {
+      p->wmap = fopen(cfg->wmap_path, "a");
+      if (p->wmap) { setvbuf(p->wmap, NULL, _IOLBF, 0); }
+    }
+    if (cfg->ev_trace_path) {
+      p->evtrace = fopen(cfg->ev_trace_path, "a");
+      if (p->evtrace) { setvbuf(p->evtrace, NULL, _IOLBF, 0); }
     }
   }
   {
@@ -733,6 +741,7 @@ void skim_pipeline_free(SkimPipeline *p) {
   }
   g_clear_pointer(&p->glog, skim_gatelog_close);
   g_clear_pointer(&p->wmap, fclose);
+  g_clear_pointer(&p->evtrace, fclose);
   if (p->ev) {
     g_clear_pointer(&p->ev, skim_callev_free);
     g_clear_pointer(&p->ev_batch, g_ptr_array_unref);
@@ -1523,12 +1532,16 @@ static void gatelog_cand(SkimPipeline *p, guint ix, double sig_hz,
  * the call and its role already (callev.h). */
 static void ev_spot(const SkimCallevSpot *s, gpointer user) {
   SkimPipeline *p = user;
-  if (g_getenv("SKIM_CALLEV_TRACE")) {   /* ionospotter-callev-replay's line, to compare */
+  const gboolean trace = g_getenv("SKIM_CALLEV_TRACE") != NULL;
+  if (trace || p->evtrace) {   /* ionospotter-callev-replay's line, to compare */
     char t[G_ASCII_DTOSTR_BUF_SIZE], hz[G_ASCII_DTOSTR_BUF_SIZE], snr[G_ASCII_DTOSTR_BUF_SIZE];
-    g_printerr("{\"ev\":\"spot\",\"w\":%s,\"hz\":%s,\"call\":\"%s\",\"snr\":%s,\"wpm\":%.0f%s%s%s}\n",
+    char *line = g_strdup_printf("{\"ev\":\"spot\",\"w\":%s,\"hz\":%s,\"call\":\"%s\",\"snr\":%s,\"wpm\":%.0f%s%s%s}\n",
                g_ascii_formatd(t, sizeof t, "%.3f", s->t), g_ascii_formatd(hz, sizeof hz, "%.1f", s->hz),
                s->call, g_ascii_formatd(snr, sizeof snr, "%.1f", s->snr_db), s->wpm,
                s->corr[0] ? ",\"corr\":\"" : "", s->corr, s->corr[0] ? "\"" : "");
+    if (trace) { g_printerr("%s", line); }
+    if (p->evtrace) { fputs(line, p->evtrace); }
+    g_free(line);
   }
   if (p->cfg.call_pass && !p->cfg.call_pass(s->call, p->cfg.call_pass_user)) { return; }
   SkimStation st;
