@@ -543,7 +543,8 @@ here; what was done and why is in git.
   first). A click on an RTTY spot (the DX cluster's speaker, a call over the
   waterfall) or RTTY in the bar opens it; while open the audio takes its
   passband, AUTOTUNE centres a steady pair once after each tuning, AFC
-  follows. Its settings reach the page in status.json (`rtty_palette`);
+  follows. Its decoder is DeepRTTY by default (e04's network in a Web
+  Worker, `web/drtty/`; classic the choice — 2026-12-04, Dan). Its settings reach the page in status.json (`rtty_palette`);
   the engine never reads them.
 - **The CW palette** (`web/cw-palette.js`, 2026-12-02 at Dan's request —
   "ideally the original DeepCW for the web"): CW in the waterfall's bar or a

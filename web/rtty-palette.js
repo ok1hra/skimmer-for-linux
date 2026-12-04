@@ -10,7 +10,8 @@
 // settings are the config's [rtty_palette] (Settings → RTTY palette, in
 // status.json), not a page of their own.
 //
-// DeepRTTY (⚙ Decoder): e04's network reads the same audio in a Web Worker
+// DeepRTTY (⚙ Decoder, the default since 2026-12-04 — Dan: the palettes on
+// the neural decoders; classic is the choice, and the fallback without it): e04's network reads the same audio in a Web Worker
 // (drtty/deeprtty.js, drtty/deeprtty-worker.js) — the last 12 s every 4 s
 // or slower, as fast as this computer runs it — its text on the tape's
 // first line, the classic decoder on the second (DEC 2). AUTOTUNE and AFC
@@ -28,7 +29,7 @@ const RttyPal = (() => {
   const SHIFT = 170;
   const DEF = { open_on_spot: true, bandwidth: 400, autotune: true, afc: true, afc_max_hz: 60,
                 afc_rate: 60, reverse: false, usos: true, squelch_db: 0, second_decoder: true,
-                clean: false, sound: true, decoder: 'classic' };
+                clean: false, sound: true, decoder: 'deep' };
   const KEY = 'skrtty';
   const MIN_W = 360, MIN_H = 260;
   const mem = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } })();
