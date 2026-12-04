@@ -1152,6 +1152,10 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 .ppm-m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; font-size: 12px; }
 .ppm-m .bad { color: var(--bad); }
 .dxc .c-ab { white-space: nowrap; color: var(--fg); }
+/* A|B %: each antenna's part of the spot in the combination, in the inputs' colours */
+.dxc .c-mix { white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; color: var(--mut); }
+.dxc .c-mix .mx-a { color: #18b0c9; }
+.dxc .c-mix .mx-b { color: #ffb21f; }
 .dxc .c-ab svg { vertical-align: middle; }
 .dxc .c-ab line.mid { stroke: var(--faint); stroke-width: 1; }
 .rp-gear { background: none; border: 0; color: var(--mut); cursor: pointer; font-size: 14px; padding: 0 4px; }

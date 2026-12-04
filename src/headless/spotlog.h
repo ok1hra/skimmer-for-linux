@@ -33,6 +33,7 @@ typedef struct {
   gboolean phased;             /* a phased band's: phasing's gain (rbn_feed.h)  */
   double phase_db, phase_a_db; /* over the better antenna, over A (NAN: none)   */
   double ab_db, ab_deg;        /* SNR B − A, the phase on B against A (NAN)    */
+  double share_a;              /* A's part of the signal in the output (NAN)   */
   gboolean nocq;               /* heard NOT calling: the page and the archive only */
 } SkimHdSpot;
 

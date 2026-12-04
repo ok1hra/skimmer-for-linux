@@ -86,13 +86,15 @@ gboolean skim_hd_spotlog_save(SkimHdSpotLog *l, const char *path, GError **error
     field(o, s->src);
     if (s->phased) {
       char g[G_ASCII_DTOSTR_BUF_SIZE], ga[G_ASCII_DTOSTR_BUF_SIZE], r[G_ASCII_DTOSTR_BUF_SIZE],
-           d[G_ASCII_DTOSTR_BUF_SIZE];
+           d[G_ASCII_DTOSTR_BUF_SIZE], sa[G_ASCII_DTOSTR_BUF_SIZE];
       g_ascii_formatd(g, sizeof(g), "%+.1f", s->phase_db);
       g_ascii_formatd(ga, sizeof(ga), "%+.1f", s->phase_a_db);
       g_ascii_formatd(r, sizeof(r), "%+.1f", s->ab_db);
       g_ascii_formatd(d, sizeof(d), "%+.0f", s->ab_deg);
-      g_string_append_printf(o, "\t%s/%s/%s/%s", isnan(s->phase_db) ? "nan" : g, isnan(s->phase_a_db) ? "nan" : ga,
-                             isnan(s->ab_db) ? "nan" : r, isnan(s->ab_deg) ? "nan" : d);
+      g_ascii_formatd(sa, sizeof(sa), "%.2f", s->share_a);
+      g_string_append_printf(o, "\t%s/%s/%s/%s/%s", isnan(s->phase_db) ? "nan" : g, isnan(s->phase_a_db) ? "nan" : ga,
+                             isnan(s->ab_db) ? "nan" : r, isnan(s->ab_deg) ? "nan" : d,
+                             isnan(s->share_a) ? "nan" : sa);
     }
     if (s->nocq) { g_string_append(o, s->phased ? "\tnocq" : "\t-\tnocq"); }   /* a 9th field */
     g_string_append_c(o, '\n');
@@ -147,18 +149,19 @@ guint skim_hd_spotlog_load(SkimHdSpotLog *l, const char *path, gint64 now) {
       }
       g_strlcpy(s.src, f[6], sizeof(s.src));
       s.nocq = nf == 9 && strcmp(f[8], "nocq") == 0;
-      if (nf >= 8 && strcmp(f[7], "-") != 0) {   /* a phased band's: "G/GA[/AB/DEG]" */
-        char **g = g_strsplit(f[7], "/", 4);
-        s.ab_db = s.ab_deg = NAN;
+      if (nf >= 8 && strcmp(f[7], "-") != 0) {   /* a phased band's: "G/GA[/AB/DEG[/SHARE_A]]" */
+        char **g = g_strsplit(f[7], "/", 5);
+        s.ab_db = s.ab_deg = s.share_a = NAN;
         if (g_strv_length(g) >= 2) {
           s.phased = TRUE;
           s.phase_db = num(g[0], &s.phase_db) ? s.phase_db : NAN;
           s.phase_a_db = num(g[1], &s.phase_a_db) ? s.phase_a_db : NAN;
         }
-        if (g_strv_length(g) == 4) {
+        if (g_strv_length(g) >= 4) {
           s.ab_db = num(g[2], &s.ab_db) ? s.ab_db : NAN;
           s.ab_deg = num(g[3], &s.ab_deg) ? s.ab_deg : NAN;
         }
+        if (g_strv_length(g) == 5) { s.share_a = num(g[4], &s.share_a) ? s.share_a : NAN; }
         g_strfreev(g);
       }
       /* in time order only: a line out of order would break the trimming */

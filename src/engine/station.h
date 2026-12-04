@@ -85,6 +85,7 @@ typedef struct {
   gboolean phased;
   double  snr2_a_db, snr2_b_db, phase_gain_db;
   double  phase_deg;          /* its phase on B against A (combiner.h)     */
+  double  share_a;            /* A's part of its signal in the output, 0..1 (NAN) */
 } SkimStation;
 
 typedef struct _SkimStationTable SkimStationTable;

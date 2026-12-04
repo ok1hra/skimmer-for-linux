@@ -42,6 +42,7 @@ typedef struct {
   double gain_db, gain_a_db;
   double ab_db;               /* SNR on B − SNR on A (0 = both alike)       */
   double ab_deg;              /* its phase on B against A (NAN: not known)  */
+  double share_a;             /* A's part of it in the output, 0..1 (NAN)   */
 } SkimRbnPhase;
 
 /* Every spot the feed sends, on the spotting thread, before any delay;

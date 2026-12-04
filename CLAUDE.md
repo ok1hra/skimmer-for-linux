@@ -450,7 +450,7 @@ here; what was done and why is in git.
   then Band, Mode, Country — Mode after Band since 2026-11-27, Dan; Φ dB after SNR while a phased band's
   spot is listed: G of the spot's station, G_A in its tip — the pipeline
   hands them to the feed's tap only, `skim_rbn_feed_spot_phased`, the line
-  unchanged; /api/spots `phase`, `phase_a`, spots.tsv an 8th field); the map's wheel zooms only inside
+  unchanged; /api/spots `phase`, `phase_a`, spots.tsv an 8th field; then A|B % — each antenna's part of the station in the output, |ca|²·P_A vs |cb|²·P_B, `share_a`, 2026-12-04, Dan, also in [datalog] spots); the map's wheel zooms only inside
   its circle; a newly opened page starts on Status (the tab is kept in
   sessionStorage, for a reload); scrolled, an arrow up (`#to-top`) on the
   line between the map and the bands at the window's bottom edge (one

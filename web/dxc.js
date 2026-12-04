@@ -22,7 +22,7 @@ const Dxc = (() => {
   // 2026-11-27, Dan), country
   const COLS = [
     ['time', 'UTC'], ['khz', 'kHz'], ['play', ''], ['call', 'DX'], ['km', 'km'], ['src', 'From'],
-    ['db', 'SNR'], ['phase', 'Φ dB'], ['ab', 'A↔B'], ['speed', 'WPM'], ['band', 'Band'], ['mode', 'Mode'], ['country', 'Country'],
+    ['db', 'SNR'], ['phase', 'Φ dB'], ['mix', 'A|B %'], ['ab', 'A↔B'], ['speed', 'WPM'], ['band', 'Band'], ['mode', 'Mode'], ['country', 'Country'],
   ];
   // Φ dB: what phasing gave a phased band's spot (its SNR over the better
   // antenna alone; over antenna A — the band unphased — in the tip); the
@@ -275,6 +275,15 @@ const Dxc = (() => {
         const cls = v == null || Math.abs(v) < 0.5 ? 'z' : v > 0 ? 'up' : 'dn';
         return `<td class="c-phase ${cls}" title="${esc(`phasing: ${tip}`)}">${v == null ? '–' : sgn(Math.round(v * 10) / 10)}</td>`;
       }
+      // A|B % (Dan, 2026-12-04): each antenna's part of the station in what
+      // phasing sends on — "20|80" = a fifth from A, four fifths from B
+      case 'mix': {
+        const a = s.share_a;
+        if (a == null) return `<td class="c-mix">${'share_a' in s ? '–' : ''}</td>`;
+        const pa = Math.round(100 * a), pb = 100 - pa;
+        return `<td class="c-mix" title="${esc(`the station in the combination: ${pa} % from A (${antA()}), ${pb} % from B (${antB()})`)}">` +
+          `<span class="mx-a">${pa}</span>|<span class="mx-b">${pb}</span></td>`;
+      }
       // A↔B (Dan, 2026-11-27): how the two antennas hear the station — a bar
       // from the middle, left = A stronger, right = B stronger (±12 dB full,
       // in the inputs' colours as the board's diagram), and its phase on B
@@ -300,7 +309,7 @@ const Dxc = (() => {
   }
   function draw() {
     if (!el) return;
-    const vis = COLS.filter(([c]) => !F.hidden[c] && ((c !== 'phase' && c !== 'ab') || phaseSeen()));
+    const vis = COLS.filter(([c]) => !F.hidden[c] && ((c !== 'phase' && c !== 'ab' && c !== 'mix') || phaseSeen()));
     const shown = rows.filter((s) => pass(s));
     kmR = spanOf(shown.filter((s) => s.km != null).map((s) => s.km));
     dbR = spanOf(shown.filter((s) => Number.isFinite(s.snr)).map((s) => s.snr));
@@ -316,12 +325,13 @@ const Dxc = (() => {
     el.querySelector('.dxc-watch-n').textContent = W.calls.length ? `${new Set(nw.map((x) => x.call)).size} of ${W.calls.length} heard` : '';
     el.querySelector('thead').innerHTML = `<tr>${vis.map(([c, n]) => c === 'play' ? '<th class="c-play"></th>' :
       c === 'phase' ? `<th class="c-phase" title="what phasing gave the spot: its SNR over the better antenna alone (+ better, − worse); a phased band's spots only">${n}</th>` :
+      c === 'mix' ? `<th class="c-mix" title="where the station came from in the combination: A's (${esc(antA())}) and B's (${esc(antB())}) part of its signal in what phasing sends on, in % — 20|80 = mostly B; a phased band's spots only">${n}</th>` :
       c === 'ab' ? `<th class="c-ab" title="how the two antennas hear the station: the bar from the middle — left ${esc(antA())} (A) stronger, right ${esc(antB())} (B) stronger, ±12 dB to the end; the triangle — its phase on B against A (up = in phase, down = opposite, turned right = B ahead); a phased band's spots only">${n}</th>` :
       `<th data-c="${c}" class="c-${c}"><span>${n}</span><button type="button" class="fbtn${active[c] && active[c]() ? ' on' : ''}" title="filter">▾</button></th>`).join('')}</tr>`;
     el.querySelector('tbody').innerHTML = shown.length ? shown.map((s) =>
       `<tr data-call="${esc(s.call)}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}${watched(s.call) ? ' watch' : ''}${s.nocq ? ' nocq' : ''}">${vis.map(([c]) => cell(c, s)).join('')}</tr>`).join('')
       : `<tr><td colspan="${vis.length}" class="mut">${rows.length ? 'the filters leave nothing' : 'no spots in the last half hour'}</td></tr>`;
-    el.querySelector('.dxc-cols').innerHTML = COLS.filter(([c]) => (c !== 'phase' && c !== 'ab') || phaseSeen()).map(([c, n]) =>
+    el.querySelector('.dxc-cols').innerHTML = COLS.filter(([c]) => (c !== 'phase' && c !== 'ab' && c !== 'mix') || phaseSeen()).map(([c, n]) =>
       `<label><input type="checkbox" data-col="${c}"${F.hidden[c] ? '' : ' checked'}> ${c === 'play' ? 'listen' : c === 'km' ? 'km, bearing' : n}</label>`).join('');
     onChange(shown, marked);
   }

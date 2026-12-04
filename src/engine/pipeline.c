@@ -521,7 +521,7 @@ static void rbn_sink_fwd(const char *call, const char *mode, double freq_hz,
                             ? pst->snr2_a_db : pst->snr2_b_db;
     const double sy = isnan(pst->phase_gain_db) || isnan(best) ? NAN : best + pst->phase_gain_db;
     const SkimRbnPhase ph = { pst->phase_gain_db, sy - pst->snr2_a_db, pst->snr2_b_db - pst->snr2_a_db,
-                              pst->phase_deg };
+                              pst->phase_deg, pst->share_a };
     skim_rbn_feed_spot_phased(p->cfg.rbn, call, mode, freq_hz, snr_db, speed, &ph);
   } else {
     skim_rbn_feed_spot(p->cfg.rbn, call, mode, freq_hz, snr_db, speed);
@@ -540,8 +540,23 @@ static void phase_fill(SkimPipeline *p, SkimStation *st, guint c) {
                           ? st->snr2_a_db : st->snr2_b_db;
   st->phase_gain_db = isnan(sy) || isnan(best) ? NAN : sy - best;
   SkimCombinerChanInfo ci;
-  st->phase_deg = p->comb && !p->b_missing && skim_combiner_chan_info(p->comb, c, &ci)
-                      ? ci.sig_phase_deg : NAN;
+  const gboolean info = p->comb && !p->b_missing && skim_combiner_chan_info(p->comb, c, &ci);
+  st->phase_deg = info ? ci.sig_phase_deg : NAN;
+  /* each antenna's part of the station in the output (Dan, 2026-12-04: "z
+   * jaké antény šel signál z kolika procent"): |ca|²·P_A against |cb|²·P_B —
+   * the station's power on each (the combiner's, while it steers there),
+   * else its SNR on each as the meters read it (the noise taken alike) */
+  st->share_a = p->b_missing ? 1.0 : NAN;
+  if (info) {
+    double pa = ci.sig_a, pb = ci.sig_b;
+    if (!(isfinite(pa) && isfinite(pb))) {
+      pa = isfinite(st->snr2_a_db) ? pow(10.0, st->snr2_a_db / 10.0) : NAN;
+      pb = isfinite(st->snr2_b_db) ? pow(10.0, st->snr2_b_db / 10.0) : NAN;
+    }
+    const double ya = (ci.ca[0] * ci.ca[0] + ci.ca[1] * ci.ca[1]) * pa;
+    const double yb = (ci.cb[0] * ci.cb[0] + ci.cb[1] * ci.cb[1]) * pb;
+    if (isfinite(ya) && isfinite(yb) && ya + yb > 0) { st->share_a = ya / (ya + yb); }
+  }
 }
 
 /* The channel whose centre lies nearest hz (the last block's centre). */
@@ -1615,7 +1630,7 @@ static void ev_spot(const SkimCallevSpot *s, gpointer user) {
     st.freq_hz = s->hz;
     st.speed = s->wpm;
     st.snr_db = s->snr_db;
-    st.snr2_db = st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = NAN;
+    st.snr2_db = st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = st.share_a = NAN;
     st.score = 1.0;
     st.cq = FALSE;
     st.last_heard = st.first_heard = st.heard_us = pipe_now_us(p);
@@ -1627,7 +1642,7 @@ static void ev_spot(const SkimCallevSpot *s, gpointer user) {
   st.speed = p->cfg.mode == SKIM_PIPELINE_MODE_RTTY ? 45.45 : s->wpm;   /* RTTY: its baud */
   st.snr_db = s->snr_db;
   st.snr2_db = NAN;
-  st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = NAN;
+  st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = st.share_a = NAN;
   if (p->pmeter && p->nchan) { phase_fill(p, &st, chan_of_hz(p, s->hz)); }   /* Φ dB */
   st.score = 1.0;
   st.hearings = 1;

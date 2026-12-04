@@ -101,13 +101,17 @@ static void tsv(GString *o, const char *s) {
 
 void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const char *mode,
                           double freq_hz, double snr_db, double speed, const char *band,
-                          const char *src, gboolean nocq, double phase_db) {
+                          const char *src, gboolean nocq, const SkimRbnPhase *ph) {
   if (!d || !(d->what & SKIM_DL_SPOTS)) { return; }
   GDateTime *t = g_date_time_new_from_unix_utc(t_ms / 1000);
   char *day = g_date_time_format(t, "%Y%m%d");
   g_date_time_unref(t);
   char b1[G_ASCII_DTOSTR_BUF_SIZE], b2[G_ASCII_DTOSTR_BUF_SIZE], b3[G_ASCII_DTOSTR_BUF_SIZE],
       b4[G_ASCII_DTOSTR_BUF_SIZE];
+  /* a phased band's: what phasing gave, over A, B − A, B's phase, A's part */
+  const double pv[5] = { ph ? ph->gain_db : NAN, ph ? ph->gain_a_db : NAN, ph ? ph->ab_db : NAN,
+                         ph ? ph->ab_deg : NAN, ph ? ph->share_a : NAN };
+  static const char *const PF[5] = { "%.1f", "%.1f", "%.1f", "%.0f", "%.3f" };
   GString *o = g_string_new(NULL);
   g_string_append_printf(o, "%" G_GINT64_FORMAT "\t%s", t_ms, g_ascii_formatd(b1, sizeof b1, "%.2f", freq_hz / 1000.0));
   tsv(o, call);
@@ -116,8 +120,11 @@ void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const
                          isfinite(speed) ? g_ascii_formatd(b3, sizeof b3, "%.1f", speed) : "");
   tsv(o, band);
   tsv(o, src && src[0] ? src : "local");
-  g_string_append_printf(o, "\t%d\t%s\n", nocq ? 1 : 0,
-                         isfinite(phase_db) ? g_ascii_formatd(b4, sizeof b4, "%.1f", phase_db) : "");
+  g_string_append_printf(o, "\t%d", nocq ? 1 : 0);
+  for (int k = 0; k < 5; k++) {
+    g_string_append_printf(o, "\t%s", isfinite(pv[k]) ? g_ascii_formatd(b4, sizeof b4, PF[k], pv[k]) : "");
+  }
+  g_string_append_c(o, '\n');
   g_mutex_lock(&d->lock);
   if (!d->spots || strcmp(d->spots_day, day) != 0) {   /* a file a UTC day */
     if (d->spots) { fclose(d->spots); }
@@ -126,7 +133,7 @@ void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const
     const gboolean fresh = !g_file_test(p, G_FILE_TEST_EXISTS);
     d->spots = open_line(p);
     if (d->spots && fresh) {
-      fputs("# t_ms\tkhz\tcall\tmode\tsnr_db\tspeed\tband\tsource\tnocq\tphase_db\n", d->spots);
+      fputs("# t_ms\tkhz\tcall\tmode\tsnr_db\tspeed\tband\tsource\tnocq\tphase_db\tphase_a_db\tab_db\tab_deg\tshare_a\n", d->spots);
     }
     g_strlcpy(d->spots_day, day, sizeof d->spots_day);
     g_free(p);

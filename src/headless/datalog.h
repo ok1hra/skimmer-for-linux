@@ -23,7 +23,8 @@
  *   spots       spots-YYYYMMDD.tsv — every spot the feed's tap sees (ours,
  *               workers', peers', the stations heard not calling), its time
  *               in ms: t_ms, khz, call, mode, snr_db, speed, band, source,
- *               nocq (1/0), phase_db
+ *               nocq (1/0), phase_db, phase_a_db, ab_db, ab_deg, share_a
+ *               (a phased band's: rbn_feed.h's SkimRbnPhase; empty = none)
  *   rbn         rbn-<host>-<port>-YYYYMMDD.txt — the RBN's telnet feed,
  *               every line as it came, after its arrival time in unix ms and
  *               a tab (logged in under [feed] call; reconnects every minute)
@@ -37,6 +38,7 @@
 #pragma once
 
 #include <glib.h>
+#include "rbn_feed.h"
 
 G_BEGIN_DECLS
 
@@ -89,10 +91,10 @@ char       *skim_hd_datalog_path(const SkimHdDatalog *d, guint bit, const char *
 
 /* meta.jsonl: {"t":<now ms>,"kind":"<kind>","data":<json>} (main loop). */
 void skim_hd_datalog_meta(SkimHdDatalog *d, const char *kind, const char *json);
-/* spots-YYYYMMDD.tsv, one spot (any thread). t_ms: unix ms; phase_db NaN = none. */
+/* spots-YYYYMMDD.tsv, one spot (any thread). t_ms: unix ms; ph NULL = not phased. */
 void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const char *mode,
                           double freq_hz, double snr_db, double speed, const char *band,
-                          const char *src, gboolean nocq, double phase_db);
+                          const char *src, gboolean nocq, const SkimRbnPhase *ph);
 
 /* The RBN's telnet feed: a reader a "host:port" (NULL = the RBN's
  * telnet.reversebeacon.net:7000), logged in as call. FALSE + error without

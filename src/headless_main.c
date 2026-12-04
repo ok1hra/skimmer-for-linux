@@ -3418,6 +3418,7 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
     s->phase_a_db = phase->gain_a_db;
     s->ab_db = phase->ab_db;
     s->ab_deg = phase->ab_deg;
+    s->share_a = phase->share_a;
   }
   s->t = g_get_real_time() / G_USEC_PER_SEC;
   g_strlcpy(s->call, call, sizeof(s->call));
@@ -3447,7 +3448,7 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
       if (fabs(freq_hz - h->band[i].centre_hz) <= h->cfg.band[i].rate / 2.0) { band = h->band[i].name; break; }
     }
     skim_hd_datalog_spot(h->dlog, g_get_real_time() / 1000, call, mode, freq_hz, snr_db, speed, band,
-                         s->src, s->nocq, phase ? phase->gain_db : NAN);
+                         s->src, s->nocq, phase);
   }
   skim_hd_spotlog_add(h->spot_log, s);
   if (!spot_origin && !s->nocq && (strcmp(mode, "CW") == 0 || strcmp(mode, "RTTY") == 0)) {
@@ -3516,11 +3517,11 @@ static gboolean spot_json(const SkimHdSpot *s, gpointer user) {
   g_string_append_c(o, '"');
   if (s->nocq) { g_string_append(o, ",\"nocq\":true"); }   /* heard, not calling */
   if (s->phased) {                             /* a phased band's: phasing's gain */
-    const double v[4] = { s->phase_db, s->phase_a_db, s->ab_db, s->ab_deg };
-    static const char *const K[4] = { "phase", "phase_a", "ab_db", "ab_deg" };
-    for (int k = 0; k < 4; k++) {
+    const double v[5] = { s->phase_db, s->phase_a_db, s->ab_db, s->ab_deg, s->share_a };
+    static const char *const K[5] = { "phase", "phase_a", "ab_db", "ab_deg", "share_a" };
+    for (int k = 0; k < 5; k++) {
       char n[G_ASCII_DTOSTR_BUF_SIZE];
-      g_ascii_formatd(n, sizeof(n), k == 3 ? "%.0f" : "%.1f", v[k]);
+      g_ascii_formatd(n, sizeof(n), k == 3 ? "%.0f" : k == 4 ? "%.2f" : "%.1f", v[k]);
       g_string_append_printf(o, ",\"%s\":%s", K[k], isnan(v[k]) ? "null" : n);
     }
   }
