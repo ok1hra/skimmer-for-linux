@@ -161,7 +161,12 @@ function bannerShow() {
   $('#signin-words').textContent = (d && d.text) || '';
   $('#signin-words').hidden = !(d && d.text);
   $('#banner').hidden = !d || banner.folded;
-  $('#banner-open').hidden = !d || !banner.folded;
+  // the header's arrow stays while unfolded, turned up (Dan, 2026-12-04)
+  const bo = $('#banner-open');
+  bo.hidden = !d;
+  bo.classList.toggle('up', !banner.folded);
+  bo.title = banner.folded ? "unfold the page's top: its picture and its words" : 'fold the picture away (this browser remembers it)';
+  bo.setAttribute('aria-label', banner.folded ? 'unfold the picture' : 'fold the picture away');
   if ($('#bn-del')) $('#bn-del').hidden = !(d && d.own);
 }
 function bannerFold(folded) {
@@ -171,7 +176,10 @@ function bannerFold(folded) {
   if (typeof SkMap !== 'undefined' && SkMap.redraw) SkMap.redraw();
 }
 on('#banner-close', 'click', () => bannerFold(true));
-on('#banner-open', 'click', () => { bannerFold(false); window.scrollTo({ top: 0 }); });
+on('#banner-open', 'click', () => {
+  if (!banner.folded) { bannerFold(true); return; }
+  bannerFold(false); window.scrollTo({ top: 0 });
+});
 // Settings: upload (it takes effect at once — not part of Save), remove
 async function bannerPost(body, q = '') {
   const msg = $('#bn-msg');

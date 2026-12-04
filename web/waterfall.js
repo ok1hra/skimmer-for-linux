@@ -1309,6 +1309,7 @@ const Wf = (() => {
     if (p.mode === 'RTTY' && typeof RttyPal !== 'undefined' && RttyPal.onSpot()) openAudioPal(RttyPal);
     // a CW spot: DeepCW decodes it in the browser
     if (p.mode === 'CW' && typeof CwPal !== 'undefined' && CwPal.onSpot()) openAudioPal(CwPal);
+    if (apal()) leftHalf();                            // an open palette covers the right half
   }
   function listen(name, hz, mode) {
     mount();
@@ -1629,7 +1630,18 @@ const Wf = (() => {
     }
     leaveT = setTimeout(close, 30000);
   }
-  // the palettes' place: the right half of the waterfall (JS8, WSPR)
+  // an audio palette (RTTY, CW) in the right half: the frequency heard moved
+  // into the left half when the view is narrower than the band — moved, not
+  // zoomed (Dan, 2026-12-04)
+  function leftHalf() {
+    const f = au.f, b = bandInfo();
+    if (!f || !b || !view.hi || !opt.span || opt.span >= rateOf(b)) return;
+    const w = view.hi - view.lo;
+    if (f > view.lo + w * 0.05 && f < view.lo + w * 0.45) return;
+    opt.centre = f + w / 4;
+    reframe(false);
+  }
+  // the palettes' place: the right half of the waterfall (every palette)
   function rightHalf() {
     const r = $('#wf-box') && $('#wf-box').getBoundingClientRect();
     if (!r || !r.width) return null;
@@ -1638,5 +1650,5 @@ const Wf = (() => {
              h: Math.round(Math.min(r.bottom, innerHeight) - top - 8) };
   }
   return { enter, leave, listen, retune, state, paletteChanged, ft8Opened, ft8Focus, ft8Closed, ft8Ui, ft8Stamp,
-           idleDials, rightHalf };
+           idleDials, rightHalf, leftHalf };
 })();

@@ -415,11 +415,18 @@ table.dxc { border-collapse: collapse; width: 100%; background: var(--well); fon
 .dxc tbody tr.nocq td.c-call { font-style: italic; opacity: .85; }
 .dxc td.c-mode small.nocq { color: var(--mut); margin-left: 2px; }
 .dxc-nocq { display: inline-flex; align-items: center; gap: 4px; color: var(--mut); }
+.dxc-watch .dxc-nocq { gap: 4px; }
+.dxc-watch .dxc-nocq input { width: auto; max-width: none; margin: 0; }
 .dxc-watch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -2px 0 8px; }
 .dxc-watch label { display: flex; align-items: center; gap: 8px; color: var(--mut); }
 .dxc-watch input { width: 18em; max-width: 60vw; text-transform: uppercase; }
 .dxc-watch .small { margin-top: 0; }
 .dxc-watch .dxc-watch-only.on { border-color: #ffd23f; color: #ffd23f; }
+/* the bell: silent (or nothing to watch) is grey, not a coloured crossed bell */
+.dxc-watch .dxc-watch-snd:not(.on) { color: var(--mut); }
+.dxc-watch .dxc-watch-snd:not(.on) .ico { filter: grayscale(1); opacity: .55; }
+.dxc-watch .dxc-watch-snd:disabled { cursor: default; opacity: .6; }
+.dxc-watch .dxc-watch-snd:disabled:hover { border-color: var(--ln2); }
 .fmenu { position: absolute; z-index: 20; background: var(--deep); border: 1px solid var(--ln2); padding: 10px 12px;
          min-width: 220px; box-shadow: 0 8px 22px rgba(0,0,0,.6); display: grid; gap: 7px; font-size: 14px; }
 .fmenu .fm-t { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--hot); }
@@ -576,6 +583,8 @@ button:disabled { opacity: .45; cursor: default; }
   width: 24px; height: 24px; padding: 0; display: inline-grid; place-items: center; cursor: pointer; align-self: center; }
 .banner-open:hover, .banner-open:focus-visible { color: var(--hot); border-color: var(--hot); outline: none; }
 .banner-open[hidden] { display: none; }
+.banner-open svg { transition: transform .2s; }
+.banner-open.up svg { transform: rotate(180deg); }
 .bn-set { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 6px; }
 .bn-prev { width: 160px; height: 90px; flex: none; border: 1px solid var(--ln2); background: var(--pic) center / cover no-repeat, #0b1420; }
 .bn-prev.diagram { background: var(--pic) center / contain no-repeat, #0b1420; }

@@ -59,6 +59,14 @@ const Ft8Pal = (() => {
     el.style.left = `${mem.x}px`; el.style.top = `${mem.y}px`;
     el.style.width = `${mem.w}px`; el.style.height = `${mem.h}px`;
   }
+  // the waterfall's right half (Dan, 2026-12-04: every palette, as JS8)
+  function toRight() {
+    const w = wf(), r = w && w.rightHalf ? w.rightHalf() : null;
+    if (!r || !el) return;
+    Object.assign(mem, { x: r.x, y: r.y, w: Math.max(MIN_W, r.w), h: Math.max(MIN_H, r.h) });
+    place();
+    save();
+  }
   function mountDrag(head) {
     let d = null;
     head.addEventListener('pointerdown', (e) => {
@@ -134,8 +142,11 @@ const Ft8Pal = (() => {
     mem.dial = d.dial_hz; save();
     dialsUi();
     render();
+    // the dial's window in the waterfall's left half, the palette in its
+    // right half, as JS8 (Dan, 2026-12-04)
     const w = wf();
-    if (w) w.ft8Focus(d);
+    if (w) w.ft8Focus(d, true);
+    toRight();
     poll();
   }
 

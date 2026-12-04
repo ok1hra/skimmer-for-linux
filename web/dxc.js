@@ -40,7 +40,7 @@ const Dxc = (() => {
   const antB = () => (typeof antIn === 'function' ? antIn(1) : 'IN2');
   const DEF = { bands: {}, call: '', regex: false, kmMin: 0, kmMax: 20000, azMin: 0, azMax: 360,
                 dbMin: -30, dbMax: 60, spMin: 0, spMax: 99, modes: { CW: true, RTTY: true, FT8: true, FT4: true, JS8: true, WSPR: true, JTTY: true }, country: '',
-                src: { here: true, worker: true, peer: true }, conts: {}, age: 30, hidden: { src: true }, nocq: true };
+                src: { here: true, worker: true, peer: true }, conts: {}, age: 30, hidden: { src: true }, nocq: false };
   const load = () => { try { return JSON.parse(localStorage.getItem('skdxc') || '{}'); } catch (e) { return {}; } };
   const F = { ...JSON.parse(JSON.stringify(DEF)), ...load() };
   if (!(F.age > 0 && F.age <= 30)) F.age = 30;            // the status page keeps half an hour
@@ -51,7 +51,10 @@ const Dxc = (() => {
     F.modes = { ...DEF.modes, ...(F.modes || {}) };
   }
   F.conts = F.conts || {};
-  F.v = 3;
+  // v4: the stations heard not calling CQ are hidden by default (Dan,
+  // 2026-12-04) — the old "shown" was the default, not a choice
+  if (!(F.v >= 4)) F.nocq = false;
+  F.v = 4;
   // every change is the user's: the ladder and the map's age buttons follow
   const save = () => {
     try { localStorage.setItem('skdxc', JSON.stringify(F)); } catch (e) { /* private window */ }
@@ -149,7 +152,7 @@ const Dxc = (() => {
     }
     if (no('src') && F.src[srcKind(s)] === false) return false;
     if (no('watch') && W.only && W.calls.length && !watched(s.call)) return false;
-    if (no('nocq') && s.nocq && F.nocq === false) return false;   // heard, not calling (2026-12-02)
+    if (no('nocq') && s.nocq && !F.nocq) return false;   // heard, not calling (2026-12-02)
     return true;
   }
   const CONTS = [['EU', 'Europe'], ['NA', 'North America'], ['SA', 'South America'], ['AS', 'Asia'], ['AF', 'Africa'], ['OC', 'Oceania']];
@@ -305,7 +308,7 @@ const Dxc = (() => {
     el.querySelector('.dxc-clear').disabled = !ownFiltered();
     el.querySelector('.dxc-nocq-in').checked = F.nocq !== false;
     const nn = rows.filter((x) => x.nocq).length;
-    el.querySelector('.dxc-nocq').hidden = !nn && F.nocq !== false;      // shown once there are any (or they are hidden)
+    el.querySelector('.dxc-nocq').hidden = !nn && !F.nocq;               // shown once there are any (or they are shown)
     const wo = el.querySelector('.dxc-watch-only');
     wo.classList.toggle('on', W.only && W.calls.length > 0);
     wo.disabled = !W.calls.length;
@@ -366,18 +369,26 @@ const Dxc = (() => {
     el.querySelector('.dxc-clear').addEventListener('click', clearOwn);
     const win = el.querySelector('.dxc-watch-in'), snd = el.querySelector('.dxc-watch-snd');
     win.value = W.calls.join(' ');
-    const sndUi = () => { snd.textContent = W.sound ? '🔔 sound' : '🔕 silent'; snd.classList.toggle('on', W.sound); };
+    // nothing to watch = nothing to sound: grey, the choice kept for when calls come (Dan, 2026-12-04)
+    const sndUi = () => {
+      const none = !W.calls.length, on = W.sound && !none;
+      snd.innerHTML = on ? '<span class="ico">🔔</span> sound' : '<span class="ico">🔕</span> silent';
+      snd.classList.toggle('on', on);
+      snd.disabled = none;
+      snd.title = none ? 'a sound when a watched call is spotted anew — type a call first' : 'a sound when a watched call is spotted anew';
+    };
     sndUi();
     win.addEventListener('input', () => {
       W.calls = [...new Set(win.value.toUpperCase().split(/[\s,;]+/).filter((c) => /^[A-Z0-9/]{2,15}$/.test(c)))];
       // the spots already there make no sound: only what comes after the typing
       primed = false; watchNew(rows);
       if (!actx && W.sound) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* none */ } }
-      wsave(); draw();
+      sndUi(); wsave(); draw();
     });
     el.querySelector('.dxc-watch-only').addEventListener('click', () => { W.only = !W.only; wsave(); draw(); });
     el.querySelector('.dxc-nocq-in').addEventListener('change', (e) => { F.nocq = e.target.checked; save(); draw(); });
     snd.addEventListener('click', () => {
+      if (!W.calls.length) return;
       W.sound = !W.sound; sndUi(); wsave();
       if (W.sound) { primed = true; beep(); }                // the click lets the page play; a sample
     });
@@ -429,7 +440,7 @@ const Dxc = (() => {
   // one page): the modes, bands, continents and age are the whole page's
   // filters, cleared by the bands table's button
   const OWN = ['call', 'regex', 'kmMin', 'kmMax', 'azMin', 'azMax', 'dbMin', 'dbMax', 'spMin', 'spMax', 'country', 'src', 'nocq'];
-  function ownFiltered() { return active.call() || active.km() || active.db() || active.speed() || !!F.country || active.src() || (W.only && W.calls.length > 0) || F.nocq === false; }
+  function ownFiltered() { return active.call() || active.km() || active.db() || active.speed() || !!F.country || active.src() || (W.only && W.calls.length > 0) || F.nocq !== DEF.nocq; }
   function clearOwn() {
     const d = JSON.parse(JSON.stringify(DEF));
     for (const k of OWN) F[k] = d[k];

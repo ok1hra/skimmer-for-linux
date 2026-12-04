@@ -337,6 +337,17 @@ const CwPal = (() => {
     el.style.left = `${mem.x}px`; el.style.top = `${mem.y}px`;
     el.style.width = `${mem.w}px`; el.style.height = `${mem.h}px`;
   }
+  // the waterfall's right half (Dan, 2026-12-04: every palette, as JS8); the
+  // frequency heard goes to the left half where the view can move — the
+  // view's width stays (only FT8, JS8, WSPR and JTTY zoom to their window)
+  function toRight() {
+    const w = wf(), r = w && w.rightHalf ? w.rightHalf() : null;
+    if (w && w.leftHalf) w.leftHalf();
+    if (!r || !el) return;
+    Object.assign(mem, { x: r.x, y: r.y, w: Math.max(MIN_W, r.w), h: Math.max(MIN_H, r.h) });
+    place();
+    save();
+  }
   function mountDrag(head) {
     let d = null;
     head.addEventListener('pointerdown', (e) => {
@@ -443,6 +454,7 @@ const CwPal = (() => {
     if (open) {
       startWorker();
       place();
+      toRight();
       reset(0);
       autoDone = false;
       overlay();
