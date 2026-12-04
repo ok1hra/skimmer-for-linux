@@ -982,6 +982,21 @@
     </form>
   </div>
 </dialog>
+<!-- two tips for a newcomer, once a browser (Dan, 2026-12-04): the eye filters, the speaker listens -->
+<dialog id="hints" class="about hints" aria-labelledby="hints-title">
+  <div class="ab-head"><span id="hints-title" class="ab-title">Two tips to start</span>
+    <button type="button" class="ab-close" id="hints-close" title="close" aria-label="close">×</button></div>
+  <div class="ab-body">
+    <div class="hint"><span class="hint-ico" id="hint-eye"></span><div><b>The eye filters.</b> Click an eye beside a
+      mode, a band or a continent: <i>OFF</i> leaves it out, <i>ONLY</i> keeps it alone, <i>ALL</i> brings everything
+      back. The map, the bands, the heat map and the DX cluster all follow one filter.</div></div>
+    <div class="hint"><span class="hint-ico" id="hint-spk"></span><div><b>The speaker listens.</b> The speaker beside a
+      spot in the DX cluster opens the waterfall and plays that spot's frequency — CW and RTTY are decoded in the
+      browser too.</div></div>
+    <div class="hint-btns"><button type="button" id="hints-tour">The guided tour</button>
+      <button type="button" class="primary" id="hints-ok">Got it</button></div>
+  </div>
+</dialog>
 <dialog id="about" class="about" aria-labelledby="about-title">
   <div class="ab-head"><span id="about-title" class="ab-title">About IonoSpotter</span>
     <span class="ab-ver mut" id="about-ver"></span>

@@ -933,6 +933,18 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .ab-dev { border-top: 1px solid var(--ln); padding-top: 10px; }
 @media (max-width: 560px) { .ab-list { grid-template-columns: 1fr; } .ab-list dd { margin-bottom: 4px; } }
 
+/* ---- two tips for a newcomer (index.html #hints) ---- */
+.hints { max-width: min(520px, calc(100vw - 32px)); }
+.hint { display: flex; gap: 16px; align-items: center; margin: 12px 0; }
+.hint-ico { flex: none; width: 64px; height: 64px; display: grid; place-items: center; color: var(--hot);
+            border: 1px solid var(--ln2); border-radius: 50%; background: var(--deep); }
+.hint-ico svg { width: 40px; height: 40px; }
+.hint i { color: var(--hot); font-style: normal; font-weight: 700; }
+.hint-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.hint-btns button { font: inherit; font-size: 13px; letter-spacing: .06em; padding: 6px 14px; cursor: pointer;
+                    color: var(--fg); background: var(--deep); border: 1px solid var(--ln2); }
+.hint-btns button.primary { background: var(--hot); border-color: var(--hot); color: var(--hot-ink); font-weight: 700; }
+
 /* ---- the guided tour (tour.js): the "?" in the menu, the page dimmed and
    blurred around one part, a card with what it is ---- */
 nav .tour-q { align-self: center; width: 26px; height: 26px; padding: 0; margin: 0 8px; font-weight: 700;

@@ -3365,6 +3365,7 @@ async function poll() {
     offline.fails = 0;
     offlineShow(status.offline || null);
     checkRollback(status);
+    hintsMaybe();
     if (tab !== 'status' && tabs[tab] && tabs[tab].refresh) await tabs[tab].refresh();
   } catch (e) {
     if (visitor.need) return;
@@ -3376,6 +3377,25 @@ async function poll() {
     }
   }
 }
+
+// ---- two tips for a newcomer (Dan, 2026-12-04) -----------------------------------
+// The first time this browser sees the page (signed in, on Status, nothing
+// else over it): the eye filters, the speaker listens. Once — localStorage.
+const SPK_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5h3.2L10.5 4v12L6.2 12.5H3z" fill="currentColor"/>' +
+  '<path d="M13.2 7.2a4 4 0 0 1 0 5.6M15.6 5a7.2 7.2 0 0 1 0 10" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>';
+const hints = { seen: (() => { try { return localStorage.getItem('skhints') === '1'; } catch (e) { return true; } })() };
+function hintsMaybe() {
+  if (hints.seen || visitor.need || tab !== 'status' || !$('#offline').hidden) return;
+  if (document.querySelector('dialog[open]') || document.body.classList.contains('touring')) return;
+  hints.seen = true;
+  try { localStorage.setItem('skhints', '1'); } catch (e) { /* private */ }
+  $('#hint-eye').innerHTML = EYE_ON;
+  $('#hint-spk').innerHTML = SPK_SVG;
+  $('#hints').showModal();
+}
+on('#hints-ok', 'click', () => $('#hints').close());
+on('#hints-close', 'click', () => $('#hints').close());
+on('#hints-tour', 'click', () => { $('#hints').close(); if (typeof Tour !== 'undefined') Tour.start('status'); });
 
 // ---- the receiver offline (Dan, 2026-12-01) --------------------------------------
 // The radio does not stream (status.json "offline": why and since when — the
