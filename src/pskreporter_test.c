@@ -243,11 +243,11 @@ int main(void) {
   g_object_unref(ls);
 
   /* nobody there: the reports stay, the error says so — never a crash */
-  const SkimPskrConfig nope = { .call = "OK1HRA", .locator = "JO70", .host = "skimmer-gate.invalid",
+  const SkimPskrConfig nope = { .call = "OK1HRA", .locator = "JO70", .host = "skimmer-gate.invalid.",  /* the dot: no search domain (a wildcard one resolves anything) */
                                 .port = 4739, .interval_s = 1 };
   p = skim_pskr_new(&nope);
   skim_pskr_add(p, "DL1ABC", "JN58", 14075100, -10, "FT8", "20m", now);
-  for (int i = 0; i < 60; i++) {
+  for (int i = 0; i < 200; i++) {  /* 20 s: a resolver that drops the query costs its 5-s timeout first */
     st = skim_pskr_status_json(p);
     const gboolean err = !strstr(st, "\"error\":null");
     if (err) { break; }

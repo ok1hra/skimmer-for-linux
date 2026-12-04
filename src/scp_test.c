@@ -470,7 +470,7 @@ int main(void) {
   fake_now += DAYS(8);
   {
     char *save = base;
-    base = g_strdup("http://skimmer-gate.invalid/");
+    base = g_strdup("http://skimmer-gate.invalid./");  /* the dot: no search domain */
     expect_failure("host name that does not resolve", rel3, "file list", 0);
     g_free(base);
     base = save;
