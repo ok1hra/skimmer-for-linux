@@ -5,6 +5,30 @@
 *IonoSpotter was called Skimmer for Linux (`skimmer-headless`) until
 v0.9.3; it was renamed in v0.10.0, December 2026 — see the release notes.*
 
+## Your own IonoSpotter — what you need
+
+<!-- the Red Pitaya's photo: docs/red-pitaya.jpg (Dan's board, to be added) -->
+
+1. **A Red Pitaya STEMlab 122.88-16 SDR** — the receiver. Pavel Demin's
+   `sdr_receiver_hpsdr` on its card is enough to start; IonoSpotter can
+   install its own agent and bitstream on it later, from the web page.
+2. **An HF antenna** into its IN1 — a wideband receive antenna is fine — and,
+   for two-antenna phasing, a second one into IN2. A low-pass filter
+   (≤ 30 MHz) in front of the inputs keeps strong FM and TV signals out.
+3. **An Ethernet cable** from the Red Pitaya to the PC, in the same subnet
+   (gigabit for more than a few bands; not Wi-Fi).
+4. **A Linux PC** (x86_64, Debian 12/13 or Ubuntu) — a mini-PC is enough for
+   CW and RTTY on eight bands; the neural CW v4 and many bands want more
+   cores.
+5. **One command to install it**: the [installer](#install) puts in the
+   libraries, the AppImage, the manager's password and the service.
+6. **Your call and locator** — the setup guide on the web page asks for
+   them, then for the bands and modes.
+
+That is all: no Windows, no GPU, no cloud. Everything runs on your PC; its
+web page (`http://<the PC>:8073/`) shows the spots, the map, the waterfall
+with audio and the settings.
+
 A CW, RTTY and digital-mode spotter that runs as a server: it takes up to sixteen
 bands at once straight from a **Red Pitaya** SDR, decodes every signal on
 them, and puts the spots out on a **telnet feed** (DX cluster format) and to
@@ -865,6 +889,14 @@ newly opened page starts on Status. It needs no internet; the JSON behind it is 
 `/stats.json`, `/api/log` and `/api/config` (and `POST /api/deepcw`, the
 model fetch).
 
+**Access** (Settings → Network → Access, `[access]`): how many windows of
+the page visitors from outside may hold — one an address and twenty in all
+by default, a visit as long as the visitor likes, but five minutes once
+every place is taken and someone waits (the oldest visit goes first). The
+manager and the LAN (`[visitors] free_from`) are never counted. A window
+turned away says why, and that anyone can run their own IonoSpotter, and
+tries again by itself; status.json `access` says how many places are taken.
+
 ### Settings and the manager's password
 
 Settings and Log are for the manager only: until you sign in they are not
@@ -956,6 +988,24 @@ feed sends: a gzip file a UTC day, `YYYYMMDD-spots.gz`, one tab-separated
 line a spot (time UTC, kHz, call, mode, dB, WPM or baud, band, source — local,
 or the worker or peer it came from), appended once a minute; `zcat` reads a
 day whole, and a crash loses at most the last minute.
+
+**Data for development** (`[datalog]`, Settings → Radio, advanced; off by
+default): beside the IQ recording or without it, each start opens
+`<dir>/YYYYMMDD-HHMMSSZ/` (`dir` default `/var/tmp/ionospotter-data`) with
+what the decoders saw and decided, every line written at once —
+`meta.jsonl` (the version, the config's text and the bands at the start,
+then status.json once a minute), `words-cw.wtap` / `words-rtty.wtap` (every
+CW v4 and DeepRTTY word as the evidence extractor gets it) with
+`words-<band>.map` (which words each band took), `callev-<band>.jsonl` (the
+extractor's decisions), `tap-<band>.log` (the text extractors' input,
+`ionospotter-tap-replay`), `decodes-<band>.log`, `spots-YYYYMMDD.tsv` (every
+spot, ms) and `rbn-<host>-<port>-YYYYMMDD.txt` (the RBN's telnet feed under
+`[feed] call`, each line after its arrival in unix ms). `what=` picks some
+(meta, words, trace, tap, decodes, spots, rbn); `rbn=` other feeds
+(`telnet.reversebeacon.net:7001` is the RBN's FT8). Nothing is deleted —
+the words take a few GB a day on busy bands. To replay one band's
+extractor: `words-cw.wtap` as `words.wtap` and `words-<band>.map` as
+`words.wtap.map` in a directory for `ionospotter-callev-replay`.
 
 The **callsign filter** (`[filter] call=`, `regex=`) is IP-rotator's DX
 filter: part of a call (any case), or a regular expression (any case);

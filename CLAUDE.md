@@ -571,6 +571,16 @@ here; what was done and why is in git.
   spot the feed tap sees, a gzip file a UTC day (`YYYYMMDD-spots.gz`, TSV),
   one more gzip member a minute from the main loop; a refused disk keeps
   the lines for the next try.
+- **Data for development** (`[datalog]`, 2026-12-04, Dan; default off;
+  `src/headless/datalog.c`, Settings → Radio): a session dir a start under
+  `dir` — meta.jsonl (start: config text, bands; status.json a minute),
+  the v4/DeepRTTY word dumps (`skim_decode_cw_v4_set_wtap` /
+  `_rtty_deep_set_wtap`, the env vars win) + a map per band
+  (`SkimPipelineConfig.wmap_path` — the env's single "<wtap>.map" was
+  clobbered by several bands), callev decisions (`ev_trace_path`), the
+  tap, decodes, every spot (spot_log_add) and the RBN telnet feed raw
+  (`rbn=` host:port list, a thread each, [feed] call); every file line
+  buffered. status.json `datalog` for the manager.
 - **Good calls** (2026-12-02, Dan; Settings → Filters): `[filter] good=`
   (calls, spaces or commas) and `<config>/ionospotter/good-calls.txt`
   (uploaded on the page — `POST /api/goodcalls` text= / remove=1, managers,
@@ -674,6 +684,17 @@ here; what was done and why is in git.
   PUBLIC / LOCAL / MANAGER in the GET hooks). `[feed] address` (host:port or
   a telnet/http(s) URL) is the feed's address in the header, for everyone.
   Rules: `docs/WEB-SECURITY.md`.
+- **Seats** (`[access]`, 2026-12-04, Dan; `web.c` seat_*, Settings → Network
+  → Access): a window of the page from outside free_from (never a manager
+  or the LAN) holds a seat — its id sent by app.js's wrapped `fetch`
+  (`X-Sk-Seat`, sessionStorage `skseat`) and `?seat=` on the waterfall's
+  socket; `per_ip` 1, `users` 20, `max_min` 0 (= no limit), `busy_min` 5
+  while full and someone was refused (the oldest first); idle 30 s = free,
+  `POST /api/seat leave=` (pagehide beacon). Refused: 429 `seat` + why
+  (ip/full/time) → the `#access` card (why, the GitHub link, retry every
+  15 s; "time" comes back as a new window on a click); status.json
+  `access`. Gate `visitors` (its seats part, the clock moved by
+  `skim_hd_web_access_skew`).
 - **Adaptive RTTY** (`[decode] rtty_adaptive`, default off;
   `src/headless/governor.c`): the RTTY decoders are on at each full UTC
   hour and at start for `rtty_adaptive_minutes` (2); more than

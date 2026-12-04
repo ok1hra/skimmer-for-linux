@@ -42,6 +42,7 @@
  *   POST /api/visitor           call=… signs in (a cookie), logout=1 signs out — open
  *                               to all, same origin only (visitors.h)
  *   GET  /api/visitors          the visitors' log (settings_from)
+ *   POST /api/seat           leave=<id>: a window of the page closed, its seat free ([access])
  *   GET  /api/banner            {"text","own","v","max"}: the page's picture and its text
  *                               ([page] banner_text) — open to all, the sign-in shows it
  *   GET  /banner.img            the picture: the one uploaded, else the block diagram
@@ -123,6 +124,25 @@ void       skim_hd_web_set_banner(SkimHdWeb *w, const char *dir, const char *tex
 /* The manager's password (manager.h): without one nobody may manage. The
  * caller keeps it and frees it after the web. */
 void       skim_hd_web_set_manager(SkimHdWeb *w, SkimHdManager *m);
+
+/* [access] (Dan, 2026-12-04): how many windows of the page clients from
+ * outside (not a manager, not from free_from) may hold. A window is a seat:
+ * the page sends its id (X-Sk-Seat, ?seat= on the waterfall's socket); a
+ * seat lives while the page asks or its socket is open, and POST /api/seat
+ * leave=<id> gives it back at once. per_ip: windows from one address (a
+ * proxy's visitors by its word); users: in all; max_min: minutes a seat
+ * lasts; busy_min: the minutes while the page is full and someone was
+ * refused — the oldest seat over it goes first. 0 = no limit; all four 0 =
+ * no seats kept. A refusal: 429 {"error":"seat","why":"ip"|"full"|"time",
+ * and the four}; a socket closes with "seat:<why>". */
+typedef struct {
+  guint per_ip, users, max_min, busy_min;
+} SkimHdWebAccess;
+void       skim_hd_web_set_access(SkimHdWeb *w, const SkimHdWebAccess *a);
+/* {"used","per_ip","users","max_min","busy_min","busy"} for status.json */
+char      *skim_hd_web_access_json(SkimHdWeb *w);
+/* The gate's hand: the seats' clock moved on by s seconds (then swept). */
+void       skim_hd_web_access_skew(SkimHdWeb *w, gint64 s);
 
 /* TRUE when addr (a client address) is inside one of nets. */
 gboolean skim_hd_web_addr_allowed(const char *const *nets, GInetAddress *addr);

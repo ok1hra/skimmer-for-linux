@@ -57,6 +57,10 @@ double skim_decode_rtty_deep_hop(void);
  * frames, the network's rows under it (q = round(−4 logp), 33 classes,
  * 66.67 frames a second), the pair's centre and level. */
 void            skim_decode_rtty_deep_words(gboolean on);
+/* The word dump (SKIM_DRTTY_WTAP's record) to path, appended and flushed a
+ * line at a time — [datalog]. Before the first decoder; the environment
+ * variable wins. */
+void            skim_decode_rtty_deep_set_wtap(const char *path);
 SkimCallevWord *skim_decode_rtty_deep_take_word(guint64 id);
 
 typedef struct {

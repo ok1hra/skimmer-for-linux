@@ -16,7 +16,10 @@
 'use strict';
 
 const Wf = (() => {
-  const SPANS = [0, 48000, 24000, 12000, 6000, 3000, 1500];   // 0 = the whole band
+  const SPANS = [0, 48000, 24000, 16000, 12000, 6000, 3000, 1500];   // 0 = the whole band
+  // the DX cluster's speaker listens with the view this wide
+  // around the spot (Dan, 2026-12-04)
+  const LISTEN_SPAN = 16000;
   const RATES = [1, 2, 5, 10, 20];
   const DEF = { band: '', span: 0, centre: 0, rate: 5, range: 50, floor: 0, spec: true, calls: true, abw: 250,
                 phaseLine: 'drop', fast: false, amode: 'cw', wbw: 2400, pitch: 600 };
@@ -485,6 +488,7 @@ const Wf = (() => {
       : (au.f ? 'muted — click to listen' : 'click in the waterfall to listen there');
   }
   function audioUi() {
+    recUi();
     const b = $('#wf-audio');
     b.classList.toggle('on', au.on);
     rttyUi();                                      // the passband's list, its tip, the pitch
@@ -630,6 +634,7 @@ const Wf = (() => {
     }
   }
   function audioOff(forget) {
+    recStop();                                     // the recording ends with the audio
     if (au.on) { au.on = false; audioSend(); }
     if (au.player) au.player.reset();               // nothing left to play
     if (au.iqp) au.iqp.reset();
@@ -638,6 +643,71 @@ const Wf = (() => {
     audioUi();
     if (away) { awayUi(); clearTimeout(leaveT); leaveT = setTimeout(close, 30000); }   // muted away: stop as away does
   }
+  // ---- recording what is heard (Dan, 2026-12-04) ------------------------------------
+  // REC beside the S-meter while listening: the packets as they come (8 kHz,
+  // before NetEq — no stretching, no concealment) into a WAV this browser
+  // saves: mono 16-bit, or I and Q in stereo in the I/Q mode. Each sample
+  // lands where its timestamp says; a gap up to 2 s becomes silence, a longer
+  // one (a retuning, a stall) is simply joined. It stops with the audio, the
+  // band, a change between mono and I/Q, or after an hour, and saves then.
+  const REC_RATE = 8000, REC_MAX_S = 3600;
+  let rec = null;
+  function recUi() {
+    const b = $('#wf-rec');
+    if (!b) return;
+    b.disabled = !rec && !au.on;
+    b.classList.toggle('on', !!rec);
+    const s = rec ? Math.floor(rec.n / REC_RATE) : 0;
+    $('#wf-rec-t').textContent = rec ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'REC';
+    b.title = rec ? `recording ${rec.ch === 2 ? 'I/Q' : 'the audio'} since ${fmtKhz(rec.f / 1000, 2)} kHz — click to stop and save the WAV`
+      : 'record what is heard to a WAV file (while listening; 8 kHz, as it arrives, before the jitter buffer)';
+  }
+  function recStart() {
+    if (!au.on || !au.f) return;
+    const b = bandInfo();
+    rec = { ch: amode() === 'iq' ? 2 : 1, next: null, chunks: [], n: 0, f: au.f, band: b ? b.name : '',
+      mode: amode(), t0: new Date() };
+    recUi();
+  }
+  function recStop() {
+    const r = rec;
+    rec = null;
+    recUi();
+    if (!r || !r.n) return;
+    const bytes = r.n * r.ch * 2, h = new DataView(new ArrayBuffer(44));
+    const str = (o, t) => { for (let i = 0; i < t.length; i++) h.setUint8(o + i, t.charCodeAt(i)); };
+    str(0, 'RIFF'); h.setUint32(4, 36 + bytes, true); str(8, 'WAVE'); str(12, 'fmt ');
+    h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, r.ch, true);
+    h.setUint32(24, REC_RATE, true); h.setUint32(28, REC_RATE * r.ch * 2, true);
+    h.setUint16(32, r.ch * 2, true); h.setUint16(34, 16, true); str(36, 'data'); h.setUint32(40, bytes, true);
+    const t = r.t0.toISOString().replace(/[-:]/g, '').slice(0, 15);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([h, ...r.chunks], { type: 'audio/wav' }));
+    a.download = `ionospotter-${t}Z-${r.band}-${(r.f / 1000).toFixed(2)}kHz-${r.mode}.wav`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  // one packet's samples (interleaved when ch = 2), from its 8 kHz timestamp
+  function recPush(ch, ts, d) {
+    if (!rec) return;
+    if (rec.ch !== ch) { recStop(); return; }       // mono ↔ I/Q: that file ends
+    let from = 0;
+    if (rec.next !== null) {
+      const gap = (ts - rec.next) | 0;
+      if (gap > 0 && gap <= 2 * REC_RATE) {          // lost packets: silence in their place
+        rec.chunks.push(new Int16Array(gap * ch)); rec.n += gap;
+      } else if (gap < 0 && -gap < d.length / ch) from = -gap * ch;   // heard already: the rest only
+      else if (gap < 0 && -gap <= 2 * REC_RATE) return;
+    }
+    const out = new Int16Array(d.length - from);
+    for (let i = from; i < d.length; i++) out[i - from] = Math.max(-32768, Math.min(32767, Math.round(d[i] * 32768)));
+    rec.chunks.push(out);
+    rec.n += out.length / ch;
+    rec.next = (ts + d.length / ch) >>> 0;
+    if (rec.n >= REC_MAX_S * REC_RATE) recStop();
+    else if (rec.n % REC_RATE < d.length / ch) recUi();   // the time, once a second
+  }
+
   let titleT = 0;
   function onAudio(buf) {                          // waterfall.h: u8 4, band, u16 n, u32 seq, u32 ts, n µ-law, f32
     if (!au.on) return;
@@ -648,6 +718,7 @@ const Wf = (() => {
     const u = new Uint8Array(buf, 12, n), d = new Float32Array(n);
     for (let i = 0; i < n; i++) d[i] = ULAW[u[i]];
     bytes += buf.byteLength;
+    recPush(1, ts, d);
     if (pal()) {
       RttyPal.samples(d);
       const t = Date.now();                            // its markers follow the AFC
@@ -670,6 +741,7 @@ const Wf = (() => {
     const d = new Float32Array(2 * n);
     for (let i = 0; i < 2 * n; i++) d[i] = dv.getInt16(12 + 2 * i, true) / 32768;
     bytes += buf.byteLength;
+    recPush(2, ts, d);
     if (!au.iqp && au.ctx && typeof IqPlayer !== 'undefined') au.iqp = IqPlayer.create(au.ctx);
     if (au.player) au.player.reset();
     if (au.iqp) au.iqp.push(ts, d);
@@ -1102,7 +1174,8 @@ const Wf = (() => {
   }
   function connect() {
     if (!active || ws) return;
-    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${location.pathname.replace(/[^/]*$/, '')}ws/waterfall`;
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${location.pathname.replace(/[^/]*$/, '')}ws/waterfall` +
+      (typeof seat !== 'undefined' ? `?seat=${seat.id}` : '');
     ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
     netStatus('connecting…');
@@ -1132,7 +1205,7 @@ const Wf = (() => {
       sel.innerHTML = m.bands.map((b, i) => [b, i]).sort(([a], [b]) => b.centre_hz - a.centre_hz)
         .map(([b, i]) => `<option value="${i}">${b.name} · ${fmtKhz(b.centre_hz / 1000, 0)}</option>`).join('');
       const pi = pending ? m.bands.findIndex((b) => b.name === pending.name) : -1;
-      if (pi >= 0) { opt.band = pending.name; if (opt.span) opt.centre = pending.hz; }
+      if (pi >= 0) { opt.band = pending.name; if (pending.zoom) opt.span = LISTEN_SPAN; if (opt.span) opt.centre = pending.hz; }
       const i = m.bands.findIndex((b) => b.name === opt.band);
       band = i >= 0 ? i : 0;
       sel.value = String(band);
@@ -1150,6 +1223,13 @@ const Wf = (() => {
       ws = null;
       lat.sent.clear(); lat.rtt = null;
       if (!active) { netStatus(''); return; }
+      // no seat for this window ([access]): the page says why, and comes back
+      if (/^seat:/.test(e.reason || '') && typeof access !== 'undefined') {
+        netStatus('');
+        if (typeof status !== 'undefined' && status && status.access) accessShow({ ...status.access, why: e.reason.slice(5) });
+        else accessShow({ why: e.reason.slice(5) });
+        return;
+      }
       netStatus(e.reason ? `closed: ${e.reason}` : 'reconnecting…', true);
       retry = Math.min(retry + 1, 6);
       setTimeout(connect, 1000 * retry);
@@ -1220,7 +1300,9 @@ const Wf = (() => {
     if (p.mode === 'WSPR' && typeof WsprPal !== 'undefined' && WsprPal.openAt(p.hz)) return;
     // a JTTY spot: the JTTY palette on its dial
     if (p.mode === 'JTTY' && typeof JttyPal !== 'undefined' && JttyPal.openAt(p.hz)) return;
+    if (p.zoom) opt.span = LISTEN_SPAN;                // the spot in the middle of 16 kHz
     if (i !== band) { setBand(i, p.hz); send(false); }   // the band first, then the audio in it
+    else if (p.zoom) { opt.centre = p.hz; reframe(false); }
     else follow(p.hz);
     audioTune(p.hz);
     // an RTTY spot: the palette decodes it
@@ -1234,7 +1316,9 @@ const Wf = (() => {
     try {
       audioCtx();
     } catch (e) { /* no audio here */ }
-    pending = { name, hz: Math.round(hz), mode: mode || '' };
+    // a palette's mode (FT8/FT4, JS8, WSPR, JTTY) frames its dial itself
+    const zoom = !['FT8', 'FT4', 'JS8', 'WSPR', 'JTTY'].includes(mode || '');
+    pending = { name, hz: Math.round(hz), mode: mode || '', zoom };
     if (hello && ws && ws.readyState === 1) applyPending();
   }
   // the field: kHz as shown; a number under 100 is MHz, from 100 000 Hz
@@ -1420,6 +1504,7 @@ const Wf = (() => {
     $('#wf-audio').addEventListener('click', () => {
       if (au.on) audioOff(false); else if (au.f) audioTune(au.f);
     });
+    $('#wf-rec').addEventListener('click', () => { if (rec) recStop(); else recStart(); });
     $('#wf-bw').addEventListener('change', (e) => {
       const [m, b] = e.target.value.split(':');
       opt.amode = m;

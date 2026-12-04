@@ -46,7 +46,9 @@ header { display: flex; align-items: stretch; gap: 22px; padding: 0 18px; min-he
   box-shadow: 0 6px 18px rgba(0,0,0,.45); color: var(--fg); font-size: 14px; line-height: 1.4; letter-spacing: .02em;
   opacity: 0; visibility: hidden; transition: opacity .12s, visibility 0s .12s; pointer-events: none; }
 .brand-tip b { color: var(--hot); }
-.brand:hover .brand-tip, .brand:focus-visible .brand-tip { opacity: 1; visibility: visible; transition-delay: .15s, .15s; }
+.brand-own { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--ln); color: var(--mut); }
+.brand:hover .brand-tip, .brand:focus-within .brand-tip { opacity: 1; visibility: visible; transition-delay: .15s, .15s;
+  pointer-events: auto; }
 .unsaved { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 -18px;
            padding: 6px 18px; background: var(--warn); color: #111; font-size: 14px; letter-spacing: .02em; }
 .unsaved[hidden] { display: none; }
@@ -533,6 +535,18 @@ button:disabled { opacity: .45; cursor: default; }
 #offline button { font: inherit; font-size: 12px; letter-spacing: .06em; margin-top: 14px; padding: 4px 12px;
                   color: var(--mut); background: none; border: 1px solid var(--ln2); cursor: pointer; }
 #offline button:hover { color: var(--hot); border-color: var(--hot); }
+.own-link a { color: var(--cq); }
+/* a window refused ([access]): the offline card's look, over everything */
+#access { position: fixed; inset: 0; z-index: 21; background: rgba(5,9,14,.94); display: flex;
+          align-items: center; justify-content: center; padding: 16px; }
+#access[hidden] { display: none; }
+#access .offline-card { background: var(--panel); border: 1px solid var(--ln2); padding: 22px 24px; width: 100%; max-width: 480px; }
+#access .signin-logo { display: block; height: 40px; width: auto; max-width: 100%; margin: 0 auto 16px; }
+#access h2 { margin: 0 0 10px; font-size: 18px; letter-spacing: .04em; color: var(--hot); }
+#access p { margin: 0 0 10px; line-height: 1.4; }
+#access .small { font-size: 12px; }
+#access button { font: inherit; font-weight: 700; margin-top: 8px; padding: 6px 18px; background: var(--hot);
+                 color: var(--hot-ink); border: 1px solid var(--hot); cursor: pointer; }
 /* the page's top, unfolded: the picture, its words, at most 2/3 of the window.
    An uploaded photo is never cropped (Dan, 2026-12-02): as tall as its own
    aspect allows (--ar, from the image), the rest of the width a blurred copy */
@@ -654,6 +668,14 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .wf-spk:hover { color: var(--fg); }
 .wf-spk.on { color: var(--ok); border-color: var(--ok); }
 .wf-spk.on path + path { display: none; }
+/* recording what is heard (waterfall.js rec*): a red dot, the time while it runs */
+.wf-rec { font: inherit; font-size: 12px; letter-spacing: .06em; display: inline-flex; align-items: center; gap: 5px;
+          border: 1px solid var(--ln2); background: var(--deep); color: var(--mut); padding: 3px 8px; cursor: pointer; }
+.wf-rec .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.wf-rec:hover:not(:disabled) { color: var(--fg); }
+.wf-rec.on { color: #fff; background: #b3261e; border-color: #e0463d; }
+.wf-rec.on .dot { animation: wfrec 1s steps(2, start) infinite; }
+@keyframes wfrec { to { visibility: hidden; } }
 /* the frequency heard: big, and a field to type one in */
 .wf-freq { width: 7.2em; font: 700 20px RC, sans-serif; letter-spacing: .02em; text-transform: none; text-align: right;
            font-variant-numeric: tabular-nums; padding: 1px 6px; color: var(--mut); background: var(--deep);
@@ -930,6 +952,18 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .ab-list dd { margin: 0; }
 .ab-dev { border-top: 1px solid var(--ln); padding-top: 10px; }
 @media (max-width: 560px) { .ab-list { grid-template-columns: 1fr; } .ab-list dd { margin-bottom: 4px; } }
+
+/* ---- two tips for a newcomer (index.html #hints) ---- */
+.hints { max-width: min(520px, calc(100vw - 32px)); }
+.hint { display: flex; gap: 16px; align-items: center; margin: 12px 0; }
+.hint-ico { flex: none; width: 64px; height: 64px; display: grid; place-items: center; color: var(--hot);
+            border: 1px solid var(--ln2); border-radius: 50%; background: var(--deep); }
+.hint-ico svg { width: 40px; height: 40px; }
+.hint i { color: var(--hot); font-style: normal; font-weight: 700; }
+.hint-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.hint-btns button { font: inherit; font-size: 13px; letter-spacing: .06em; padding: 6px 14px; cursor: pointer;
+                    color: var(--fg); background: var(--deep); border: 1px solid var(--ln2); }
+.hint-btns button.primary { background: var(--hot); border-color: var(--hot); color: var(--hot-ink); font-weight: 700; }
 
 /* ---- the guided tour (tour.js): the "?" in the menu, the page dimmed and
    blurred around one part, a card with what it is ---- */

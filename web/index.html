@@ -39,7 +39,9 @@
 <header>
   <span class="brand" tabindex="0" aria-describedby="brand-tip"><img src="logo/ionospotter-icon-dark.svg" alt="IonoSpotter"
     width="30" height="30"><span id="brand-tip" class="brand-tip" role="tooltip"><b>IonoSpotter</b> — multi-mode,
-    multi-band phased SDR spotter with neural decoders and a web receiver, for Linux</span></span>
+    multi-band phased SDR spotter with neural decoders and a web receiver, for Linux<span class="brand-own">Not a
+    cloud service: this spotter runs on its operator's own PC with their own receiver. Free software — anyone can run
+    their own: <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></span></span></span>
   <div class="title" title="IonoSpotter">
     <h1 id="call">IONOSPOTTER</h1><span id="version"></span>
     <a id="feed-address" class="feed-address" hidden title="the spot feed: connect with telnet"></a>
@@ -94,6 +96,9 @@
   <p class="bad" id="signin-err" role="alert" hidden></p>
   <p class="mut small">IonoSpotter keeps a log of its visitors: the callsign, the address, the time and the
     frequencies watched on the waterfall. The browser remembers the callsign for 30 days.</p>
+  <p class="mut small signin-own">This is not a cloud platform: the page comes from one radio amateur's own
+    IonoSpotter, at home, with its own receiver, and the callsign stays with them. You can run your own — it is free
+    software: <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></p>
 </form></div>
 <div id="offline" hidden role="alertdialog" aria-labelledby="offline-head"><div class="offline-card">
   <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
@@ -102,7 +107,20 @@
   <p>We are sorry — IonoSpotter cannot hear the bands right now, so there are no new spots. It keeps trying by
     itself, and this page comes back as soon as the receiver does.</p>
   <p class="mut small" id="offline-since"></p>
+  <p class="mut small own-link">IonoSpotter is free software — build your own: <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></p>
   <button type="button" id="offline-dismiss">show the page anyway</button>
+</div></div>
+<!-- a window refused ([access], Dan 2026-12-04): why, when it comes back, and how to have one's own -->
+<div id="access" hidden role="alertdialog" aria-labelledby="access-head"><div class="offline-card">
+  <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
+  <h2 id="access-head"></h2>
+  <p id="access-why"></p>
+  <p>IonoSpotter is not a cloud service: this page comes from one radio amateur's own PC and receiver, so it can
+    serve only a few visitors at a time.</p>
+  <p class="mut small" id="access-retry"></p>
+  <p class="own-link"><b>Build your own</b> — it is free software, a Red Pitaya and a Linux PC are all it needs:
+    <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></p>
+  <button type="button" id="access-back" hidden>Back to the page</button>
 </div></div>
 <div id="overlay" hidden><div><b id="overlay-text">Restarting…</b><p class="mut" id="overlay-sub"></p></div></div>
 <main>
@@ -245,7 +263,8 @@
           aria-label="the frequency heard, kHz" title="the frequency heard (kHz; Enter tunes there, on any band shown here) — or the wheel over the spectrum"><span class="wf-unit">kHz</span>
         <select id="wf-bw" title="the audio's passband"></select>
         <select id="wf-pitch" title="CW pitch: the tone a carrier is heard at"></select>
-        <canvas id="wf-smeter" class="wf-smeter" width="232" height="34" aria-label="S-meter"></canvas></span>
+        <canvas id="wf-smeter" class="wf-smeter" width="232" height="34" aria-label="S-meter"></canvas>
+        <button type="button" id="wf-rec" class="wf-rec" disabled title="record what is heard to a WAV file (while listening)"><span class="dot"></span><span id="wf-rec-t">REC</span></button></span>
       <button type="button" class="wf-auto wf-cwp" id="wf-cw" title="the CW palette: DeepCW (e04's neural decoder) decodes the frequency heard, in this browser">CW</button>
       <button type="button" class="wf-auto wf-rtty" id="wf-rtty" title="the RTTY palette: decodes the frequency heard">RTTY</button>
       <button type="button" class="wf-auto wf-ft8" id="wf-ft8" hidden title="the FT8 palette: what IonoSpotter decodes on this band's FT8/FT4 dial (the view narrows to it)">FT8</button>
@@ -323,6 +342,22 @@
                 ~2.8 GB an hour</small></label>
               <label>Start (UTC) <input name="record.start_utc" placeholder="HH:MM"><small>empty = at once; a time
                 already past today = tomorrow</small></label>
+            </div>
+          </fieldset>
+          <fieldset class="adv">
+            <legend>Data for development</legend>
+            <label class="check"><input type="checkbox" name="datalog.enabled"> keep what the decoders saw and decided</label>
+            <small class="note-s">Beside the IQ or without it, for analysis later: each start a directory
+              <code>YYYYMMDD-HHMMSSZ</code> with the metadata (the config, the status a minute), the CW v4 and DeepRTTY
+              words and the evidence extractor's decisions, the text extractors' input, the raw decodes, every spot sent
+              and the RBN's own telnet feed — each line written at once. Nothing is deleted: the words take a few GB a
+              day on busy bands.</small>
+            <div class="set-grid">
+              <label>Directory <input name="datalog.dir" placeholder="/var/tmp/ionospotter-data"></label>
+              <label>What <input name="datalog.what" placeholder="everything" spellcheck="false"><small>meta, words, trace,
+                tap, decodes, spots, rbn — comma separated; empty = all</small></label>
+              <label class="wide">The RBN's feed <input name="datalog.rbn" placeholder="telnet.reversebeacon.net:7000" spellcheck="false">
+                <small>host:port, comma separated (7001: the RBN's FT8/FT4 feed); logged in under Feed → Call</small></label>
             </div>
           </fieldset>
         </div>
@@ -711,6 +746,20 @@
             <label class="wide">Free from <input name="visitors.free_from" placeholder="the private networks" spellcheck="false">
               <small>the addresses or networks (a.b.c.d/n, comma separated) that see the page without signing in; empty = the private networks (10/8, 172.16/12, 192.168/16, loopback, link-local). Through a proxy everyone signs in. The visits are in the Log tab.</small></label>
           </fieldset>
+          <fieldset>
+            <legend>Access</legend>
+            <small>How many windows of this page visitors from outside may hold at once — the manager and the addresses
+              in Free from are never counted. A visitor turned away sees why, and the page tries again by itself.</small>
+            <label>From one address <input name="access.per_ip" inputmode="numeric" placeholder="1">
+              <small>windows (web page and waterfall stream) from one address; 0 = no limit</small></label>
+            <label>Visitors in all <input name="access.users" inputmode="numeric" placeholder="20">
+              <small>0 = no limit</small></label>
+            <label>A visit lasts <input name="access.max_min" inputmode="numeric" placeholder="0">
+              <small>minutes, 0 = as long as the visitor likes; then the window asks to be opened again</small></label>
+            <label>… while full <input name="access.busy_min" inputmode="numeric" placeholder="5">
+              <small>minutes a visit lasts while every place is taken and someone waits — the oldest visit goes first;
+                0 = no such limit</small></label>
+          </fieldset>
         </div>
         <details class="adv more" id="lan">
           <summary>Spotters on the LAN</summary>
@@ -977,6 +1026,21 @@
     </form>
   </div>
 </dialog>
+<!-- two tips for a newcomer, once a browser (Dan, 2026-12-04): the eye filters, the speaker listens -->
+<dialog id="hints" class="about hints" aria-labelledby="hints-title">
+  <div class="ab-head"><span id="hints-title" class="ab-title">Two tips to start</span>
+    <button type="button" class="ab-close" id="hints-close" title="close" aria-label="close">×</button></div>
+  <div class="ab-body">
+    <div class="hint"><span class="hint-ico" id="hint-eye"></span><div><b>The eye filters.</b> Click an eye beside a
+      mode, a band or a continent: <i>OFF</i> leaves it out, <i>ONLY</i> keeps it alone, <i>ALL</i> brings everything
+      back. The map, the bands, the heat map and the DX cluster all follow one filter.</div></div>
+    <div class="hint"><span class="hint-ico" id="hint-spk"></span><div><b>The speaker listens.</b> The speaker beside a
+      spot in the DX cluster opens the waterfall and plays that spot's frequency — CW and RTTY are decoded in the
+      browser too.</div></div>
+    <div class="hint-btns"><button type="button" id="hints-tour">The guided tour</button>
+      <button type="button" class="primary" id="hints-ok">Got it</button></div>
+  </div>
+</dialog>
 <dialog id="about" class="about" aria-labelledby="about-title">
   <div class="ab-head"><span id="about-title" class="ab-title">About IonoSpotter</span>
     <span class="ab-ver mut" id="about-ver"></span>
@@ -984,6 +1048,9 @@
   <div class="ab-body">
     <p>A CW, RTTY, FT8/FT4, JS8, WSPR and JTTY spotter for the Red Pitaya, without a GUI: it decodes up to sixteen bands at once, from one antenna or two phased
       and sends what it hears to a telnet DX cluster feed, the RBN and this page.</p>
+    <p><b>Not a cloud service.</b> This page comes from one station's own IonoSpotter — its operator's PC and
+      receiver, nothing in between. Anyone can run their own; everything needed is free:
+      <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a>.</p>
     <p>Based on the original <a href="https://github.com/OK1BR/skimmer-for-linux" target="_blank" rel="noopener">Skimmer
       for Linux</a> by <b>Richard Fakenberg, OK1BR</b>, and running on the decoders of many authors:</p>
     <dl class="ab-list">

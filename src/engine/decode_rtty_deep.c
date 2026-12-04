@@ -88,10 +88,18 @@ SkimCallevWord *skim_decode_rtty_deep_take_word(guint64 id) {
 
 /* SKIM_DRTTY_WTAP=FILE: every word's record, a JSON line with its id (the
  * evidence extractor's replay reads it, as CW v4's SKIM_DCW4_WTAP) */
+static char *g_wtap_path;              /* skim_decode_rtty_deep_set_wtap's   */
+void skim_decode_rtty_deep_set_wtap(const char *path) {
+  g_free(g_wtap_path);
+  g_wtap_path = g_strdup(path);
+}
 static gboolean wtap_on(void) {
   if (g_once_init_enter(&g_wtap_once)) {
     const char *p = g_getenv("SKIM_DRTTY_WTAP");
-    if (p && *p) { g_wtap = fopen(p, "w"); }
+    const gboolean set = !(p && *p) && g_wtap_path;
+    if (set) { p = g_wtap_path; }
+    if (p && *p) { g_wtap = fopen(p, set ? "a" : "w"); }
+    if (g_wtap && set) { setvbuf(g_wtap, NULL, _IOLBF, 0); }
     g_once_init_leave(&g_wtap_once, 1);
   }
   return g_wtap != NULL;

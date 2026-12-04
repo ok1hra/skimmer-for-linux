@@ -86,6 +86,11 @@ double skim_decode_cw_v4_bench(guint threads, double secs);
 void            skim_decode_cw_v4_words(gboolean on);
 SkimCallevWord *skim_decode_cw_v4_take_word(guint64 id);
 
+/* The word dump (SKIM_DCW4_WTAP's record) to path, appended and flushed a
+ * line at a time — [datalog] (headless). Before the first v4 decoder; the
+ * environment variable wins. NULL = none. */
+void            skim_decode_cw_v4_set_wtap(const char *path);
+
 /* CW v4's step (s): a keyed channel's window cadence. */
 double skim_decode_cw_v4_step_s(void);
 
