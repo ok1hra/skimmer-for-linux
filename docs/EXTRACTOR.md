@@ -66,6 +66,14 @@ pieces, 159.6 band-hours, 15–160 m):
 | **balanced** | **86.8 / 81.1** | **1.2 / 1.1** | **0.2 / 3.0** | **6388 / 4301** |
 | strict | 86.7 / 81.1 | 1.2 / 1.1 | 0.2 / 3.0 | 6106 / 4524 |
 
+Since 2026-12-04 (the off-contest fix and a quiet band's rules, below; the same pieces):
+
+| extractor | recall L / W | held L / W | bust L / W | first L / first W |
+|---|---|---|---|---|
+| fast | 87.7 / 79.8 | 2.3 / 1.1 | 0.3 / 3.0 | 6730 / 4315 |
+| **balanced** | **87.5 / 80.4** | **1.7 / 1.1** | **0.3 / 3.0** | **6291 / 4790** |
+| strict | 87.4 / 80.5 | 1.7 / 1.1 | 0.3 / 3.0 | 6032 / 5069 |
+
 Without the 18 band-hours it was tuned and chosen on: balanced 87.1 / 81.1, held 1.2 / 1.1 — no overfit. By
 band (balanced, recall L / W): 15 m 84.6 / 73.3, 20 m 84.6 / 77.6, 40 m 86.2 / 76.7, 80 m 89.5 / **92.1**,
 160 m 92.3 / 91.6 — W still reads more of 80 m. (W's recall moves with the variant: the real stations are
