@@ -12,6 +12,7 @@
 <script src="map.js" defer></script>
 <script src="cont.js" defer></script>
 <script src="dxc.js" defer></script>
+<script src="voacap.js" defer></script>
 <script src="rtty/rtty-codec.js" defer></script>
 <script src="rtty/rtty-afc.js" defer></script>
 <script src="rtty/spectrum.js" defer></script>
@@ -775,6 +776,31 @@
             <small class="note-s">Not every band is open at once: at night 10 m and 6 m are usually silent, at noon 160 m. A parked band shows "(closed)" on Status. One band always stays on, one test at a time.</small>
           </fieldset>
           <fieldset>
+            <legend>Propagation (VOACAP)</legend>
+            <label class="check"><input type="checkbox" name="voacap.enabled" data-default="true"> predict the bands from every DXCC to this station</label>
+            <div class="cpu-state" id="voa-state"></div>
+            <label class="adv">Their power W <input name="voacap.power_w" inputmode="decimal" placeholder="100">
+              <small>the stations heard: what they transmit</small></label>
+            <label class="adv">Antenna gain dBi <input name="voacap.gain_dbi" inputmode="decimal" placeholder="0">
+              <small>their antenna's gain plus ours, over isotropic (a dipole about 2, a 3-element Yagi about 7)</small></label>
+            <label class="adv">Noise here <select name="voacap.noise" data-default="">
+              <option value="">residential (−145 dBW) — the default</option>
+              <option value="noisy">noisy (−140 dBW)</option>
+              <option value="rural">rural (−150 dBW)</option>
+              <option value="quiet">quiet, remote (−153 dBW)</option></select>
+              <small>the man-made noise at this station's antenna at 3 MHz, as VOACAP names it</small></label>
+            <label class="adv">Lowest angle ° <input name="voacap.min_angle" inputmode="decimal" placeholder="3">
+              <small>the lowest take-off angle the antennas radiate at</small></label>
+            <label class="adv">CW needs SNR dB <input name="voacap.req_snr" inputmode="decimal" placeholder="24">
+              <small>in 1 Hz: 24 dB-Hz is a CW signal about −3 dB in 500 Hz — what a skimmer still copies</small></label>
+            <label class="adv">Sunspot number <input name="voacap.ssn" inputmode="decimal" placeholder="NOAA">
+              <small>empty = NOAA SWPC's predicted smoothed SSN for the month (fetched once a month; without the internet the one built into this release)</small></label>
+            <small class="note-s">VOACAP (NTIA/ITS, the Voice of America's program) predicts how reliably a CW signal from each DXCC reaches this
+              station, hour by hour, for a median day of the month — on Status the map's VOACAP layer and, after a call in the DX
+              cluster, its DXCC's day. It needs the system's voacapl (<code>sudo apt install voacapl</code>) and the station's
+              locator; it runs once a day, about 5 s.</small>
+          </fieldset>
+          <fieldset>
             <legend>Updates</legend>
             <label>Mode <select name="update.mode" data-default="auto">
               <option value="auto">automatic — install a newer release by itself</option>
@@ -980,6 +1006,10 @@
         <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener">WIFILT</a> builds it; the palette's frame reading
         and JSC dictionary from WIFILT by <b>Dan OK1HRA</b></dd>
       <dt>WSPR</dt><dd>wsprd of WSJT-X by <b>Joe Taylor K1JT</b> and <b>Steven Franke K9AN</b>, with Phil Karn KA9Q's Fano decoder (GPL-3.0)</dd>
+      <dt>VOACAP</dt><dd>the propagation prediction: VOACAP of NTIA/ITS, run as the system's
+        <a href="https://github.com/jawatson/voacapl" target="_blank" rel="noopener">voacapl</a> by <b>James Watson HZ1JW</b>;
+        the sunspot number from NOAA SWPC; the day's wheel after the idea of
+        <a href="https://www.voacap.com" target="_blank" rel="noopener">VOACAP Online</a> by <b>Jari Perkiömäki OH6BG</b></dd>
       <dt>JTTY</dt><dd>WSJT-X 3.3's JTTY receiver (<a href="https://github.com/WSJTX/wsjtx" target="_blank" rel="noopener">WSJTX/wsjtx</a>,
         v3.3.0-beta5) by <b>Joe Taylor K1JT</b> and the WSJT-X team (GPL-3.0); the palette's receive log from
         <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener">WIFILT</a> by <b>Dan OK1HRA</b> (GPL-3.0)</dd>

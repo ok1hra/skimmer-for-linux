@@ -52,7 +52,7 @@ networks, loopback, link-local) and that no proxy forwarded — through a
 proxy every visitor signs in, the same reason a proxy never makes a
 manager. A visitor that has not signed in gets the page itself (HTML, JS,
 CSS, fonts, the map's data, so the sign-in form can show) and nothing else:
-`status.json`, `stats.json`, `/api/spots`, `/api/wspr` and `/api/ft8` answer 401 `{"error":"login"}`,
+`status.json`, `stats.json`, `/api/spots`, `/api/wspr`, `/api/ft8` and `/api/voacap` answer 401 `{"error":"login"}`,
 the waterfall's socket is closed with "login".
 
 A client from outside — not free in the sense above, signed in or not, and
@@ -116,7 +116,7 @@ watched); not signed in, 401.
 | `/api/visitors` (the visitors' log) | from outside: the last 24 h's calls, start and length only (signed in); from the LAN (free_from): whole | yes |
 | `status.json` | without addresses, file paths and the `SKIM_*` values; from outside also without the CPU load and lost | whole |
 | `stats.json` | yes (from outside: once signed in, without the CPU load and lost series) | yes |
-| `/api/spots`, `/api/wspr` (the WSPR stations of 24 h: calls and locators heard on the air), `/api/ft8` (the FT8/FT4 messages of 15 min as heard on the air — calls, locators, reports; the page escapes them), `/api/phase` (a phased band's line: one number a channel, the mode — no address, no machine reading), `/api/phase_hist` (its history: the same numbers by the minute), `/ws/waterfall` | yes (from outside free_from: once signed in) | yes |
+| `/api/spots`, `/api/wspr` (the WSPR stations of 24 h: calls and locators heard on the air), `/api/ft8` (the FT8/FT4 messages of 15 min as heard on the air — calls, locators, reports; the page escapes them), `/api/phase` (a phased band's line: one number a channel, the mode — no address, no machine reading), `/api/phase_hist` (its history: the same numbers by the minute), `/api/voacap` (the VOACAP prediction: REL/SNR/MUF numbers a DXCC, band and hour, the DXCCs' map points, the month and SSN — nothing of this station's place but what the prediction itself is; the page works out distance and bearing from the centre it already has), `/ws/waterfall` | yes (from outside free_from: once signed in) | yes |
 
 The station's locator goes to a viewer as its square only — the first
 four characters (JN18), in `status.json` and `/api/spots` (and

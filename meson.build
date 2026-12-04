@@ -863,8 +863,16 @@ headless_sources = files(
   'src/headless/jtty.c',            # JTTY (a band's `jtty`): WSJT-X's receiver beside, to the feed
   'src/headless/js8_unpack.c',      # what a JS8 frame says (callsigns, grid)
   'src/headless/helper_run.c',      # the decoder helpers run (ft8d, wsprd)
+  'src/headless/voacap.c',          # [voacap]: the VOACAP prediction (the system's voacapl)
   'src/headless/pskreporter.c',     # [ft8] upload: to PSK Reporter (IPFIX/UDP)
   'src/headless/rp_manage.c',       # the Red Pitaya over SSH: key, install, inputs, status
+)
+
+# Data built in, not served (data/): NOAA's sunspot prediction for VOACAP.
+data_res = gnome.compile_resources('ionospotter-data',
+  'data/data.gresource.xml',
+  source_dir : 'data',
+  c_name : 'skim_data',
 )
 
 # The web page's static files (web/), built in.
@@ -883,8 +891,18 @@ ionospotter_dxcc_test = executable('ionospotter-dxcc-test',
 )
 test('dxcc', ionospotter_dxcc_test, timeout : 30)
 
+# [voacap]: the locator, the card, the parser on a real voacapl output, NOAA's
+# SSN; with the system's voacapl the card's run and the whole thread (every
+# DXCC, the kept prediction after a restart) — skipped, said so, without it.
+ionospotter_voacap_test = executable('ionospotter-voacap-test',
+  ['src/voacap_test.c', 'src/headless/voacap.c', 'src/headless/dxcc.c', 'src/headless/helper_run.c', web_res, data_res],
+  include_directories : [include_directories('src'), engine_inc],
+  dependencies : engine_deps + [curl_dep],
+)
+test('voacap', ionospotter_voacap_test, args : [files('tests/voacap/zd7-jo60wa-202612-ssn50.out')], timeout : 400)
+
 ionospotter = executable('ionospotter',
-  ['src/headless_main.c', headless_sources, weights_res, web_res],
+  ['src/headless_main.c', headless_sources, weights_res, web_res, data_res],
   include_directories : [include_directories('src'), engine_inc],
   dependencies : engine_deps + [curl_dep, soup_dep, crypto_dep],
   link_with : engine_lib,

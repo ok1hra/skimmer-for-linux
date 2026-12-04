@@ -489,7 +489,9 @@ that are not in git; without them it reports SKIP
 
 ### Making a release
 
-1. Set the version in `meson.build` (`version : 'X.Y.Z'`) and commit.
+1. Set the version in `meson.build` (`version : 'X.Y.Z'`), renew the
+   built-in NOAA sunspot prediction (`tools/update-ssn.sh`, VOACAP without
+   the internet) and commit.
 2. `packaging/appimage/build.sh` — the AppImage in a Debian 12 container
    (podman), every gate run there first (the golden one where its inputs
    are); `packaging/appimage/smoke.sh dist/*.AppImage --container --fetch`.
@@ -1125,6 +1127,20 @@ it is shipped but the `.bit` it makes).
   [WSPRnet](https://www.wsprnet.org) takes the WSPR spots;
   [wspr.aprsinfo.com](https://wspr.aprsinfo.com) is linked from the Status
   page for WSPR on a map.
+- **VOACAP** (Voice of America Coverage Analysis Program, NTIA/ITS — not
+  subject to copyright in the U.S.) predicts the bands from every DXCC to the
+  station (`[voacap]`, the map's VOACAP layer and a DXCC's day after a call
+  in the DX cluster). It runs as the system's
+  [voacapl](https://github.com/jawatson/voacapl), its Linux port by **James
+  Watson HZ1JW** (his changes CC0; Debian package `voacapl`, installed by
+  `packaging/install.sh`) — run, not built in. The sunspot number is **NOAA
+  SWPC**'s predicted smoothed SSN
+  ([predicted-solar-cycle.json](https://services.swpc.noaa.gov/json/solar-cycle/predicted-solar-cycle.json)),
+  fetched once a month; the list as it was at the release is built in
+  (`data/`, public domain), so it works without the internet too. The wheel
+  of a DXCC's day follows the idea of
+  [VOACAP Online](https://www.voacap.com) by **Jari Perkiömäki OH6BG**
+  (no code or data of it is used).
 - **NOAA**'s general solar position equations (the fractional-year series for
   the declination and the equation of time) give the sunrise and sunset of
   the schedules (`src/headless/schedule.c`; the formulae, no code taken).

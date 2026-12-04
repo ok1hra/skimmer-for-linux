@@ -27,6 +27,13 @@ const Dxc = (() => {
   // Φ dB: what phasing gave a phased band's spot (its SNR over the better
   // antenna alone; over antenna A — the band unphased — in the tip); the
   // column is there only while a spot of a phased band is
+  // after the call: the VOACAP wheel of its DXCC, while the server has a prediction
+  const VOA_ICON = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
+    '<circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 1.5V5.4M8 10.6v3.9M1.5 8h3.9M10.6 8h3.9" stroke="currentColor" stroke-width="1.2"/></svg>';
+  const voaIcon = (s) => (typeof Voacap !== 'undefined' && Voacap.on() && s.where && s.where.prefix
+    ? `<button type="button" class="dxc-voa" data-p="${esc(s.where.prefix)}" data-call="${esc(s.call)}" data-band="${esc(s.band || '')}" ` +
+      `title="VOACAP: the day from ${esc(s.where.name)} to here — 24 UTC hours × the bands, ${esc(s.band || '')} and the hour now marked" aria-label="VOACAP">${VOA_ICON}</button>`
+    : '');
   const phaseSeen = () => rows.some((s) => 'phase' in s || 'phase_a' in s);
   const sgn = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}`;
   const antA = () => (typeof antIn === 'function' ? antIn(0) : 'IN1');
@@ -251,7 +258,7 @@ const Dxc = (() => {
       case 'khz': return `<td class="c-khz">${fmtKhz(s.khz)}</td>`;
       case 'play': return `<td class="c-play">${s.band && srcKind(s) !== 'peer'
         ? `<button type="button" class="dxc-play" data-band="${esc(s.band)}" data-khz="${s.khz}" data-mode="${esc(s.mode)}" title="${s.mode === 'FT8' || s.mode === 'FT4' ? `the FT8 palette: ${esc(s.mode)} at ${fmtKhz(s.khz)} kHz, its dial on the waterfall` : s.mode === 'JS8' ? `the JS8 palette: JS8 at ${fmtKhz(s.khz)} kHz, what its frames say, its dial on the waterfall` : s.mode === 'JTTY' ? `the JTTY palette: JTTY at ${fmtKhz(s.khz)} kHz, its messages, its dial on the waterfall` : `listen on the waterfall: ${fmtKhz(s.khz)} kHz${s.mode === 'RTTY' ? ' — the RTTY palette decodes it' : ''}`}" aria-label="listen">${SPK}</button>` : ''}</td>`;
-      case 'call': return `<td class="c-call">${esc(s.call)}</td>`;
+      case 'call': return `<td class="c-call">${esc(s.call)}${voaIcon(s)}</td>`;
       // as wifilt: the distance in thousands, the bearing as an arrow turned to it
       case 'km': return s.km != null ? `<td class="c-km"${tone(s.km, kmR)} title="${Math.round(s.az)}°"><span class="km">${thousands(Math.round(s.km))}</span>` +
         `<span class="arr" style="transform:rotate(${Math.round(s.az)}deg)">↑</span></td>` : '<td class="c-km"></td>';
@@ -341,6 +348,11 @@ const Dxc = (() => {
       if (menu && menu.dataset.c === c) closeMenu(); else openMenu(c, b);
     });
     el.querySelector('tbody').addEventListener('click', (e) => {
+      const voa = e.target.closest('.dxc-voa');
+      if (voa) {                                       // the DXCC's VOACAP day (voacap.js)
+        Voacap.open({ prefix: voa.dataset.p, call: voa.dataset.call, band: voa.dataset.band });
+        return;
+      }
       const play = e.target.closest('.dxc-play');
       if (play) {                                      // to the waterfall (app.js), still in the click
         window.dispatchEvent(new CustomEvent('sk-listen', { detail: { band: play.dataset.band, hz: Number(play.dataset.khz) * 1000, mode: play.dataset.mode } }));

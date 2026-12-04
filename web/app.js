@@ -277,6 +277,14 @@ function renderStatus(d) {
   $('#call').textContent = d.call || 'IONOSPOTTER';
   $('#version').textContent = d.locator || (d.version ? `v${d.version}` : '');
   renderFeedAddress(d.feed_address);
+  // the VOACAP prediction (voacap.js; the map's layer, the DX cluster's wheel) and its line in Settings → System
+  if (typeof Voacap !== 'undefined') Voacap.setStatus(d.voacap, d.locator);
+  const vs = $('#voa-state'), vo = d.voacap;
+  if (vs) {
+    vs.textContent = !vo ? '' : vo.busy ? `computing: ${vo.done} of ${vo.n} DXCC`
+      : vo.on ? `the prediction of ${vo.month}: SSN ${vo.ssn} (${vo.ssn_from === 'config' ? 'set here' : vo.ssn_from === 'builtin' ? 'NOAA SWPC, built in — NOAA not reached' : 'NOAA SWPC'}), made ${new Date(vo.made * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC${vo.why ? ` — ${vo.why}` : ''}`
+      : vo.why || 'off';
+  }
   // the CPU load and IQ lost come to the LAN only; the temperature to everyone
   const tC = d.cpu_temp_c != null ? `<b class="temp ${tempClass(d.cpu_temp_c)}" title="the hottest CPU sensor: under 70 °C fine, 70–85 °C warm, 85 °C and more hot">${fmt(d.cpu_temp_c)} °C</b>` : '';
   $('#hdr-stats').innerHTML = (d.cpu_pct != null ? `<span>CPU <b>${fmt(d.cpu_pct)}%</b>${tC ? ` ${tC}` : ''}</span> `

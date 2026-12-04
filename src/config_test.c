@@ -478,6 +478,17 @@ int main(void) {
           !parse(&c, "[bands]\n20m=14045500\n[cpu]\nturbo=maybe\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[cpu]\nmax_mhz=100\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[cpu]\nmax_mhz=20000\n", NULL));
+    check("[voacap]: on by default (100 W, 0 dBi, residential, 3°, 24 dB, NOAA's SSN); names and numbers read; refused: loud, 99 dBW, ssn 400",
+          parse(&c, "[bands]\n20m=14045500\n", NULL) && c.voacap && c.voacap_power_w == 100 && c.voacap_gain_dbi == 0 &&
+          c.voacap_noise == 145 && c.voacap_min_angle == 3 && c.voacap_req_snr == 24 && c.voacap_ssn < 0 &&
+          parse(&c, "[bands]\n20m=14045500\n[voacap]\nenabled=false\npower_w=1000\ngain_dbi=7\nnoise=Quiet\nmin_angle=1.5\n"
+                    "req_snr=13\nssn=80.9\n", NULL) && !c.voacap && c.voacap_power_w == 1000 && c.voacap_gain_dbi == 7 &&
+          c.voacap_noise == 153 && c.voacap_min_angle == 1.5 && c.voacap_req_snr == 13 && c.voacap_ssn == 80.9 &&
+          parse(&c, "[bands]\n20m=14045500\n[voacap]\nnoise=-148\n", NULL) && c.voacap_noise == 148 &&
+          parse(&c, "[bands]\n20m=14045500\n[voacap]\nnoise=\nssn=\n", NULL) && c.voacap_noise == 145 && c.voacap_ssn < 0 &&
+          !parse(&c, "[bands]\n20m=14045500\n[voacap]\nnoise=loud\n", NULL) &&
+          !parse(&c, "[bands]\n20m=14045500\n[voacap]\nnoise=99\n", NULL) &&
+          !parse(&c, "[bands]\n20m=14045500\n[voacap]\nssn=400\n", NULL));
     check("[ft8] bands: none = all (NULL); \"40m, 20m\" read; a band not received refused",
           parse(&c, "[bands]\n20m=14045500\n40m=7045500\n", NULL) && !c.ft8_bands &&
           parse(&c, "[bands]\n20m=14045500\n40m=7045500\n[ft8]\nbands=40m, 20m\n", NULL) &&

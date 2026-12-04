@@ -14,6 +14,9 @@
 // they are fanned out around it, a dot each. The cursor reads azimuth,
 // distance and locator. HEAT shows the DXCCs as a heat map instead (spots
 // weighted by SNR), alone: the other layers go off and come back after.
+// VOACAP (while the server has a prediction, voacap.js) does the same with
+// the predicted reliability of a CW signal from every DXCC on one band at
+// one UTC hour (now, or the slider's); a click on it opens a DXCC's day.
 // Per-viewer choices (layers, zoom) are kept in localStorage.
 'use strict';
 
@@ -93,11 +96,15 @@ const SkMap = (() => {
     if (store.heat) { store.dots = false; store.heatKeep.dots = true; }   // DOTS came with v3
   }
   store.v = 3;
-  const opt = { grayline: true, borders: true, prefixes: true, lines: true, dots: true, calls: false, db: false, zoom: 0, heat: false, ...store };   // a new viewer: no calls, no SNR, no heat (Dan, 2026-11-27)
+  const opt = { grayline: true, borders: true, prefixes: true, lines: true, dots: true, calls: false, db: false, zoom: 0, heat: false,
+                voacap: false, voaBand: '', voaHour: null, ...store };   // a new viewer: no calls, no SNR, no heat (Dan, 2026-11-27)
   // HEAT hides the spots' layers (and the grayline) and keeps what they were,
   // to give them back when it goes off; borders and DXCC stay as they are
   const LAYERS = ['grayline', 'borders', 'prefixes', 'lines', 'dots', 'calls', 'db'];
   const HEAT_OFF = ['grayline', 'lines', 'dots', 'calls', 'db'];
+  // the two layers that stand alone, HEAT and VOACAP: one at a time
+  const OVER = ['heat', 'voacap'];
+  const voaOn = () => opt.voacap && typeof Voacap !== 'undefined' && Voacap.on();
   delete opt.center;                               // a typed-in centre (before v0.8.4) is gone
   const save = () => { try { localStorage.setItem('skmap', JSON.stringify(opt)); } catch (e) { /* private window */ } };
   let visitorCall = '';
@@ -448,8 +455,80 @@ const SkMap = (() => {
     g.restore();
   }
 
+  // ---- the VOACAP layer ------------------------------------------------------------------
+  // Each DXCC's predicted reliability (REL %) at its point; between the points
+  // a Gaussian-weighted mean (not a sum: REL is no count), fading out where no
+  // point is near — the map's heat colours, under 10 % nothing.
+  function voaBand() {
+    const bs = Voacap.bands();
+    if (opt.voaBand && bs.includes(opt.voaBand)) return opt.voaBand;
+    // the band with the most spots on the map now, else 20 m
+    const n = new Map();
+    for (const s of spots) { const b = Voacap.bandOf(s.band); if (b) n.set(b, (n.get(b) || 0) + 1); }
+    let best = '', most = 0;
+    for (const [b, k] of n) if (k > most) { best = b; most = k; }
+    return best || (bs.includes('20m') ? '20m' : bs[0] || '');
+  }
+  const voaHour = () => (opt.voaHour == null ? new Date().getUTCHours() : opt.voaHour);
+  function drawVoacap(g, v, band, hour) {
+    const d = Voacap.layer(band, hour, () => draw());
+    view.voa = d ? d.pts.map(([p, lat, lon, rel, snr, muf]) => { const [x, y] = v.P(lat, lon); return { p, lat, lon, rel, snr, muf, x, y }; }) : [];
+    if (!d || !d.pts.length) return d;
+    const pts = d.pts.map(([, lat, lon, rel]) => ({ rel, u: unit(lat, lon) }));
+    const sigma = Math.max(350, v.zoom * 0.04) / R;
+    const k2 = 1 / (2 * sigma * sigma), cut = Math.cos(Math.min(Math.PI, 3.5 * sigma));
+    const step = Math.max(3, Math.round(v.size / 220)), n = Math.ceil(v.size / step);
+    const c = document.createElement('canvas');
+    c.width = c.height = n;
+    const cg = c.getContext('2d'), img = cg.createImageData(n, n);
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const q = v.inv((i + 0.5) * step, (j + 0.5) * step);
+        if (!q) continue;
+        const [x, y, z] = unit(q.lat, q.lon);
+        let sw = 0, sr = 0;
+        for (const o of pts) {
+          const dot = x * o.u[0] + y * o.u[1] + z * o.u[2];
+          if (dot < cut) continue;
+          const w = Math.exp(-(2 - 2 * dot) * k2);
+          sw += w; sr += w * o.rel;
+        }
+        if (sw < 0.02) continue;
+        const rel = sr / sw;
+        if (rel < 8) continue;
+        const t = rel / 100, [r, gg, b] = heatColor(t);
+        const fade = Math.min(1, sw / 0.5) * Math.min(1, (rel - 8) / 10);
+        img.data.set([r, gg, b, Math.round(255 * Math.min(0.62, 0.2 + 0.45 * t) * fade)], (j * n + i) * 4);
+      }
+    }
+    cg.putImageData(img, 0, 0);
+    g.save();
+    g.imageSmoothingEnabled = true;
+    g.drawImage(c, 0, 0, n * step, n * step);
+    g.restore();
+    return d;
+  }
+  // the VOACAP bar: the band, the hour (now or chosen), the scale
+  function voaBar() {
+    const bar = el.querySelector('.map-voa'), show = voaOn();
+    bar.hidden = !show;
+    el.querySelector('[data-o=voacap]').hidden = !opt.voacap && (typeof Voacap === 'undefined' || !Voacap.on());
+    if (!show) return;
+    const sel = bar.querySelector('[data-v=band]'), bs = Voacap.bands(), b = voaBand();
+    if (sel.dataset.list !== bs.join()) {
+      sel.innerHTML = bs.map((x) => `<option value="${x}">${x}</option>`).join('');
+      sel.dataset.list = bs.join();
+    }
+    sel.value = b;
+    const h = voaHour(), rng = bar.querySelector('[data-v=hour]');
+    if (document.activeElement !== rng) rng.value = h;
+    bar.querySelector('[data-v=hl]').textContent = `${String(h).padStart(2, '0')} UTC`;
+    bar.querySelector('[data-v=now]').classList.toggle('on', opt.voaHour == null);
+  }
+
   function draw() {
     if (!el) return;
+    voaBar();
     const box = el.querySelector('.map-canvas');
     const size = Math.max(260, Math.min(1600, box.clientWidth));
     const cv = box.querySelector('canvas'), dpr = devicePixelRatio || 1;
@@ -469,6 +548,19 @@ const SkMap = (() => {
     const boxes = [];
     view.marks = [];
     view.heat = null;
+    view.voa = null;
+    if (voaOn()) {                                   // VOACAP: alone, as the heat map
+      const band = voaBand(), hour = voaHour();
+      const d = drawVoacap(g, view, band, hour);
+      view.visitor = placeVisitor(g, view, boxes);
+      if (view.visitor) paintVisitor(g, view.visitor);
+      g.restore();
+      g.fillStyle = '#39d98a'; g.beginPath(); g.arc(view.cx, view.cy, 4, 0, 7); g.fill();
+      const st = Voacap.status();
+      foot(zoom, d ? `VOACAP ${band} ${String(hour).padStart(2, '0')} UTC: a CW signal's reliability from each DXCC · SSN ${st.ssn} (${st.month}) · `
+        : 'VOACAP: reading the prediction… · ');
+      return;
+    }
     if (opt.heat) {                                  // the heat map: no lines, dots or labels
       drawHeat(g, view);
       view.visitor = placeVisitor(g, view, boxes);
@@ -542,11 +634,14 @@ const SkMap = (() => {
     if (!q) { out.hidden = true; return; }
     const d = geo(view.c, q.lat, q.lon);
     const near = (view.marks || []).find((m) => Math.hypot(m.x - x, m.y - y) < 8);
+    const vd = (view.voa || []).reduce((b, h) => { const dd = Math.hypot(h.x - x, h.y - y); return dd < 24 && (!b || dd < b.dd) ? { h, dd } : b; }, null);
+    const vName = vd && PFX ? (PFX[vd.h.p] || {}).name || '' : '';
     const hd = (view.heat || []).reduce((b, h) => { const dd = Math.hypot(h.x - x, h.y - y); return dd < 24 && (!b || dd < b.dd) ? { h, dd } : b; }, null);
     out.hidden = false;
     const vv = view.visitor && Math.hypot(view.visitor.x - x, view.visitor.y - y) < 12 ? view.visitor : null;
     out.innerHTML = `<span>AZ <b>${Math.round(d.az)}°</b></span><span>QRB <b>${fmtKm(d.km)}</b></span><span>LOC <b>${llToLoc(q.lat, q.lon)}</b></span>` +
       (vv ? `<span class="spot">you: <b>${esc(visitorCall)}</b> · ${esc(vv.w.name)} · ${fmtKm(vv.km)}</span>` : '') +
+      (vd ? `<span class="spot"><b>${esc(vd.h.p)}</b> ${esc(vName)} · REL <b>${vd.h.rel} %</b> · SNR <b>${vd.h.snr} dB</b> · MUF <b>${vd.h.muf} MHz</b> — click: its day</span>` : '') +
       (hd ? `<span class="spot"><b>${esc(hd.h.prefix || '')}</b> ${esc(hd.h.name || '')} · <b>${hd.h.n}</b> spot${hd.h.n === 1 ? '' : 's'} · mean SNR <b>${Math.round(hd.h.snr)} dB</b></span>` : '') +
       (near ? `<span class="spot" style="color:${bandColor(near.s.band)}"><b>${esc(near.s.call)}</b> ${fmtKhz(near.s.khz)} ${esc(near.s.mode)}${near.s.nocq ? " (not calling CQ)" : ""} ${esc(near.s.snr)} dB${near.s.where ? ` · ${esc(near.s.where.name)}` : ''}</span>` : '');
   }
@@ -566,33 +661,47 @@ const SkMap = (() => {
           <button type="button" data-o="calls">calls</button>
           <button type="button" data-o="db" title="the spot's SNR in dB — behind its call, or alone without calls">SNR</button>
           <button type="button" data-o="heat" title="a heat map of the DXCCs: how many spots and how strong — the spots' layers and the grayline go off while it is on and come back after">heat</button>
+          <button type="button" data-o="voacap" hidden title="the VOACAP prediction: how reliably a CW signal from each DXCC reaches this station on one band at one UTC hour (a median day of the month) — click a DXCC for its whole day; the spots' layers go off while it is on and come back after">VOACAP</button>
         </span>
         <span class="mut" data-k="zoom"></span>
+      </div>
+      <div class="map-voa" hidden>
+        <select data-v="band" title="the band predicted (auto: the band with the most spots on the map)"></select>
+        <button type="button" data-v="now" title="the UTC hour now, following the clock">now</button>
+        <input type="range" data-v="hour" min="0" max="23" step="1" title="another UTC hour of the day">
+        <span data-v="hl" class="voa-hl"></span>
+        <span class="voa-scale" title="the reliability: the share of the month's days the signal reaches the SNR a CW signal needs"><span class="mut">REL</span> 10 % <i></i> 100 %</span>
       </div>
       <div class="map-canvas"><canvas></canvas><div class="map-read" hidden></div></div>
       <div class="map-foot"><span class="map-count mut"></span><span class="mut">wheel over the circle: zoom · auto: 2,000 km or out to the farthest spot</span></div>`;
     const buttons = () => {
-      for (const k of [...LAYERS, 'heat']) el.querySelector(`[data-o=${k}]`).classList.toggle('on', !!opt[k]);
+      for (const k of [...LAYERS, ...OVER]) el.querySelector(`[data-o=${k}]`).classList.toggle('on', !!opt[k]);
     };
     buttons();
     el.querySelector('.map-bar').addEventListener('click', (e) => {
       const o = e.target.dataset && e.target.dataset.o;
       if (!o) return;
       if (o === 'auto') opt.zoom = 0;
-      else if (o === 'heat' && !opt.heat) {          // on: the spots' layers off, remembered
+      else if (OVER.includes(o) && !opt[o] && OVER.some((k) => opt[k])) {
+        OVER.forEach((k) => { opt[k] = k === o; });  // HEAT ↔ VOACAP: the layers stay off
+      } else if (OVER.includes(o) && !opt[o]) {      // on: the spots' layers off, remembered
         opt.heatKeep = Object.fromEntries(HEAT_OFF.map((k) => [k, !!opt[k]]));
         HEAT_OFF.forEach((k) => { opt[k] = false; });
-        opt.heat = true;
-      } else if (o === 'heat' || (opt.heat && HEAT_OFF.includes(o))) {
-        // off (or a layer HEAT hides pressed meanwhile): the layers as they
-        // were — the pressed one on — and the spots back
+        opt[o] = true;
+      } else if (OVER.includes(o) || (OVER.some((k) => opt[k]) && HEAT_OFF.includes(o))) {
+        // off (or a layer HEAT/VOACAP hides pressed meanwhile): the layers as
+        // they were — the pressed one on — and the spots back
         Object.assign(opt, opt.heatKeep || Object.fromEntries(HEAT_OFF.map((k) => [k, true])));
         delete opt.heatKeep;
-        opt.heat = false;
-        if (o !== 'heat') opt[o] = true;
+        OVER.forEach((k) => { opt[k] = false; });
+        if (!OVER.includes(o)) opt[o] = true;
       } else opt[o] = !opt[o];
       buttons(); save(); draw();
     });
+    const vb = el.querySelector('.map-voa');
+    vb.querySelector('[data-v=band]').addEventListener('change', (e) => { opt.voaBand = e.target.value; save(); draw(); });
+    vb.querySelector('[data-v=hour]').addEventListener('input', (e) => { opt.voaHour = Number(e.target.value); save(); draw(); });
+    vb.querySelector('[data-v=now]').addEventListener('click', () => { opt.voaHour = null; save(); draw(); });
     const cv = el.querySelector('canvas');
     cv.addEventListener('wheel', (e) => {
       // the wheel zooms inside the map's circle only; outside it the page scrolls
@@ -609,6 +718,9 @@ const SkMap = (() => {
       const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       const near = (view && view.marks || []).find((m) => Math.hypot(m.x - x, m.y - y) < 8);
       if (near) window.dispatchEvent(new CustomEvent('skmap-spot', { detail: near.s.call }));
+      // on the VOACAP layer: the nearest DXCC's day
+      const vd = (view && view.voa || []).reduce((b, h) => { const dd = Math.hypot(h.x - x, h.y - y); return dd < 24 && (!b || dd < b.dd) ? { h, dd } : b; }, null);
+      if (vd) Voacap.open({ prefix: vd.h.p, band: voaBand() });
     });
     addEventListener('resize', () => draw());
   }
