@@ -1246,3 +1246,5 @@ header.has-banner nav, header.has-banner .brand-tip { cursor: auto; }
 .brand-card .brand-own { display: block; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--ln); color: var(--mut); }
 .brand-card a { color: var(--cq); cursor: pointer; }
 .brand-card:focus { outline: none; }
+/* the password manager's user name (always "manager"): there for the browser, never seen */
+.pw-user { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; }

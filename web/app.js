@@ -2876,7 +2876,26 @@ for (const n of ['radio.type', 'rp.mode', 'rp.stream', 'rp.b_rate']) {
     rpRefresh();
   });
 }
-on('#settings', 'input', () => setDirty(true));
+// A browser's password manager fills in what it saved for this page (Dan,
+// 2026-12-04, 0.10.2: Chrome put the manager's setup code into Address IP B
+// beside the Red Pitaya's password field, and every load was "unsaved"):
+// passwords are never the config, and a field the browser filled in gets the
+// config's value back instead of marking the form changed.
+const autofilled = (t) => {
+  for (const sel of [':autofill', ':-webkit-autofill']) {
+    try { if (t.matches(sel)) return true; } catch (e) { /* not this browser's */ }
+  }
+  return false;
+};
+on('#settings', 'input', (e) => {
+  const t = e.target;
+  if (t.type === 'password' || t.classList.contains('pw-user')) return;
+  if (t.name && cfg.data && autofilled(t) && t.name in cfg.data.values) {
+    t.value = cfg.data.values[t.name];
+    return;
+  }
+  setDirty(true);
+});
 
 // The callsign filter, as IP-rotator's DX filter (its DXC page): plain text
 // (part of a call, any case) or, with Regex, a regular expression ignoring

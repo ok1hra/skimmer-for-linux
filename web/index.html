@@ -402,7 +402,7 @@
               <option value="">as IP A</option><option value="48000">48 kHz</option><option value="96000">96 kHz</option>
               <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select>
               <small>the receivers 9–16 (the board's second IP); a band phased over both IPs (A+B Φ) needs one rate on both</small></label>
-            <label class="adv p1-only">Address IP B <input name="rp.b_host" placeholder="the agent names it">
+            <label class="adv p1-only">Address IP B <input name="rp.b_host" placeholder="the agent names it" autocomplete="off" spellcheck="false">
               <small>the board's second address; empty = the one the decoder agent reports</small></label>
           </fieldset>
         </div>
@@ -411,7 +411,7 @@
           <div id="rp-diagram" class="rp-diag"></div>
           <div id="rp-state" class="rp-state mut"></div>
           <div class="rp-actions">
-            <input type="password" id="rp-pw" placeholder="root password (once)" autocomplete="off" hidden
+            <input type="password" id="rp-pw" placeholder="root password (once)" autocomplete="new-password" hidden
               title="the board's root password, used once and never stored — filled in with changeme, the default of Pavel Demin's image; type over it if the board has another">
             <button type="button" class="small" id="rp-connect" title="with the decoder's own key; the first time the board's root password, never stored">Connect</button>
             <button type="button" class="small" id="rp-install" title="the decoder agent in place of Pavel Demin's two servers (his start.sh kept)">Install the agent</button>
@@ -792,6 +792,7 @@
         <div class="set-grid">
           <fieldset class="mgr-set">
             <legend>Manager</legend>
+            <input type="text" class="pw-user" autocomplete="username" value="manager" tabindex="-1" aria-hidden="true">
             <label>Current password <input type="password" id="mgr-old" autocomplete="current-password" maxlength="256"></label>
             <label>New password <input type="password" id="mgr-chg" autocomplete="new-password" maxlength="256">
               <small>8 characters at least; every manager signs in again</small></label>
@@ -1024,6 +1025,7 @@
     <form id="mgr-login" hidden>
       <p>Settings, the log and every change are for this spotter's manager: from an address that may manage
         (<code>[web] settings_from</code>) and with the manager's password.</p>
+      <input type="text" class="pw-user" autocomplete="username" value="manager" tabindex="-1" aria-hidden="true">
       <label>Password <input type="password" id="mgr-pw" autocomplete="current-password" maxlength="256" required></label>
       <div class="mgr-row"><button type="submit" class="primary">Sign in</button></div>
       <p class="bad" id="mgr-login-err" role="alert" hidden></p>
@@ -1036,7 +1038,8 @@
         (<code>journalctl --user -u ionospotter | grep "setup code"</code>) and in the file
         <code id="mgr-setup-file">manager-setup.code</code>. Or set the password on the machine with
         <code>ionospotter --set-password</code>.</p>
-      <label>Setup code <input id="mgr-code" class="upper" autocomplete="off" spellcheck="false" maxlength="16"
+      <input type="text" class="pw-user" autocomplete="username" value="manager" tabindex="-1" aria-hidden="true">
+      <label>Setup code <input id="mgr-code" class="upper" autocomplete="one-time-code" spellcheck="false" maxlength="16"
         placeholder="XXXXX-XXXXX" required></label>
       <label>New password <input type="password" id="mgr-new" autocomplete="new-password" minlength="8" maxlength="256"
         required><small>8 characters at least</small></label>
