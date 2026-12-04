@@ -40,7 +40,14 @@
 #include "tci_client.h"
 #include "tone_split.h"
 
-#define QUEUE_MAX      64                     /* blocks in flight            */
+#define QUEUE_MAX      64                     /* blocks in flight, at least  */
+#define QUEUE_S        3.0                    /* … or this much IQ: 64 blocks
+                                               * of 2048 frames were 0.34 s at
+                                               * 384 kHz, so a short stall of
+                                               * the engine thread dropped IQ
+                                               * on fast bands while it ran at
+                                               * 40 % (hra3, 2026-12-04: 10 m
+                                               * 116 k blocks, 160 m none)   */
 #define DRAIN_FRAMES   64                     /* per-channel read chunk      */
 #define HOLD_GRACE_S   0.3                    /* post-TX settle (T/R + att)  */
 #define HOLD_CAP_S     30.0                   /* a stuck trx must not freeze
@@ -251,8 +258,13 @@ struct _SkimPipeline {
   gint8            *phase_rows;                /* 3 × nchan: gain, drop, dmax */
   float            *phase_bc;                  /* 4 × nchan: band ca, cb     */
   guint             phase_rows_n;
+  SkimCombinerChanInfo *phase_ci;              /* nchan, frequency order     */
+  /* hand-set channel weights by frequency (phase_lock; applied each update) */
+  struct { double hz, g, ph; } man[SKIM_PIPELINE_MANUAL_MAX];
+  guint             nman;
 
   GAsyncQueue      *queue;                     /* IqBlock*                   */
+  gint              q_frames;                  /* frames in it (atomic)      */
   GThread          *thread;
   volatile gint     run;
   gint64            last_prune;
@@ -516,6 +528,33 @@ static void rbn_sink_fwd(const char *call, const char *mode, double freq_hz,
   }
 }
 
+/* A phased band: what each antenna and the combination give channel c's
+ * station (engine thread) — the spot's Φ dB on the page; nothing unphased. */
+static void phase_fill(SkimPipeline *p, SkimStation *st, guint c) {
+  if (!p->pmeter) { return; }
+  st->phased = TRUE;
+  st->snr2_a_db = skim_phase_meter_snr(p->pmeter, SKIM_PH_A, c);
+  st->snr2_b_db = p->b_missing ? NAN : skim_phase_meter_snr(p->pmeter, SKIM_PH_B, c);
+  const double sy = skim_phase_meter_snr(p->pmeter, SKIM_PH_Y, c);
+  const double best = isnan(st->snr2_b_db) || st->snr2_a_db >= st->snr2_b_db
+                          ? st->snr2_a_db : st->snr2_b_db;
+  st->phase_gain_db = isnan(sy) || isnan(best) ? NAN : sy - best;
+  SkimCombinerChanInfo ci;
+  st->phase_deg = p->comb && !p->b_missing && skim_combiner_chan_info(p->comb, c, &ci)
+                      ? ci.sig_phase_deg : NAN;
+}
+
+/* The channel whose centre lies nearest hz (the last block's centre). */
+static guint chan_of_hz(const SkimPipeline *p, double hz) {
+  guint best = 0;
+  double bd = INFINITY;
+  for (guint c = 0; c < p->nchan; c++) {
+    const double d = fabs(p->center_hz + skim_channelizer_offset_hz(p->bank, c) - hz);
+    if (d < bd) { bd = d; best = c; }
+  }
+  return best;
+}
+
 static void ev_spot(const SkimCallevSpot *s, gpointer user);
 
 SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
@@ -763,6 +802,7 @@ void skim_pipeline_free(SkimPipeline *p) {
   g_async_queue_unref(p->queue);
   g_free(p->phase_rows);
   g_free(p->phase_bc);
+  g_free(p->phase_ci);
   g_mutex_clear(&p->phase_lock);
   g_array_free(p->hits, TRUE);
   g_free(p->host);
@@ -1169,7 +1209,9 @@ static void tx_fwd_cb(gboolean tx, gpointer user) {
 static void iq2_cb(const float *iq, const float *iq_b, guint nframes, double rate,
                    double center, gpointer user) {
   SkimPipeline *p = user;
-  if (g_async_queue_length(p->queue) >= QUEUE_MAX) {
+  const gint qlen = g_async_queue_length(p->queue);
+  if (qlen >= QUEUE_MAX &&
+      (double)g_atomic_int_get(&p->q_frames) >= QUEUE_S * MAX(rate, 1.0)) {
     p->dropped++;                              /* overload: drop, don't stall */
     return;
   }
@@ -1180,6 +1222,7 @@ static void iq2_cb(const float *iq, const float *iq_b, guint nframes, double rat
   b->nframes   = nframes;
   b->rate      = rate;
   b->center_hz = center;
+  g_atomic_int_add(&p->q_frames, (gint)nframes);
   g_async_queue_push(p->queue, b);
 }
 
@@ -1220,6 +1263,8 @@ static void phase_build(SkimPipeline *p, double rate, double out_rate) {
   memset(p->phase_rows, SKIM_PHASE_NONE, 3 * p->nchan);
   g_free(p->phase_bc);
   p->phase_bc = g_new0(float, 4 * p->nchan);
+  g_free(p->phase_ci);
+  p->phase_ci = g_new0(SkimCombinerChanInfo, p->nchan);
   for (guint i = 0; i < p->nchan; i++) { p->phase_bc[4 * i] = 1.0f; }
   memset(&p->phase_snap, 0, sizeof(p->phase_snap));
   g_mutex_unlock(&p->phase_lock);
@@ -1250,6 +1295,19 @@ static void phase_update(SkimPipeline *p, double center_hz) {
     p->phase_cfg.mode = p->pend_mode;
     p->phase_cfg.fixed_gain_db = p->pend_gain;
     p->phase_cfg.fixed_phase_deg = p->pend_phase;
+  }
+  /* the hand-set channels, by frequency (a retune moves them with it) */
+  skim_combiner_clear_manual(p->comb);
+  for (guint m = 0; m < p->nman; m++) {
+    guint best = 0;
+    double bd = INFINITY;
+    for (guint c = 0; c < p->nchan; c++) {
+      const double d = fabs(center_hz + skim_channelizer_offset_hz(p->bank, c) - p->man[m].hz);
+      if (d < bd) { bd = d; best = c; }
+    }
+    if (bd <= p->cfg.chan_bw_hz) {
+      skim_combiner_set_manual(p->comb, best, TRUE, p->man[m].g, p->man[m].ph);
+    }
   }
   g_mutex_unlock(&p->phase_lock);
   if (p->b_missing) {
@@ -1293,6 +1351,9 @@ static void phase_update(SkimPipeline *p, double center_hz) {
     }
     memcpy(p->phase_bc + 4 * i, ca, sizeof(ca));
     memcpy(p->phase_bc + 4 * i + 2, cb, sizeof(cb));
+    if (!skim_combiner_chan_info(p->comb, k, &p->phase_ci[i])) {
+      memset(&p->phase_ci[i], 0, sizeof(p->phase_ci[i]));
+    }
     p->phase_rows[i] = skim_phase_q8(g);
     p->phase_rows[p->nchan + i] = skim_phase_q8(d);
     p->phase_rows[2 * p->nchan + i] =
@@ -1567,6 +1628,7 @@ static void ev_spot(const SkimCallevSpot *s, gpointer user) {
   st.snr_db = s->snr_db;
   st.snr2_db = NAN;
   st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = NAN;
+  if (p->pmeter && p->nchan) { phase_fill(p, &st, chan_of_hz(p, s->hz)); }   /* Φ dB */
   st.score = 1.0;
   st.hearings = 1;
   st.cq = TRUE;
@@ -1667,19 +1729,7 @@ static void take_text(SkimPipeline *p, guint ix, double sig_hz,
   st.speed      = d->speed;
   st.snr_db     = d->snr_db;
   st.snr2_db    = p->snr ? skim_snr_meter_db(p->snr, ix / NSLOT) : NAN;
-  if (p->pmeter) {
-    st.phased = TRUE;
-    st.snr2_a_db = skim_phase_meter_snr(p->pmeter, SKIM_PH_A, ix / NSLOT);
-    st.snr2_b_db = p->b_missing ? NAN
-                   : skim_phase_meter_snr(p->pmeter, SKIM_PH_B, ix / NSLOT);
-    const double sy = skim_phase_meter_snr(p->pmeter, SKIM_PH_Y, ix / NSLOT);
-    const double best = isnan(st.snr2_b_db) || st.snr2_a_db >= st.snr2_b_db
-                            ? st.snr2_a_db : st.snr2_b_db;
-    st.phase_gain_db = isnan(sy) || isnan(best) ? NAN : sy - best;
-    SkimCombinerChanInfo ci;
-    st.phase_deg = p->comb && !p->b_missing && skim_combiner_chan_info(p->comb, ix / NSLOT, &ci)
-                       ? ci.sig_phase_deg : NAN;
-  }
+  phase_fill(p, &st, ix / NSLOT);
   st.score      = score;
   st.hearings   = skim_callsign_extractor_hearings(p->ext[ix], call);
   st.heard_us   = skim_callsign_extractor_last_heard(p->ext[ix], call);
@@ -2196,6 +2246,7 @@ static gpointer engine_thread(gpointer data) {
   while (g_atomic_int_get(&p->run)) {
     IqBlock *b = g_async_queue_timeout_pop(p->queue, 100 * 1000);
     if (b) {
+      g_atomic_int_add(&p->q_frames, -(gint)b->nframes);
       process_block(p, b);
       g_free(b->iq);
       g_free(b->iq_b);
@@ -2336,6 +2387,58 @@ void skim_pipeline_phase_set(SkimPipeline *p, SkimPhaseMode mode,
   p->pend_gain = fixed_gain_db;
   p->pend_phase = fixed_phase_deg;
   g_mutex_unlock(&p->phase_lock);
+}
+
+void skim_pipeline_phase_manual(SkimPipeline *p, double hz, gboolean on, double gain_db,
+                                double phase_deg) {
+  if (!p->cfg.phased)
+    return;
+  g_mutex_lock(&p->phase_lock);
+  const double near = p->cfg.chan_bw_hz / 2;
+  guint w = 0;                                  /* this channel's out first */
+  for (guint m = 0; m < p->nman; m++) {
+    if (hz >= 0 && fabs(p->man[m].hz - hz) >= near) { p->man[w++] = p->man[m]; }
+  }
+  p->nman = w;
+  if (on && hz >= 0) {
+    if (p->nman == SKIM_PIPELINE_MANUAL_MAX) {  /* the oldest goes */
+      memmove(p->man, p->man + 1, (p->nman - 1) * sizeof(p->man[0]));
+      p->nman--;
+    }
+    p->man[p->nman].hz = hz;
+    p->man[p->nman].g = gain_db;
+    p->man[p->nman].ph = phase_deg;
+    p->nman++;
+  }
+  g_mutex_unlock(&p->phase_lock);
+}
+
+guint skim_pipeline_phase_manual_count(SkimPipeline *p) {
+  g_mutex_lock(&p->phase_lock);
+  const guint n = p->nman;
+  g_mutex_unlock(&p->phase_lock);
+  return n;
+}
+
+gboolean skim_pipeline_phase_chan(SkimPipeline *p, double hz, double *chan_hz,
+                                  SkimCombinerChanInfo *out) {
+  memset(out, 0, sizeof(*out));
+  if (!p->cfg.phased)
+    return FALSE;
+  g_mutex_lock(&p->phase_lock);
+  const SkimPipelinePhase *o = &p->phase_snap;
+  gboolean ok = o->phased && p->phase_ci && o->spacing_hz > 0 && o->nchan == p->phase_rows_n;
+  if (ok) {
+    const double x = (hz - o->centre_hz - o->first_hz) / o->spacing_hz;
+    const long i = lround(x);
+    ok = i >= 0 && i < (long)o->nchan;
+    if (ok) {
+      *out = p->phase_ci[i];
+      *chan_hz = o->centre_hz + o->first_hz + i * o->spacing_hz;
+    }
+  }
+  g_mutex_unlock(&p->phase_lock);
+  return ok;
 }
 
 gboolean skim_pipeline_phase_snapshot(SkimPipeline *p, SkimPipelinePhase *out,

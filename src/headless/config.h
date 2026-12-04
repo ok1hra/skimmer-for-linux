@@ -36,7 +36,8 @@
  *            (default: the agent on [radio] host names it), b_rate — its
  *            rate (default [radio] rate)
  *   [phase]  the phased bands' defaults (docs/PHASING.md): mode
- *            (mvdr | mrc | fixed | a | b, default mvdr), tc_s (1: the
+ *            (mvdr | mrc | fixed | a | b, default mrc — Dan, 2026-12-04;
+ *            Settings → Bands), tc_s (1: the
  *            estimates' time constant), gate_db (6: a station sample stands
  *            this far over the noise), fixed_gain_db / fixed_phase_deg (B
  *            against A in mode fixed), layer2 (true: the decoders' marks
@@ -274,7 +275,7 @@ typedef struct {
   guint            nb_ip[2];          /* receivers on each IP (a phased band
                                        * counts on both)                     */
   /* [phase] — the phased bands' combiner (docs/PHASING.md) */
-  gint             phase_mode;        /* SkimPhaseMode (0 = mvdr)             */
+  gint             phase_mode;        /* SkimPhaseMode (default mrc)          */
   double           phase_tc_s;
   double           phase_gate_db;
   double           phase_fixed_gain_db;

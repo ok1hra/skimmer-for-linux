@@ -135,6 +135,7 @@ async function bannerLoad() {
     banner.d = r.ok ? await r.json() : null;
   } catch (e) { banner.d = null; }
   bannerShow();
+  bannerAuto();
 }
 // the page's words: the first line a title, the lines after it smaller
 // (Dan, 2026-12-04); text nodes only — the words are the manager's, not HTML
@@ -175,8 +176,6 @@ function bannerShow() {
   $('#signin').classList.toggle('pic', !!d);
   $('#offline').classList.toggle('pic', !!d);
   bannerWords($('#banner-text'), (d && d.text) || '');
-  bannerWords($('#signin-words'), (d && d.text) || '');
-  $('#signin-words').hidden = !(d && d.text);
   $('#banner').hidden = !d || banner.folded;
   // the header's arrow stays while unfolded, turned up (Dan, 2026-12-04)
   const bo = $('#banner-open');
@@ -187,11 +186,43 @@ function bannerShow() {
   bo.setAttribute('aria-label', banner.folded ? 'unfold the picture' : 'fold the picture away');
   if ($('#bn-del')) $('#bn-del').hidden = !(d && d.own);
 }
-function bannerFold(folded) {
-  banner.folded = folded;
-  try { localStorage.setItem('skbanner', folded ? 'folded' : 'open'); } catch (e) { /* private */ }
-  bannerShow();
-  if (typeof SkMap !== 'undefined' && SkMap.redraw) SkMap.redraw();
+// folding rolls the picture up slowly (its height to 0), never a jump; keep
+// = this browser's choice saved (the arrow), else only for this page
+function bannerFold(folded, keep = true) {
+  clearTimeout(banner.auto);
+  if (keep) { try { localStorage.setItem('skbanner', folded ? 'folded' : 'open'); } catch (e) { /* private */ } }
+  const bn = $('#banner');
+  const done = () => {
+    bn.classList.remove('rolling');
+    bn.style.height = '';
+    banner.folded = folded;
+    bannerShow();
+    if (typeof SkMap !== 'undefined' && SkMap.redraw) SkMap.redraw();
+  };
+  if (!folded || bn.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    done();
+    if (!folded) bannerAuto();
+    return;
+  }
+  bn.style.height = `${bn.getBoundingClientRect().height}px`;
+  void bn.offsetHeight;                             // the height above is where it starts
+  bn.classList.add('rolling');
+  bn.style.height = '0px';
+  let fin = false;
+  const end = () => { if (!fin) { fin = true; done(); } };
+  bn.addEventListener('transitionend', (e) => { if (e.propertyName === 'height') end(); }, { once: true });
+  setTimeout(end, 2500);                            // a transition that never ends (a hidden tab)
+}
+// unfolded — at the page's first look or by the arrow — it rolls itself up
+// after 5 s (Dan, 2026-12-04), not while the mouse is over it; that fold is
+// not remembered: the next visit shows the picture again
+function bannerAuto() {
+  clearTimeout(banner.auto);
+  if (banner.folded || !banner.d) return;
+  banner.auto = setTimeout(() => {
+    if ($('#banner').matches(':hover')) { bannerAuto(); return; }
+    bannerFold(true, false);
+  }, 5000);
 }
 on('#banner-close', 'click', () => bannerFold(true));
 on('#banner-open', 'click', () => {
@@ -507,6 +538,17 @@ function renderStatus(d) {
     if (b.worker) st.push(`${b.waiting ? 'waiting for ' : 'on '}${esc(b.worker)}`);
     if (b.phase && b.phase.b_missing) {
       st.push(`<span class="off-hot" title="phased, but ${esc(antIn(1))} does not come — another program holds IP B (Settings → Bands: IN1+IN2 Φ keeps both antennas on IP A); the band decodes ${esc(antIn(0))} alone">Φ off · IN2 missing</span>`);
+    } else if (b.phase && b.phase.mode) {
+      // the phasing mode now, quietly (Dan, 2026-12-04: "nevýrazným textem,
+      // např. ΦMRC"); changed in the waterfall = a star, back to the preset
+      // once nobody watches the band there
+      const PH = { mrc: 'MRC', mvdr: 'MVDR', fixed: 'Fixed', a: 'A', b: 'B' };
+      const PHT = { mrc: 'MRC: the two antennas added for the most signal', mvdr: 'MVDR: the station kept, interference nulled',
+        fixed: 'Fixed: one weight for the whole band', a: `${antIn(0)} alone, unphased`, b: `${antIn(1)} alone, unphased` };
+      const m = b.phase.mode;
+      st.push(`<span class="ph-mode" title="${esc(`phasing: ${PHT[m] || m}` + (b.phase.live
+        ? ` — changed in the waterfall; back to ${PH[b.phase.preset] || b.phase.preset} 15 s after nobody watches ${b.band} there`
+        : ' (Settings → Red Pitaya → Antennas, or the waterfall\'s Φ panel → Save)'))}">Φ${PH[m] || esc(m)}${b.phase.live ? '*' : ''}</span>`);
     }
     if (pr) {
       st.push(`<span class="off-hot" title="paused by the thermal guard; on for ${d.thermal.probe_min} min in place of ` +
@@ -1061,7 +1103,7 @@ const stats = { hours: 24, data: null, at: 0, end: null };   // end: unix s, nul
 // the spots chart's y-axis, linear or log (kept in the browser)
 stats.logY = (() => { try { return localStorage.getItem('ionospotter-spots-y') === 'log'; } catch (e) { return false; } })();
 // … and smoothed (averaged, round areas) or as it is, column by column
-stats.smooth = (() => { try { return localStorage.getItem('ionospotter-spots-smooth') === 'on'; } catch (e) { return false; } })();
+stats.smooth = (() => { try { return localStorage.getItem('ionospotter-spots-smooth') !== 'off'; } catch (e) { return true; } })();
 function spotsYButtons() {
   for (const b of document.querySelectorAll('#spots-y button')) b.classList.toggle('on', (b.dataset.y === 'log') === stats.logY);
   $('#spots-smooth').classList.toggle('on', stats.smooth);
@@ -1244,7 +1286,11 @@ function renderLossSummary() {
   }
   const rows = ROWS.map((r) => [r, lossCell(a, r, 'the last hour'), lossCell(b, r, 'the last 24 h')])
     .filter(([, x, y]) => x || y);
-  const show = (r, v) => (r.pct ? `${v === 0 ? '0' : fmt(v, v < 0.1 ? r.dp : 1)}<small>%</small>` : `${fmt(v)}${r.unit === 'blocks' ? '<small>blocks</small>' : ''}`);
+  // a share too small for its digits says so ("< 0.01"), not "0.00" in amber
+  // (Dan, 2026-12-04: a zero that is not green looked like a mistake)
+  const tiny = (r, v) => v > 0 && v < Math.pow(10, -r.dp);
+  const show = (r, v) => (r.pct ? `${v === 0 ? '0' : tiny(r, v) ? `&lt;&#8202;${fmt(Math.pow(10, -r.dp), r.dp)}` : fmt(v, v < 0.1 ? r.dp : 1)}<small>%</small>`
+    : `${fmt(v)}${r.unit === 'blocks' ? '<small>blocks</small>' : ''}`);
   const cell = (r, c) => (c
     ? `<b class="${c.v === 0 ? 'ok' : 'warn'}" title="${esc(c.tip)}">${show(r, c.v)}</b>`
     : '<b title="nothing recorded in this time">–</b>');
@@ -3326,7 +3372,7 @@ on('#settings', 'submit', async (e) => {
     setDirty(false);                               // saved: leaving is fine now
     if (!j.changed) { $('#set-msg').textContent = 'nothing changed'; return; }
     const port = body.get('status.http_port');
-    await waitRestart('Saved', port || '8073');
+    await waitRestart('Saved', port || '8074');
   } catch (err) {
     const at = markRefusal(err.message);
     notSaved(`${err.message}${at ? ' — marked red below' : ''}`, at && at.tagName === 'TR' ? at.querySelector('input') : at);
@@ -3439,7 +3485,7 @@ on('#set-import-file', 'change', async (e) => {
       return;
     }
     const port = /^\s*http_port\s*=\s*(\d+)/m.exec(text);   // the page may move with it
-    await waitRestart('Imported', port && port[1] !== '0' ? port[1] : '8073');
+    await waitRestart('Imported', port && port[1] !== '0' ? port[1] : '8074');
   } catch (err) {
     const box = $('#set-error');
     box.hidden = false;
@@ -4291,8 +4337,7 @@ function wzShow() {
     if (!rp) li.push(st.src === 'hub' ? 'The bands come from the hub — it decides them; this PC decodes.' : 'A test without a radio: a synthetic CW and RTTY signal.');
     if (rp) {
       li.push(`The Red Pitaya at <b>${esc(st.host)}</b>, with <b>${plan.stream === 'skrs' ? 'IonoSpotter\'s own bitstream (24 slots)' : 'Pavel Demin\'s original receiver (Protocol 1)'}</b>` +
-        `${plan.stream === 'skrs' ? ' — <b>it has to be installed</b>: after saving, Settings → Red Pitaya → Install the agent (the root password once; Uninstall puts Pavel Demin\'s back)'
-          : ' — nothing to install'}.`);
+        `${wzFpga(plan).need ? ' — <b>the guide installs it on the board</b> (below)' : plan.stream === 'skrs' ? ' — already on the board' : ' — nothing to install'}.`);
       li.push(st.ant === 2 ? (st.phase ? `Both antennas on every band, combined (phasing) — ${st.share ? 'both on the board\'s first IP, two of its receivers a band; the second IP stays for the other program' : plan.stream === 'skrs' ? 'two slots a band' : 'one receiver on each IP a band'}.`
         : 'Two antennas, each band on IN1 for now — choose a band\'s antenna in Bands → input.') : 'One antenna, on IN1.');
     }
@@ -4304,7 +4349,53 @@ function wzShow() {
     if (rp && !plan.fits) li.push('<span class="bad">Too many bands for the receivers — go back and take some off.</span>');
     $('#wz-plan').innerHTML = `<ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul>`;
     $('#wz-diagram').innerHTML = rp ? wzDiagram(st, plan) : '';
+    const fp = rp ? wzFpga(plan) : { need: false };
+    $('#wz-fpga').hidden = !fp.need;
+    if (fp.need) {
+      $('#wz-fpga-what').innerHTML = fp.known
+        ? `The board runs <b>${WZ_BS[fp.has]}</b>; this plan needs <b>${WZ_BS[fp.want]}</b>.`
+        : `This plan needs <b>${WZ_BS[fp.want]}</b> on the board (not there, or the board not reached yet).`;
+      $('#wz-fpga-pw-l').hidden = !!(rpG.d && rpG.d.connected);
+    }
   }
+}
+// the bitstream the plan needs vs what the board runs (Dan, 2026-12-04: a
+// bitstream other than the installed one is installed by the guide itself)
+const WZ_BS = { ionospotter: 'IonoSpotter\'s own bitstream', stock: 'Pavel Demin\'s original bitstream' };
+const rpG = rp;                                      // the module's rp (a block below shadows the name)
+function wzFpga(plan) {
+  const d = rpG.d, b = (d && d.board) || {}, known = !!(d && d.connected);
+  const want = plan.stream === 'skrs' ? 'ionospotter' : 'stock';
+  const has = b.installed && b.fpga === 'ionospotter' ? 'ionospotter' : 'stock';
+  // Pavel Demin's receiver: nothing to do unless the board runs ours; SKRS: unless it is there
+  const need = want === 'ionospotter' ? !(known && has === 'ionospotter') : known && has === 'ionospotter';
+  return { want, has, known, need };
+}
+const rpIdle = async () => {                          // the board's job (connect, install) done
+  for (let i = 0; i < 600; i++) {
+    rpG.d = await getJSON('api/redpitaya');
+    if (!rpG.d.job) return rpG.d;
+    rpRender();
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error('the Red Pitaya does not answer');
+};
+// connect (the root password once, never kept) if needed, then install the
+// agent with the bitstream the plan needs; Settings → Red Pitaya shows it
+async function wzInstallFpga(host, pw, fpga) {
+  const say = (t, bad) => { $('#rp-state').textContent = t; $('#rp-state').classList.toggle('bad', !!bad); };
+  try {
+    let d = await rpIdle();
+    if (!d.connected) {
+      if (!host || host === 'auto') host = d.host || '';
+      if (!host) { say('the guide: put the board\'s address in Hosts, then Install the agent', true); return; }
+      await post('api/redpitaya', new URLSearchParams({ action: 'connect', host, ...(pw ? { password: pw } : {}) }));
+      d = await rpIdle();
+      if (!d.connected) { rpRender(); return; }
+    }
+    await post('api/redpitaya', new URLSearchParams({ action: 'install', fpga }));
+  } catch (e) { say(e.message, true); return; }
+  rpRefresh();
 }
 // the plan's diagram: the board drawn as it would be (the form's own fields
 // stand in for a moment, then go back)
@@ -4319,6 +4410,7 @@ function wzDiagram(st, plan) {
 }
 function wzOpen() {
   if (!cfg.data) return;
+  rpRefresh();                                       // what the board runs, for the plan
   const f = (n) => ($(`[name="${n}"]`) || {}).value || '';
   const on = readBands().filter((b) => b.on);
   const src = f('radio.type') || 'hpsdr-p1';
@@ -4340,7 +4432,7 @@ function wzOpen() {
   const any = (k) => !on.length || on.some((b) => b[k]);
   const tips = { cw: 'Morse', rtty: '45.45 Bd', ft8: '15 s cycles', ft4: '7.5 s cycles', js8: 'all 4 speeds', wspr: 'beacons, 2 min', jtty: 'WSJT-X 3.3 keyboard' };
   $('#wz-modes').innerHTML = MX_MODES.map(([k, l]) => `<label><input type="checkbox" value="${k}"${any(k) ? ' checked' : ''}> ${l}<small>${tips[k]}</small></label>`).join('');
-  for (const r of document.querySelectorAll('input[name="wz-eng"]')) r.checked = r.value === (f('decode.engine') === 'v4' ? 'v4' : 'v3');
+  for (const r of document.querySelectorAll('input[name="wz-eng"]')) r.checked = r.value === (!f('feed.call') || f('decode.engine') === 'v4' ? 'v4' : 'v3');   /* a new spotter: DeepCW (Dan, 2026-12-04) */
   $('#wz-call').value = f('feed.call');
   $('#wz-loc').value = f('station.locator');
   wzAt = 0;
@@ -4381,8 +4473,15 @@ function wzApply() {
     const b = document.querySelector(`#set-tabs button[data-pane="${p}"]`);
     if (b) b.classList.add('chg');
   }
+  const fp = st.src === 'hpsdr-p1' ? wzFpga(plan) : { need: false };
+  const doFpga = fp.need && $('#wz-fpga-do').checked;
+  const pw = $('#wz-fpga-pw').value;
+  $('#wz-fpga-pw').value = RP_PW_DEFAULT;               // typed once, never kept here
   $('#wizard').close();
-  showPane('bands');
+  if (doFpga) {
+    showPane('rp');
+    wzInstallFpga(st.host, pw, fp.want);
+  } else showPane('bands');
 }
 on('#wz-open', 'click', wzOpen);
 on('#wz-close', 'click', () => $('#wizard').close());

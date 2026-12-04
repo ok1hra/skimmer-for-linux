@@ -73,6 +73,10 @@ typedef struct {
   guint    hpos;
   cplx     bw[2];          /* the band-level weight (no station steering),
                             * turned and scaled: c = conj(w)               */
+  /* a hand-set weight (skim_combiner_set_manual) and the phasor's numbers */
+  gboolean manual;
+  double   man_g_db, man_ph_deg;
+  double   sig_a, sig_b, nse_a, nse_b, gain_app_db;
 } Ch;
 
 typedef struct {
@@ -136,6 +140,7 @@ static void ch_reset(Ch *h) {
   memset(h, 0, sizeof(*h));
   h->c0[0] = h->c1[0] = 1.0;
   h->drop_db = h->drop_est_db = h->gain_est_db = h->align = NAN;
+  h->sig_a = h->sig_b = h->nse_a = h->nse_b = h->gain_app_db = NAN;
   h->share_b = 0.0;
   h->bw[0] = 1.0;
   h->bw[1] = 0.0;
@@ -196,6 +201,32 @@ void skim_combiner_set_mode(SkimCombiner *c, SkimPhaseMode mode) { c->cfg.mode =
 SkimPhaseMode skim_combiner_mode(const SkimCombiner *c) { return c->cfg.mode; }
 void skim_combiner_hold(SkimCombiner *c, gboolean hold) { c->hold = hold; }
 guint64 skim_combiner_updates(const SkimCombiner *c) { return c->updates; }
+
+void skim_combiner_set_manual(SkimCombiner *c, guint chan, gboolean on, double gain_db,
+                              double phase_deg) {
+  if (!c || chan >= c->nchan)
+    return;
+  Ch *h = &c->ch[chan];
+  h->manual = on;
+  h->man_g_db = on ? gain_db : 0.0;
+  h->man_ph_deg = on ? phase_deg : 0.0;
+}
+
+void skim_combiner_clear_manual(SkimCombiner *c) {
+  for (guint k = 0; c && k < c->nchan; k++) { c->ch[k].manual = FALSE; }
+}
+
+/* A channel's hand-set weight holds it (not in modes A and B). */
+static gboolean manual_on(const SkimCombiner *c, const Ch *h) {
+  return h->manual && c->cfg.mode != SKIM_PHASE_A && c->cfg.mode != SKIM_PHASE_B;
+}
+
+/* The hand-set weight as w (y = conj(w)·x = a + g·e^{jφ}·b). */
+static void manual_w(const Ch *h, cplx w[2]) {
+  const double g = pow(10.0, h->man_g_db / 20.0);
+  w[0] = 1.0;
+  w[1] = conj(g * cexp(I * h->man_ph_deg * G_PI / 180.0));
+}
 
 void skim_combiner_set_fixed(SkimCombiner *c, double gain_db, double phase_deg) {
   c->cfg.fixed_gain_db = gain_db;
@@ -462,12 +493,26 @@ static void turn_scale(const Cov *rn, cplx w[2], cplx out[2]) {
 
 /* The band-level weight of a channel: the group's interference canceller
  * (MVDR towards e_A, no station steering — smooth across the band), or the
- * mode's fixed one; scaled so that A's own signals keep their gain. */
-static void band_weight(const SkimCombiner *c, const Cov *rn, cplx out[2]) {
+ * mode's fixed one; scaled so that A's own signals keep their gain. MRC:
+ * a channel with a station takes its MRC weight (ad), scaled to A's noise
+ * so the floor stays A's and the station stands higher by what MRC gives;
+ * one without stays A (Dan, 2026-12-04: MRC as default heard A alone in
+ * the waterfall, its sound and the digital modes). */
+static void band_weight(const SkimCombiner *c, const Ch *h, const Cov *rn, const cplx ad[2],
+                        cplx out[2]) {
   cplx w[2] = { 1.0, 0.0 };
   switch (c->cfg.mode) {
-  case SKIM_PHASE_A:
-  case SKIM_PHASE_MRC:                     /* no preference, no null: A    */
+  case SKIM_PHASE_MRC:
+    if (h->steered && cabs(ad[0]) + cabs(ad[1]) > 0) {
+      w[0] = ad[0];
+      w[1] = ad[1];
+      turn_scale(rn, w, out);
+      return;
+    }
+    out[0] = 1.0;
+    out[1] = 0.0;
+    return;
+  case SKIM_PHASE_A:                       /* no preference, no null: A    */
     out[0] = 1.0;
     out[1] = 0.0;
     return;
@@ -638,11 +683,13 @@ void skim_combiner_update(SkimCombiner *c) {
       h->mn = h->sn = 0;
     }
     applied(c, ad, w);
+    if (manual_on(c, h)) { manual_w(h, w); }
     /* what the adaptive weight gives, whatever the mode applies */
     h->drop_est_db = drop_of(&rn_inst, ad);
     h->gain_est_db = NAN;
     h->align = NAN;
     h->sig_deg = NAN;
+    h->sig_a = h->sig_b = h->nse_a = h->nse_b = h->gain_app_db = NAN;
     if (h->steered) {
       /* the station's phase on B against A (its signature's, so the
        * eigenvector's own arbitrary phase cancels) */
@@ -656,6 +703,16 @@ void skim_combiner_update(SkimCombiner *c) {
       const double sy = qy > 0 ? lam * creal(wv * conj(wv)) / qy : 0;
       const double best = MAX(sa, sb);
       if (best > 0 && sy > 0) { h->gain_est_db = 10.0 * log10(sy / best); }
+      /* the phasor: the station on each antenna, their noise, and what the
+       * weight applied (the mode's, or the hand-set one) gives */
+      h->sig_a = lam * creal(v[0] * conj(v[0]));
+      h->sig_b = lam * creal(v[1] * conj(v[1]));
+      h->nse_a = na;
+      h->nse_b = nb;
+      const cplx wv2 = conj(w[0]) * v[0] + conj(w[1]) * v[1];
+      const double q2 = quad(&rn, w);
+      const double s2 = q2 > 0 ? lam * creal(wv2 * conj(wv2)) / q2 : 0;
+      if (best > 0 && s2 > 0) { h->gain_app_db = 10.0 * log10(s2 / best); }
       /* the station's signature against the noise's own direction */
       cplx un[2];
       principal(&rn, un);
@@ -681,7 +738,15 @@ void skim_combiner_update(SkimCombiner *c) {
       w[0] *= s;
       w[1] *= s;
     }
-    if (!c->hold) { band_weight(c, &rn, h->bw); }
+    if (!c->hold) {
+      band_weight(c, h, &rn, ad, h->bw);
+      if (manual_on(c, h)) {                   /* heard as it is decoded */
+        cplx mw[2];
+        manual_w(h, mw);
+        h->bw[0] = 1.0;
+        h->bw[1] = conj(mw[1]);
+      }
+    }
     if (!c->hold) {
       /* the ramp starts where the output is now */
       cplx now0 = h->c1[0], now1 = h->c1[1];
@@ -733,6 +798,14 @@ gboolean skim_combiner_chan_info(const SkimCombiner *c, guint chan,
   out->align = h->align;
   out->sig_phase_deg = h->sig_deg;
   out->layer2 = h->layer2;
+  out->sig_a = h->sig_a;
+  out->sig_b = h->sig_b;
+  out->noise_a = h->nse_a;
+  out->noise_b = h->nse_b;
+  out->gain_db = h->gain_app_db;
+  out->manual = h->manual;
+  out->manual_gain_db = h->man_g_db;
+  out->manual_phase_deg = h->man_ph_deg;
   return TRUE;
 }
 

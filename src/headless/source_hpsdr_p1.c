@@ -83,6 +83,8 @@ typedef struct {
 /* A phased band's pairer (one per band, both clients' threads feed it). */
 #define PAIR_HOLD_S  0.25       /* A waits this long for B's same samples   */
 #define PAIR_LIVE_US (1 * G_USEC_PER_SEC)   /* B's last block: B is there   */
+#define PAIR_WARN_WIN_US (10 * G_USEC_PER_SEC)  /* the status's window       */
+#define PAIR_WARN_SHARE  0.05   /* A alone this much of it: say B is missing */
 
 typedef struct {
   SkimIqSource *s;
@@ -97,6 +99,9 @@ typedef struct {
   double        rate, centre;
   guint64       paired, alone;     /* frames sent with B / without it       */
   gint64        alone_us;          /* the last time A went alone            */
+  guint64       w_paired, w_alone; /* the counts at the window's start      */
+  gint64        w_us;              /* when that window started              */
+  double        w_share;           /* A alone in the last full window (0..1) */
 } Pair;
 
 typedef struct {
@@ -597,7 +602,7 @@ static void b_try(P1 *p) {
 }
 
 /* Where the broadcast of host=auto goes: SKIM_HPSDR_DISCOVER=addr[:port]
- * (a gate's fake radio), else the LAN of the default route. */
+ * (a gate's fake radio), else every LAN of this machine. */
 GArray *skim_iq_source_hpsdr_discover(void) {
   const char *env = g_getenv("SKIM_HPSDR_DISCOVER");
   char *addr = NULL;
@@ -765,20 +770,39 @@ static void p1_status(SkimIqSource *s, SkimIqSourceStatus *o) {
   } else {
     g_strlcpy(o->state, p->state, sizeof(o->state));
   }
-  /* a phased band whose B went missing in the last seconds */
+  /* a phased band whose B is missing: B silent now, or A alone for
+   * PAIR_WARN_SHARE of the last window — not each few frames a lost
+   * datagram of B leaves A alone (2026-12-04, Dan: 0.16 % lost on SKRS put
+   * "IN2 missing" on a band or four at every look, while all eight phased) */
+  const gint64 now = g_get_monotonic_time();
   for (guint b = 0; b < SKIM_HD_MAX_BANDS; b++) {
     Pair *a = p->pair[b];
     if (!a) { continue; }
     g_mutex_lock(&a->lock);
-    const gboolean alone = a->alone_us && g_get_monotonic_time() - a->alone_us < 3 * G_USEC_PER_SEC;
+    if (!a->w_us || now - a->w_us >= PAIR_WARN_WIN_US) {
+      const guint64 da = a->alone - a->w_alone, dp = a->paired - a->w_paired;
+      a->w_share = a->w_us && da + dp ? (double)da / (double)(da + dp) : 0.0;
+      a->w_alone = a->alone;
+      a->w_paired = a->paired;
+      a->w_us = now;
+    }
+    const gboolean recent = a->alone_us && now - a->alone_us < 3 * G_USEC_PER_SEC;
+    /* B silent for as long as A waits for it: a lost datagram of B leaves
+     * A alone a block, B's next one comes soon after; an outage does not */
+    const gboolean b_gone = a->ep[1] < 0 || now - a->b_last_us >= (gint64)(PAIR_HOLD_S * G_USEC_PER_SEC);
+    const gboolean alone = recent && (b_gone || a->w_share >= PAIR_WARN_SHARE);
     const gboolean stamps = a->ep[0] >= 0;
+    const double share = a->w_share;
     g_mutex_unlock(&a->lock);
     if (alone && strlen(o->state) + 64 < sizeof(o->state)) {
+      char pct[24] = "";
+      if (!b_gone) { g_snprintf(pct, sizeof(pct), " %.0f %%", 100.0 * share); }
       g_strlcat(o->state, "; ", sizeof(o->state));
       g_strlcat(o->state, p->base.cfg->band[b].name, sizeof(o->state));
-      g_strlcat(o->state, !stamps ? " phased: IN1 alone (no agent 0.4 stamps)"
-                          : p->base.cfg->band[b].same_ip ? " phased: IN1 alone (IN2 missing)"
-                                                         : " phased: IN1 alone (IP B missing)",
+      g_strlcat(o->state, " phased: IN1 alone", sizeof(o->state));
+      g_strlcat(o->state, pct, sizeof(o->state));
+      g_strlcat(o->state, !stamps ? " (no agent 0.4 stamps)"
+                          : p->base.cfg->band[b].same_ip ? " (IN2 missing)" : " (IP B missing)",
                 sizeof(o->state));
     }
   }

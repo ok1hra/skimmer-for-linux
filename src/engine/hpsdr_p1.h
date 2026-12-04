@@ -64,8 +64,9 @@ typedef struct {
   SkimHpsdrInfo info;
 } SkimHpsdrFound;
 
-/* Broadcast discovery: one request to bcast:port (NULL = 255.255.255.255 —
- * the LAN of the default route), every reply collected for timeout_ms.
+/* Broadcast discovery: one request to bcast:port (NULL = every LAN of this
+ * machine: each IPv4 interface's broadcast, and 255.255.255.255), every
+ * reply collected for timeout_ms — a board's two IPs answer apart.
  * Returns the radios sorted by address (empty when none answered), NULL +
  * error only when the socket fails. Read-only: discovery never starts,
  * stops or configures a radio. */

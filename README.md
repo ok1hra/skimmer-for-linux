@@ -16,7 +16,13 @@ v0.9.3; it was renamed in v0.10.0, December 2026 — see the release notes.*
    for two-antenna phasing, a second one into IN2. A low-pass filter
    (≤ 30 MHz) in front of the inputs keeps strong FM and TV signals out.
 3. **An Ethernet cable** from the Red Pitaya to the PC, in the same subnet
-   (gigabit for more than a few bands; not Wi-Fi).
+   (gigabit for more than a few bands; not Wi-Fi). **Reserve its addresses
+   on your DHCP server** (your router: "DHCP reservation" / "static lease",
+   by the board's MAC address): the Red Pitaya takes its address by DHCP,
+   and with IonoSpotter's agent it has two — IP A (eth0) and IP B (a second
+   MAC on the same port). An address that changes after a reboot or a lease
+   leaves the configuration pointing at nothing. `--find-radios` (or Settings
+   → Radio → Find Red Pitayas) lists both with their MACs.
 4. **A Linux PC** (x86_64, Debian 12/13 or Ubuntu) — a mini-PC is enough for
    CW and RTTY on eight bands; the neural CW v4 and many bands want more
    cores.
@@ -26,7 +32,7 @@ v0.9.3; it was renamed in v0.10.0, December 2026 — see the release notes.*
    them, then for the bands and modes.
 
 That is all: no Windows, no GPU, no cloud. Everything runs on your PC; its
-web page (`http://<the PC>:8073/`) shows the spots, the map, the waterfall
+web page (`http://<the PC>:8074/`) shows the spots, the map, the waterfall
 with audio and the settings.
 
 A CW, RTTY and digital-mode spotter that runs as a server: it takes up to sixteen
@@ -97,7 +103,7 @@ grown far from it:*
 3. `~/ionospotter/ionospotter-x86_64.AppImage` — the first run writes
    `~/.config/ionospotter/headless.ini` and starts skimming eight bands
    (160–10 m), CW and RTTY.
-4. Open `http://localhost:8073/`. Without a manager's password the page
+4. Open `http://localhost:8074/`. Without a manager's password the page
    asks for one first, with the setup code from the program's log (or
    `--set-password` on the console) — Settings, the log and every change
    need it ([how](#settings-and-the-managers-password)). Then **Settings**:
@@ -594,13 +600,14 @@ ionospotter [--config FILE] [--take-over] [--status-every S]
    the radios found on the LAN noted in it, and starts:
    - `host=auto` takes the first idle Red Pitaya on the LAN. To pin one, put
      its address there; a list is tried in order (`host=192.168.1.21,auto`).
-     A radio on another subnet is not reached by a broadcast — name it.
+     The broadcast goes out on every network of the PC (each interface's
+     own); a radio behind a router is not reached by it — name it.
    - eight bands (160, 80, 40, 30, 20, 17, 15, 10 m), CW and RTTY on each —
      a Red Pitaya has eight receivers; 12 m is in the list too, `off`. A band
      with `off` among its modes stays in the file (and on the settings page)
      without a receiver: up to sixteen lines, eight of them on.
 3. **Set your call** in `[feed] call=` — the telnet feed stays off until it
-   is set — on the web page (`http://<host>:8073/`, Settings) or in the file.
+   is set — on the web page (`http://<host>:8074/`, Settings) or in the file.
 4. **Correct the clock.** A Red Pitaya's clock is off by a few ppm and every
    spot lands `f × ppm` low (3.8 ppm = 53 Hz on 14 MHz; the Reverse Beacon
    Network wants less than 100 Hz). Run a while with `clock_ppm=0`, compare
@@ -728,7 +735,7 @@ clients, 8 an address, lines of 512 B and a call within 60 s; the LAN
 discovery (UDP 8075) answers the private networks only; a
 request another site's page makes (`Sec-Fetch-Site`) never manages.
 
-**Forward only what visitors need.** 8073/tcp (the page) — better 443
+**Forward only what visitors need.** 8074/tcp (the page) — better 443
 through a proxy, below — and 7373/tcp (the telnet feed) if you publish it.
 Never 7380 (the hub's IQ), 8075/udp (discovery) or the Red Pitaya.
 
@@ -844,7 +851,7 @@ table inet ionospotter {
     meta skuid "ionospotter" ct state established,related accept
     meta skuid "ionospotter" ip daddr { 192.168.1.21, 192.168.1.71 } accept
     meta skuid "ionospotter" ip daddr { 192.168.1.255, 255.255.255.255 } udp dport { 1024, 8075 } accept
-    meta skuid "ionospotter" oifname "lo" tcp dport { 8073, 7373, 7380 } accept
+    meta skuid "ionospotter" oifname "lo" tcp dport { 8074, 7373, 7380 } accept
     meta skuid "ionospotter" oifname "lo" drop
     meta skuid "ionospotter" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop
     meta skuid "ionospotter" ip6 daddr { fc00::/7, fe80::/10 } drop
@@ -860,16 +867,16 @@ the LAN when you use them.)
 IonoSpotter has no TLS. Caddy (`apt install caddy`) gives the page a
 certificate, limits of its own and `X-Forwarded-For`, so every visitor
 through it is a viewer — the manager's own requests too: manage on the
-machine, from the LAN or through `ssh -L 8073:127.0.0.1:8073 <host>`.
+machine, from the LAN or through `ssh -L 8074:127.0.0.1:8074 <host>`.
 
 ```
 spotter.example.org {
   request_body { max_size 4MB }
-  reverse_proxy 127.0.0.1:8073
+  reverse_proxy 127.0.0.1:8074
 }
 ```
 
-Then forward 443 (and 80, for the certificate) instead of 8073. nginx needs
+Then forward 443 (and 80, for the certificate) instead of 8074. nginx needs
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`,
 `proxy_set_header Host $host;` and, for the waterfall's socket,
 `proxy_http_version 1.1;` with the `Upgrade` and `Connection` headers.
@@ -886,7 +893,7 @@ Then forward 443 (and 80, for the certificate) instead of 8073. nginx needs
 
 ## The web page
 
-`http://<host>:8073/` shows the skimmer: **Status** (radio, CPU, loss, the
+`http://<host>:8074/` shows the skimmer: **Status** (radio, CPU, loss, the
 feed, every band with its newest stations, the feed policy, the learned gate
 and the `SKIM_*` switches), **Statistics** (seven days, one record a minute,
 kept across restarts in `~/.local/state/ionospotter/stats.bin`: spots
@@ -914,10 +921,10 @@ itself) and the password.
 
 **The first time — no password yet:**
 
-1. Open the page from the machine itself: `http://localhost:8073/`. From
+1. Open the page from the machine itself: `http://localhost:8074/`. From
    another computer, through an SSH tunnel to it:
-   `ssh -L 8073:127.0.0.1:8073 user@spotter-pc`, then
-   `http://localhost:8073/` in that computer's browser. (Or add your LAN
+   `ssh -L 8074:127.0.0.1:8074 user@spotter-pc`, then
+   `http://localhost:8074/` in that computer's browser. (Or add your LAN
    to `[web] settings_from` — never a public network.)
 2. The *Manager* dialog opens by itself (else: **Manager** in the menu).
 3. Type the setup code. It is in the program's log —
@@ -1033,8 +1040,8 @@ Only the addresses in `[web] settings_from` (default `127.0.0.1,::1`) get
 Waterfall only, so the page can be published on a public address
 ([docs/WEB-SECURITY.md](docs/WEB-SECURITY.md): how, and what a visitor
 does not see). From another machine
-use a tunnel: `ssh -L 8073:127.0.0.1:8073 <host>`, then
-`http://localhost:8073/`. A restart re-executes the skimmer; under a
+use a tunnel: `ssh -L 8074:127.0.0.1:8074 <host>`, then
+`http://localhost:8074/`. A restart re-executes the skimmer; under a
 supervisor that sets `SKIM_SUPERVISED=1` it exits with code 75 instead.
 
 ## The feed gate

@@ -87,7 +87,9 @@
 </div>
 <div id="signin" hidden><form id="signin-form">
   <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
-  <p class="signin-words" id="signin-words" hidden></p>
+  <p class="mut small signin-own">This is not a cloud platform: the page comes from one radio amateur's own
+    IonoSpotter, at home, with its own receiver, and the callsign stays with them. You can run your own — it is free
+    software: <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></p>
   <h2>Who is watching?</h2>
   <p class="mut">This spotter's page is for radio amateurs. Enter your callsign to see it.</p>
   <div class="signin-row"><input name="call" id="signin-call" class="upper" placeholder="YOURCALL" maxlength="15"
@@ -96,9 +98,6 @@
   <p class="bad" id="signin-err" role="alert" hidden></p>
   <p class="mut small">IonoSpotter keeps a log of its visitors: the callsign, the address, the time and the
     frequencies watched on the waterfall. The browser remembers the callsign for 30 days.</p>
-  <p class="mut small signin-own">This is not a cloud platform: the page comes from one radio amateur's own
-    IonoSpotter, at home, with its own receiver, and the callsign stays with them. You can run your own — it is free
-    software: <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></p>
 </form></div>
 <div id="offline" hidden role="alertdialog" aria-labelledby="offline-head"><div class="offline-card">
   <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
@@ -271,11 +270,16 @@
       <button type="button" class="wf-auto wf-js8" id="wf-js8" hidden title="the JS8 palette: what IonoSpotter decodes on this band's JS8 dial, every submode, the frames put back into messages (the dial's window in the left half, the palette in the right)">JS8</button>
       <button type="button" class="wf-auto wf-wsprp" id="wf-wsprp" hidden title="the WSPR palette: what IonoSpotter decodes on this band's WSPR dial, as WSJT-X lists it (the dial's window in the left half, the palette in the right)">WSPR</button>
       <button type="button" class="wf-auto wf-jtty" id="wf-jtty" hidden title="the JTTY palette: what IonoSpotter decodes on this band's JTTY dial (WSJT-X 3.3's receiver), its messages growing as they arrive (the dial's window in the left half, the palette in the right)">JTTY</button>
-      <span class="wf-phase-ctl" id="wf-phase-ctl" hidden><button type="button" class="wf-auto wf-phase" id="wf-phase" title="phasing: this band from both antennas (IN1 + IN2), combined">Φ</button><span class="wf-phase-ant" id="wf-phase-ant"></span><select id="wf-phase-line" title="the line over the spectrum: what phasing gives, channel by channel"><option value="">no line</option><option value="gain">gain</option><option value="drop">interference</option><option value="dmax">coherence</option></select><button type="button" class="wf-auto wf-phase-set" id="wf-phase-set" title="the phasing panel: the mode, a fixed weight, memories, Save">⚙</button></span>
+      <span class="wf-phase-ctl" id="wf-phase-ctl" hidden><button type="button" class="wf-auto wf-phase" id="wf-phase" title="phasing: this band from both antennas (IN1 + IN2), combined — a click opens the phasing panel">Φ</button><span class="wf-phase-ant" id="wf-phase-ant"></span><select id="wf-phase-line" title="Φ line — a line over the spectrum that shows, channel by channel (each a few tens of Hz), what phasing the two antennas does here. It does not change the decoding, only what you see.&#10;&#10;gain — how much stronger a station is in the combination than on the better antenna alone (dB; yellow above 0 = phasing helps, red below = it hurts).&#10;interference — how far the noise and interference floor went down against the better antenna alone (dB; the higher, the more it was suppressed).&#10;coherence — the deepest null the two antennas would allow: how much of the noise comes from one source both hear (dB, blue; near 0 = diffuse noise, nothing to null).&#10;&#10;The scale fits what the view shows; the label at the top right names its top and bottom in dB."><option value="" title="no line over the spectrum">no line</option><option value="gain" title="each channel: the station&#39;s SNR in the combination minus on the better antenna alone (dB) — above 0 phasing helps">gain</option><option value="drop" title="each channel: how far the noise and interference floor fell against the better antenna alone (dB) — what MVDR nulled">interference</option><option value="dmax" title="each channel: the deepest null the two antennas allow, −10·log10(1 − |γ|²) of the quiet channels (dB) — high = one interferer both antennas hear, worth MVDR; near 0 = diffuse noise">coherence</option></select></span>
       <span class="wf-net mut" id="wf-net"></span>
     </div>
     <div class="wf-phase-panel" id="wf-phase-panel" hidden>
+      <div class="pp-row pp-scope" id="pp-scope"></div>
       <div class="pp-row"><span class="pp-lbl">mode</span><span id="pp-modes" class="pp-modes"></span><span class="mut" id="pp-now"></span></div>
+      <div class="pp-row pp-vec-row" id="pp-vec-row"><canvas id="pp-vec" class="pp-vec" width="220" height="220"></canvas>
+        <div class="pp-vec-side"><div id="pp-vec-info" class="mut"></div>
+          <div class="pp-grp"><button type="button" id="pp-chan-auto" title="this channel back to the mode's weight (MRC, MVDR or Fixed)">this channel: auto</button>
+          <button type="button" id="pp-chan-all" title="every channel of the band back to the mode's weight">all channels: auto</button></div></div></div>
       <div class="pp-row" id="pp-fixed"><span class="pp-lbl" title="mode Fixed: y = A + g·e^{jφ}·B, one weight for the whole band (Linrad's phasing): equalise the noise with the gain, then turn the phase towards the null">B against A</span>
         <span class="pp-grp">gain <button type="button" data-g="-1">−1</button><button type="button" data-g="-0.1">−.1</button><input id="pp-gain" type="number" step="0.1" min="-40" max="40" inputmode="decimal"> dB<button type="button" data-g="0.1">+.1</button><button type="button" data-g="1">+1</button></span>
         <span class="pp-grp">phase <button type="button" data-p="-10">−10</button><button type="button" data-p="-1">−1</button><input id="pp-phase" type="number" step="0.5" min="-180" max="180" inputmode="decimal">°<button type="button" data-p="1">+1</button><button type="button" data-p="10">+10</button></span>
@@ -438,6 +442,16 @@
               <small>the antenna on IN1 (antenna A when a band is phased)</small></label>
             <label>IN2 — the second from the right <input name="rp.in2_name" maxlength="24" placeholder="e.g. wideband RX loop" spellcheck="false" autocomplete="off">
               <small>the antenna on IN2 (antenna B)</small></label>
+            <label>Phasing <select name="phase.mode" data-default="mrc">
+              <option value="mrc">MRC — the most signal (default)</option>
+              <option value="mvdr">MVDR — interference down</option>
+              <option value="fixed">Fixed — one weight for the band ([phase] fixed_gain_db, fixed_phase_deg)</option>
+              <option value="a">A alone — IN1, unphased</option>
+              <option value="b">B alone — IN2, unphased</option></select>
+              <small>how a phased band combines the two antennas, channel by channel. MRC adds them for the most signal;
+              MVDR keeps the station and nulls what comes from elsewhere. The waterfall's Φ panel changes it for one band
+              while you watch it there — 15 s after nobody watches the band, it is back to this (or to the band's own,
+              saved by the panel's Save)</small></label>
             </div>
             <small class="note-s">Names only, at most 24 characters: they label the inputs wherever phasing is switched or shown —
               the waterfall's Φ and its panel, Statistics, the bands' input, the board's diagram. Empty = IN1, IN2.</small>
@@ -557,8 +571,8 @@
             <label class="adv">Audio from <input name="ft8.lo_hz" inputmode="numeric" placeholder="200" size="6"> to
               <input name="ft8.hi_hz" inputmode="numeric" placeholder="3500" size="6"> Hz above the dial
               <small>from 200–1000, to 2000–4000</small></label>
-            <label class="adv">Decoders <input name="ft8.threads" inputmode="numeric" placeholder="2" size="4">
-              <small>side by side (1–8); a cycle they are still behind on when its next is done is skipped</small></label>
+            <label class="adv">Decoders <input name="ft8.threads" inputmode="numeric" placeholder="0" size="4">
+              <small>side by side (0 = as many as the CPUs); a cycle they are still behind on when its next is done is skipped</small></label>
             <small class="note-s" id="ft8-note"></small>
             <small class="note-s">WSJT-X's own FT8 and FT4 decoders (built in) on its dial frequencies, every cycle — the radio's IQ,
               no extra receiver. Each station that sends (a CQ, a report, an RR73…) is a spot once a band and mode in 10 min at its
@@ -578,8 +592,8 @@
             <label class="adv">Audio from <input name="js8.lo_hz" inputmode="numeric" placeholder="200" size="6"> to
               <input name="js8.hi_hz" inputmode="numeric" placeholder="3500" size="6"> Hz above the dial
               <small>from 200–1000, to 2000–4000</small></label>
-            <label class="adv">Decoders <input name="js8.threads" inputmode="numeric" placeholder="2" size="4">
-              <small>side by side (1–8); a period they are still behind on when its next is done is skipped</small></label>
+            <label class="adv">Decoders <input name="js8.threads" inputmode="numeric" placeholder="0" size="4">
+              <small>side by side (0 = as many as the CPUs); a period they are still behind on when its next is done is skipped</small></label>
             <small class="note-s" id="js8-note"></small>
             <small class="note-s">JS8Call-improved's own JS8 decoder (built in) on JS8Call's dial frequencies, every submode every
               period — the radio's IQ, no extra receiver. A heartbeat, a CQ, a directed frame names its sender: a spot once a band in
@@ -730,8 +744,8 @@
           </fieldset>
           <fieldset class="adv">
             <legend>Web port and console</legend>
-            <label>Web port <input name="status.http_port" inputmode="numeric" placeholder="8073">
-              <small>the port of this web page (http://this-pc:8073); after Save the page moves to the new one</small></label>
+            <label>Web port <input name="status.http_port" inputmode="numeric" placeholder="8074">
+              <small>the port of this web page (http://this-pc:8074); after Save the page moves to the new one</small></label>
             <label class="check"><input type="checkbox" name="status.console" data-default="true"> a status line on the terminal</label>
             <label>Every <input name="status.console_s" inputmode="numeric" placeholder="10">
               <small>seconds — only when IonoSpotter is started by hand in a terminal (the bands, spots, CPU); as a
@@ -971,8 +985,8 @@
           every band; another program can take the second IP</small></label>
       <label class="wz-opt" id="wz-skrs-l"><input type="radio" name="wz-stream" value="skrs"> <b>IonoSpotter's own bitstream</b>
         <small>24 receivers ("slots"), each band its own width (48–384 kHz) and either antenna; a band IonoSpotter does not use now
-          costs the board nothing; the ADC's levels and clipping in Statistics. It has to be installed on the board once: after saving,
-          Settings → Red Pitaya → <i>Install the agent</i> (the root password once, never kept); <i>Uninstall</i> puts Pavel Demin's back</small></label>
+          costs the board nothing; the ADC's levels and clipping in Statistics. It has to be installed on the board once: the guide does it at its end (the root password once, never kept);
+          <i>Uninstall</i> in Settings → Red Pitaya puts Pavel Demin's back</small></label>
       <p class="mut small" id="wz-stream-note"></p>
     </section>
     <section class="wz-step" data-step="bands" hidden>
@@ -996,8 +1010,8 @@
       <h3>What to decode on them?</h3>
       <div class="wz-modes" id="wz-modes"></div>
       <h3>CW decoder</h3>
-      <label class="wz-opt"><input type="radio" name="wz-eng" value="v3" checked> <b>v3.1</b> — classical, light on the CPU</label>
-      <label class="wz-opt"><input type="radio" name="wz-eng" value="v4"> <b>v4.1 DeepCW</b> — a neural network: 3–5 dB deeper, far better in fading, about 3× the CPU of v3</label>
+      <label class="wz-opt"><input type="radio" name="wz-eng" value="v3"> <b>v3.1</b> — classical, light on the CPU</label>
+      <label class="wz-opt"><input type="radio" name="wz-eng" value="v4" checked> <b>v4.1 DeepCW</b> — a neural network: 3–5 dB deeper, far better in fading, about 3× the CPU of v3</label>
       <div class="wz-cap" id="wz-cpu"></div>
     </section>
     <section class="wz-step" data-step="station" hidden>
@@ -1011,6 +1025,14 @@
       <h3>The plan</h3>
       <div id="wz-plan"></div>
       <div id="wz-diagram" class="rp-diag"></div>
+      <div id="wz-fpga" class="wz-fpga" hidden>
+        <p id="wz-fpga-what"></p>
+        <label class="wz-opt"><input type="checkbox" id="wz-fpga-do" checked> <b>Install it now</b>
+          <small>the decoder agent with that bitstream, in place of Pavel Demin's servers (his start.sh is kept, Uninstall puts
+          it back); the streams stop for a moment. Settings → Red Pitaya shows how it goes — then Save and restart.</small></label>
+        <label id="wz-fpga-pw-l">The board's root password <input type="password" id="wz-fpga-pw" value="changeme" autocomplete="new-password">
+          <small>sent once to put the decoder's key on the board, never kept; Pavel Demin's image comes with changeme</small></label>
+      </div>
       <p class="mut">"Put it in the settings" fills the tabs in — nothing is saved yet. Look them over (Bands has the details),
         then <b>Save and restart</b>.</p>
     </section>

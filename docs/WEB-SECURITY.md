@@ -1,6 +1,6 @@
 # The web page on a public address
 
-Can the skimmer's page (`[status] http_port`, default 8073) be reachable
+Can the skimmer's page (`[status] http_port`, default 8074) be reachable
 from the internet? Yes — for watching. Managing it stays on the machine,
 behind the manager's password. This file is the rule set and why; it
 comes from the audits of 2026-11-19 and 2026-12-03. What the system around
@@ -187,7 +187,7 @@ reaches the board.
 
 ## Publishing it
 
-- **Forward the port directly** (router → this machine's 8073). The
+- **Forward the port directly** (router → this machine's 8074). The
   skimmer then sees each visitor's own address, and they are viewers.
 - **A reverse proxy is fine as long as it sends `X-Forwarded-For`** —
   Caddy and Apache's `mod_proxy` do by default; **nginx does not**: add
@@ -197,7 +197,7 @@ reaches the board.
   1.1;` with the `Upgrade` and `Connection` headers. The skimmer then treats every request through it
   as a viewer, the manager's own included. Manage the skimmer
   on the machine itself, or through an SSH tunnel:
-  `ssh -L 8073:127.0.0.1:8073 <host>`, then `http://localhost:8073/`.
+  `ssh -L 8074:127.0.0.1:8074 <host>`, then `http://localhost:8074/`.
 - **A proxy that strips those headers** would make every visitor
   127.0.0.1 — a manager. Do not run one.
 - Never put a public network in `settings_from`.

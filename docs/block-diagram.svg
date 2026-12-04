@@ -375,7 +375,7 @@
 <text x="1492" y="1082" class="d" text-anchor="start">self-update, service</text>
 <text x="1492" y="1131" class="f" text-anchor="start">config.c · update.c</text>
 <rect x="1658" y="1010" width="170" height="130" rx="6" fill="#111d2b" stroke="#9fb0c4" stroke-width="1.4"/>
-<text x="1670" y="1031" class="t" text-anchor="start">Web :8073</text>
+<text x="1670" y="1031" class="t" text-anchor="start">Web :8074</text>
 <text x="1670" y="1050" class="d" text-anchor="start">Status: map, DX cluster,</text>
 <text x="1670" y="1066" class="d" text-anchor="start">bands; Statistics,</text>
 <text x="1670" y="1082" class="d" text-anchor="start">Waterfall, Settings, Log</text>

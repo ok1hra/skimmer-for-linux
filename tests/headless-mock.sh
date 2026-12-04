@@ -200,7 +200,7 @@ for _ in $(seq 40); do
   sleep 0.5
 done
 [[ $fj == "True 0 None" ]]; check "status: [ft8] cycles decoded, nothing in the mock's noise, no error ($fj)" $?
-grep -q "ft8: decoding 20m FT8 14074.0, 20m FT4 14080.0, 40m FT8 7074.0, 40m FT4 7047.5 (depth 2, 2 threads); senders to the feed" "$T/log"
+grep -q "ft8: decoding 20m FT8 14074.0, 20m FT4 14080.0, 40m FT8 7074.0, 40m FT4 7047.5 (depth 2, $(nproc) threads); senders to the feed" "$T/log"
 check "log: the FT8/FT4 dials taken" $?
 fj=$(curl -s "http://127.0.0.1:$HTTP/api/ft8?dial=14074000")
 [[ $fj == '{"now":'*',"decodes":[]}' ]]; check "web: /api/ft8 — the decodes of a dial (none in the mock's noise)" $?
@@ -218,7 +218,7 @@ for _ in $(seq 120); do
   sleep 0.5
 done
 [[ $jj == "True 0 None" ]]; check "status: [js8] periods decoded, nothing in the mock's noise, no error ($jj)" $?
-grep -q "js8: decoding 20m 14078.0, 40m 7078.0 (normal/fast/turbo/slow, one decoder a dial kept running, 2 threads, clean from quality 0.80); confirmed senders to the feed" "$T/log"
+grep -q "js8: decoding 20m 14078.0, 40m 7078.0 (normal/fast/turbo/slow, one decoder a dial kept running, $(nproc) threads, clean from quality 0.80); confirmed senders to the feed" "$T/log"
 check "log: the JS8 dials taken" $?
 jf=$(curl -s "http://127.0.0.1:$HTTP/api/js8?dial=14078000")
 [[ $jf == '{"now":'*',"frames":[]}' ]]; check "web: /api/js8 — the frames of a dial (none in the mock's noise)" $?

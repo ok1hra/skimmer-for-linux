@@ -44,11 +44,14 @@
  *
  * Part of skimmer-for-linux. GPL-3.0-or-later.
  */
+#define _DEFAULT_SOURCE                          /* getifaddrs, IFF_* (c11) */
 #include "hpsdr_p1.h"
 
 #include <errno.h>
 #include <math.h>
 #include <netdb.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <poll.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -319,20 +322,71 @@ static gint found_cmp(gconstpointer a, gconstpointer b) {
   return x < y ? -1 : x > y;
 }
 
+/* bcast NULL: every IPv4 interface's own broadcast (up, not loopback) —
+ * 255.255.255.255 leaves by the default route's interface only, so a board
+ * on a second LAN never heard it (hra3, 2026-12-04, Dan: the Red Pitaya on
+ * enp3s0, the default route on enp4s0). 255.255.255.255 goes too, for a
+ * machine whose interfaces say no broadcast. */
 GArray *skim_hpsdr_discover_all(const char *bcast, guint16 port, guint timeout_ms,
                                 GError **error) {
+  GArray *dsts = g_array_new(FALSE, TRUE, sizeof(struct sockaddr_in));
   struct sockaddr_in dst;
-  if (!resolve(bcast ? bcast : "255.255.255.255", port, &dst, error)) { return NULL; }
+  if (bcast) {
+    if (!resolve(bcast, port, &dst, error)) {
+      g_array_unref(dsts);
+      return NULL;
+    }
+    g_array_append_val(dsts, dst);
+  } else {
+    struct ifaddrs *ifs = NULL;
+    if (getifaddrs(&ifs) == 0) {
+      for (struct ifaddrs *i = ifs; i; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP) ||
+            (i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_BROADCAST) || !i->ifa_broadaddr) {
+          continue;
+        }
+        memset(&dst, 0, sizeof(dst));
+        dst.sin_family = AF_INET;
+        dst.sin_port = htons(port);
+        dst.sin_addr = ((const struct sockaddr_in *)i->ifa_broadaddr)->sin_addr;
+        gboolean dup = FALSE;
+        for (guint k = 0; k < dsts->len && !dup; k++) {
+          dup = g_array_index(dsts, struct sockaddr_in, k).sin_addr.s_addr == dst.sin_addr.s_addr;
+        }
+        if (!dup) { g_array_append_val(dsts, dst); }
+      }
+      freeifaddrs(ifs);
+    }
+    if (!resolve("255.255.255.255", port, &dst, error)) {
+      g_array_unref(dsts);
+      return NULL;
+    }
+    g_array_append_val(dsts, dst);
+  }
   int fd = open_socket(error);
-  if (fd < 0) { return NULL; }
+  if (fd < 0) {
+    g_array_unref(dsts);
+    return NULL;
+  }
   int on = 1;
   setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
   GArray *out = g_array_new(FALSE, TRUE, sizeof(SkimHpsdrFound));
   guint8 req[63] = { 0xEF, 0xFE, 0x02, 0x00, 'S', 'K', 'R', 'P' };   /* SKRP: see parse_discovery */
-  if (sendto(fd, req, sizeof(req), 0, (const struct sockaddr *)&dst, sizeof(dst)) < 0) {
+  guint sent = 0;
+  int last_err = 0;
+  for (guint k = 0; k < dsts->len; k++) {
+    const struct sockaddr_in *d = &g_array_index(dsts, struct sockaddr_in, k);
+    if (sendto(fd, req, sizeof(req), 0, (const struct sockaddr *)d, sizeof(*d)) < 0) {
+      last_err = errno;                          /* one LAN refused: the others go */
+    } else {
+      sent++;
+    }
+  }
+  g_array_unref(dsts);
+  if (!sent) {
     g_set_error(error, SKIM_HPSDR_ERROR, SKIM_HPSDR_ERROR_FAILED,
-                "discovery broadcast to %s: %s", bcast ? bcast : "255.255.255.255",
-                g_strerror(errno));
+                "discovery broadcast to %s: %s", bcast ? bcast : "every LAN",
+                g_strerror(last_err));
     close(fd);
     g_array_unref(out);
     return NULL;

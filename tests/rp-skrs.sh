@@ -37,6 +37,8 @@ host=127.0.0.8
 rate=96000
 [rp]
 stream=skrs
+[phase]
+mode=mvdr
 [feed]
 port=0
 [status]

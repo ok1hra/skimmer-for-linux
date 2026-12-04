@@ -64,8 +64,8 @@ int main(void) {
     check("feed on 7300 with no call, the policy left to the pipeline",
           ok && c.feed_port == 7300 && c.feed_call && !c.feed_call[0] &&
           c.feed_min_score == 0 && c.feed_fresh_s == 0 && !c.feed_gate && !c.feed_gate_mode);
-    check("status 10 s / 8073, no recording",
-          ok && c.console_s == 10 && c.http_port == 8073 && !c.rec_bands);
+    check("status 10 s / 8074, no recording",
+          ok && c.console_s == 10 && c.http_port == 8074 && !c.rec_bands);
     check("RTTY spots go to the feed unless told otherwise", ok && c.feed_rtty);
     check("the matrix: every mode everywhere it can go (telnet + archive all seven, RBN CW/RTTY, "
           "PSK Reporter FT8/FT4/JS8, WSPRnet WSPR); no call yet: no upload, and that is said",
@@ -407,13 +407,13 @@ int main(void) {
           !c.wspr_upload && c.upload_no_station &&
           !parse(&c, "[bands]\n20m=14045500\n[wspr]\ncall=OK-1\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[wspr]\nlocator=JO7\n", NULL));
-    check("[ft8] default: off; FT8 + FT4, to the feed, depth 2, 200-3500 Hz, 2 threads",
+    check("[ft8] default: off; FT8 + FT4, to the feed, depth 2, 200-3500 Hz, a thread a CPU",
           parse(&c, "[bands]\n20m=14045500\n", NULL) && !c.ft8 && c.ft8_ft8 && c.ft8_ft4 &&
           c.ft8_feed && c.ft8_depth == 2 && c.ft8_lo_hz == 200 && c.ft8_hi_hz == 3500 &&
-          c.ft8_threads == 2);
+          c.ft8_threads == (guint)MAX(1, g_get_num_processors()));
     check("[ft8] blank values are the defaults (the web form's empty fields)",
           parse(&c, "[bands]\n20m=14045500\n[ft8]\nenabled=true\ndepth=\nlo_hz=\nhi_hz=\nthreads=\n", NULL) &&
-          c.ft8 && c.ft8_depth == 2 && c.ft8_lo_hz == 200 && c.ft8_hi_hz == 3500 && c.ft8_threads == 2);
+          c.ft8 && c.ft8_depth == 2 && c.ft8_lo_hz == 200 && c.ft8_hi_hz == 3500 && c.ft8_threads == (guint)MAX(1, g_get_num_processors()));
     check("[ft8] read: FT4 off, page only, depth 3, 300-3000 Hz, 4 threads",
           parse(&c, "[bands]\n20m=14045500\n[ft8]\nenabled=true\nft4=false\nfeed=false\ndepth=3\n"
                     "lo_hz=300\nhi_hz=3000\nthreads=4\n", NULL) &&
@@ -518,24 +518,24 @@ int main(void) {
           parse(&c, "[bands]\n20m=14045500\n[ft8]\nlo_hz=1000\nhi_hz=2000\nthreads=1\n", NULL) &&
           c.ft8_lo_hz == 1000 && c.ft8_hi_hz == 2000 && c.ft8_threads == 1);
     check("[ft8] refused: depth 4, lo 100 (no room before the dial), lo 1100, hi 1900, hi 5000, "
-          "0 or 9 threads",
+          "-1 or 65 threads",
           !parse(&c, "[bands]\n20m=14045500\n[ft8]\ndepth=4\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[ft8]\nlo_hz=100\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[ft8]\nlo_hz=1100\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[ft8]\nhi_hz=1900\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[ft8]\nhi_hz=5000\n", NULL) &&
-          !parse(&c, "[bands]\n20m=14045500\n[ft8]\nthreads=0\n", NULL) &&
-          !parse(&c, "[bands]\n20m=14045500\n[ft8]\nthreads=9\n", NULL));
+          !parse(&c, "[bands]\n20m=14045500\n[ft8]\nthreads=-1\n", NULL) &&
+          !parse(&c, "[bands]\n20m=14045500\n[ft8]\nthreads=65\n", NULL));
     skim_hd_config_clear(&c);
-    check("[js8] default: off; all four submodes, to the feed, 200-3500 Hz, 2 threads, kept "
+    check("[js8] default: off; all four submodes, to the feed, 200-3500 Hz, a thread a CPU, kept "
           "running, clean from 0.80, no upload",
           parse(&c, "[bands]\n20m=14045500\n", NULL) && !c.js8 && c.js8_submodes == 0xf &&
-          c.js8_feed && c.js8_lo_hz == 200 && c.js8_hi_hz == 3500 && c.js8_threads == 2 &&
+          c.js8_feed && c.js8_lo_hz == 200 && c.js8_hi_hz == 3500 && c.js8_threads == (guint)MAX(1, g_get_num_processors()) &&
           c.js8_serve && fabs(c.js8_clean - 0.80) < 1e-9 && !c.js8_upload && !c.js8_bands);
     check("[js8] blank values are the defaults (the web form's empty fields)",
           parse(&c, "[bands]\n20m=14045500\n[js8]\nenabled=true\nsubmodes=\nlo_hz=\nhi_hz=\n"
                     "threads=\nclean=\n", NULL) &&
-          c.js8 && c.js8_submodes == 0xf && c.js8_lo_hz == 200 && c.js8_threads == 2 &&
+          c.js8 && c.js8_submodes == 0xf && c.js8_lo_hz == 200 && c.js8_threads == (guint)MAX(1, g_get_num_processors()) &&
           fabs(c.js8_clean - 0.80) < 1e-9);
     check("[js8] read: normal + slow, page only, 300-3000 Hz, 4 threads, once a period, clean 0.9",
           parse(&c, "[bands]\n20m=14045500\n40m=7045500\n[js8]\nenabled=true\nsubmodes=Normal, slow\n"
@@ -551,7 +551,7 @@ int main(void) {
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nsubmodes=,\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nclean=0.4\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nlo_hz=100\n", NULL) &&
-          !parse(&c, "[bands]\n20m=14045500\n[js8]\nthreads=9\n", NULL) &&
+          !parse(&c, "[bands]\n20m=14045500\n[js8]\nthreads=65\n", NULL) &&
           !parse(&c, "[bands]\n20m=14045500\n[js8]\nbands=40m\n", NULL) &&
           parse(&c, "[bands]\n20m=14045500\n[station]\nlocator=JO70\n[js8]\nenabled=true\nupload=true\n", NULL) &&
           !c.js8_upload && c.upload_no_station);

@@ -343,6 +343,23 @@ gboolean skim_pipeline_phase_snapshot(SkimPipeline *p, SkimPipelinePhase *out,
 guint    skim_pipeline_phase_band_coef(SkimPipeline *p, float *ca, float *cb, guint max,
                                        double *first_hz, double *spacing_hz);
 
+/* Any thread: one channel's own hand-set weight (combiner.h
+ * skim_combiner_set_manual), by frequency: the channel nearest hz takes
+ * y = a + g·e^{jφ}·b over the mode's weight; on FALSE frees it; hz < 0 with
+ * on FALSE frees every channel. Kept by frequency and applied at every
+ * update, so a reset (B back, a retune) keeps it. At most
+ * SKIM_PIPELINE_MANUAL_MAX channels (the oldest goes). */
+#define SKIM_PIPELINE_MANUAL_MAX 16
+void     skim_pipeline_phase_manual(SkimPipeline *p, double hz, gboolean on, double gain_db,
+                                    double phase_deg);
+/* Any thread: how many channels hold a hand-set weight. */
+guint    skim_pipeline_phase_manual_count(SkimPipeline *p);
+
+/* Any thread: the channel nearest hz as of the last update — its centre
+ * out, the combiner's numbers (combiner.h). FALSE: not phased, nothing yet. */
+gboolean skim_pipeline_phase_chan(SkimPipeline *p, double hz, double *chan_hz,
+                                  SkimCombinerChanInfo *out);
+
 /* TX hold: TRUE while the operator's own radio
  * transmits. Live it is driven automatically from the TCI trx/tune
  * broadcasts (sdr-for-linux ≥ cc470af reports the real keyed state); the

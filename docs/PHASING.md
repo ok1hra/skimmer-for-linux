@@ -10,8 +10,9 @@ stamps them with an epoch and a sample index (P1, agent 0.4, not on the
 board yet). ionospotter runs a band from both inputs with `ip=ab`
 (P2): `[phase]`, the client's stamps, a pairer per band, status.json's
 `phase`; the band's own IQ (waterfall, FT8/JS8/WSPR) is the band-level
-combination (P4), and the waterfall's Φ switches phasing on and off live
-(`POST /api/phase`). Tried on rp-f08908 (agent 0.4) 2026-11-26 with IN2
+combination (P4), and the waterfall's Φ shows the band's mode and opens the phasing panel
+(`POST /api/phase` from there, live; since 2026-12-04 the waterfall no
+longer turns phasing off — A or B alone is a Settings choice, Dan). Tried on rp-f08908 (agent 0.4) 2026-11-26 with IN2
 empty: both IPs paired, one epoch, coherence 0.00, gain 0 — MVDR gives A,
 as it should. `[record]` still takes A. It is written so that another
 agent can implement it phase by phase. Each phase ends with an offline gate, as the rest of the engine
@@ -449,8 +450,8 @@ side by side, the groups, the stations, the measured lag and the CPU.
   most), `ip=ab` with `@worker` (v1 phases locally only).
 - Settings → Bands: the IP column offers "A+B Φ" (`ip=ab`; refused while
   the two IPs run two rates); a band's `phase=` is kept through the form.
-- The waterfall's phasing panel (⚙ beside Φ; built): the mode (MVDR, MRC,
-  Fixed, A, B), the Fixed weight as Linrad has it (gain dB and phase °,
+- The waterfall's phasing panel (a click on Φ; built): the mode (MVDR, MRC,
+  Fixed — A and B alone only in Settings since 2026-12-04), the Fixed weight as Linrad has it (gain dB and phase °,
   fine and coarse steps; "from MVDR" takes MVDR's band-level weight as the
   fixed one — adapt, then fix), three memories, Save: the band's phase=
   and `[phase.<band>]` (fixed_gain_db, fixed_phase_deg, m1..m3) into the
@@ -460,6 +461,44 @@ side by side, the groups, the stations, the measured lag and the CPU.
   the Fixed weight change live from the panel (POST `/api/phase`,
   managers), saved to the config only on Save; the meters keep running in
   mode A, so the line and the history show what phasing would give.
+- **The mode's preset and the waterfall's change** (2026-12-04, Dan):
+  `[phase] mode` defaults to **MRC** (the most signal; MVDR is the choice
+  against interference) and is set in Settings → Red Pitaya → Antennas; a
+  band's `phase=` (the panel's Save) wins over it. A change from the
+  waterfall (Φ, the panel without Save) is one band's and lasts while
+  someone watches that band there: 15 s after its last viewer left
+  (`PHASE_REVERT_S`, the main loop's tick) the band is back to its preset.
+  status.json `phase.mode` (now), `preset`, `live` (changed, not saved);
+  the Status bands table says it quietly in its status column (ΦMRC, a star
+  while live).
+- **The waterfall's line, fitted** (2026-12-04, Dan): its scale is no longer
+  a fixed +40 … −10 dB (a few dB hugged the 0 line and every line looked
+  like the spectrum) but the visible channels' 2nd … 98th percentile, 0
+  always in, at least 4 dB tall, an area filled from 0; the label names the
+  top and bottom dB.
+- **The phasor and a channel's own weight** (2026-12-04, Dan: "vizualizace
+  na způsob osciloskopu nebo vektoru … ladit i klepnutím do obrazce"): the
+  panel draws the tuned channel (`GET /api/phase?band=&hz=` → `chan`: the
+  station's power on A and on B — λ|v_A|², λ|v_B|² —, each antenna's noise,
+  B's phase against A, the coefficients applied, `gain_db` = the SINR the
+  APPLIED weight gives over the better antenna, `gain_est_db` the adaptive
+  one's, `manual`). A along +x, B turned by its phase, B' = (cb/ca)·B, Σ =
+  A + B'. A click puts Σ's tip there: `POST /api/phase chan=set hz= gain_db=
+  phase_deg=` gives that channel alone y = a + g·e^{jφ}·b, g·e^{jφ} = (P −
+  A)/B (`skim_combiner_set_manual`; scaled to A's noise as every weight;
+  over MVDR, MRC and Fixed, not in A or B), in the decoders and in the
+  band-level coefficients (the waterfall, its sound). The pipeline keeps
+  them by frequency (`skim_pipeline_phase_manual`, at most 16, re-applied
+  at every update, so a reset or a retune keeps them); `chan=clear` /
+  `clear_all` free them. Never saved: they go with the band's other
+  waterfall changes 15 s after nobody watches it. The arrows are the
+  signal's amplitude only; Σ dB counts the noise too.
+- **MRC in the band's own IQ** (2026-12-04, Dan): with MRC the default, the
+  band-level coefficients (`band_weight`: the waterfall, its sound,
+  FT8/JS8/WSPR) were A alone — MRC has no null to steer without a station.
+  Now a channel with a station takes its MRC weight scaled to A's noise
+  (the floor stays A's, the station stands higher by MRC's gain); one
+  without stays A.
 - **The band never fails because of B**: IP B taken by another client, its
   stream lost, or the alignment lost (a new epoch) → the band decodes A,
   the weights reset, and phasing resumes when B is back and aligned. The
@@ -577,7 +616,7 @@ stream, equal frequency and rate for a pair, ADC overload per input
 | P1 | agent: paired start, sample index, epoch — **built** (agent 0.4, `docs/REDPITAYA.md`; not on the board yet) | `rp-agent`: both sim streams carry one epoch and a contiguous index, the same index is the same instant (phase 0.000°, a sample off = 3.75°); an overflow on A starts a new epoch on both, aligned again; an unmarked stream keeps Pavel's C&C; a paired start beside it resets nothing |
 | P2 | config `ip=ab`, `[phase]`, `phase=`; the client's paired start and stamps (`set_rx_iq_ix_cb`: blocks with epoch + index, loss filled by the index); a pairer per band in `source_hpsdr_p1.c` (same epoch, same index → `iq2_cb`; A's unmatched front and A while B is missing, late past 0.25 s or unstamped go alone); status.json `phase` — **built**. `[record]` writes the pair (`-b.cf32`, each .meta naming the other: replay and bench find B from A's file) | `rp-two-ip`: a phased band streams paired from both IPs (one epoch, IN1 at A, IN2 at B); the agent sim's noise (a function of the sample number, on both inputs) stays coherent end to end (\|γ\|² 0.99, nulled 47 dB — a pairer off by 4096 samples reads 0.00); IP B taken → IN1 alone, said so; B back → phased again; two rates refused. `config`: ip=ab and its refusals |
 | P3 | `SkimCombiner` (MVDR/MRC/fixed, gating, phase reference, noise normalisation), `SkimPhaseMeter`, and the pipeline (`SkimPipelineConfig.phased`: B's channelizer, the combiner in the drain, the Y meter as the band's shadow SNR, B missing → A, `push2`/`feed2`, a snapshot for the page, the spots' SNR_A/SNR_B/gain) — **built** | gate `phase`: MRC ≥ 2.5 dB, one interferer nulled ≥ 20 dB, two in two halves each where it is, B a copy of A, empty IN2, mode A bit for bit, Fixed, the meters against the truth; the whole pipeline spots a CW station 8 dB under a common interferer on each antenna (neither alone does), B missing decodes A, mode A shows the estimates. **Golden byte-identical** |
-| P4 | band-level W(f): waterfall, digi_rx, WSPR — **built** (`band_combine.c`: WOLA, √Hann, half overlapping, N = 2048 at 96 kHz; the weights per channel from the combiner's group canceller, MVDR towards e_A with no station steering, scaled to w_A = 1 so A's signals keep their gain and the interference leaves the floor; interpolated to every bin; A itself while the weights are A alone). The waterfall's Φ switches the band between its mode and A, the line over the spectrum shows gain / interference / coherence per channel (`GET /api/phase`) | gate `phase`: unit weights give A back exactly (2048 frames late), mode A changes nothing, MVDR takes a 30 dB interferer 18.6 dB off the band. Still to do: the FT8/WSPR gates on a synthetic pair |
+| P4 | band-level W(f): waterfall, digi_rx, WSPR — **built** (`band_combine.c`: WOLA, √Hann, half overlapping, N = 2048 at 96 kHz; the weights per channel from the combiner's group canceller, MVDR towards e_A with no station steering, scaled to w_A = 1 so A's signals keep their gain and the interference leaves the floor; interpolated to every bin; A itself while the weights are A alone). The waterfall's Φ shows the band's mode and opens the panel, the line over the spectrum shows gain / interference / coherence per channel (`GET /api/phase`) | gate `phase`: unit weights give A back exactly (2048 frames late), mode A changes nothing, MVDR takes a 30 dB interferer 18.6 dB off the band. Still to do: the FT8/WSPR gates on a synthetic pair |
 | P5 | web panel, coherence trace, stats v9 | headless Chrome screenshots; stats migration test |
 | P6 | live: one band phased against the same band single (skimmer-compare: spots, calls, SNR) — offline first on the P0 pairs (2026-11-26, CW v3, 3 min, 160/80/40 m open): calls spotted IN1 alone 27, IN2 alone 25, MRC 30, MVDR 32 (+19 % over IN1; a small sample) | Dan's verdict on air |
 

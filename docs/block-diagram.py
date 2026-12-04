@@ -447,7 +447,7 @@ prod = [
      'peers.c · discovery.c', C['mut']),
     ('Config, updates', ('headless.ini, one parser;', 'visitors\' sign-in;', 'self-update, service'),
      'config.c · update.c', C['mut']),
-    ('Web :8073', ('Status: map, DX cluster,', 'bands; Statistics,', 'Waterfall, Settings, Log'),
+    ('Web :8074', ('Status: map, DX cluster,', 'bands; Statistics,', 'Waterfall, Settings, Log'),
      'web.c · web/', C['mut']),
 ]
 for i, (t, ls, code, col) in enumerate(prod):

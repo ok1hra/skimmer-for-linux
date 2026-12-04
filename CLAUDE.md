@@ -203,8 +203,9 @@ here; what was done and why is in git.
   second IP, `in=2` from IN2 (one pipeline per band and mode — CW, and RTTY
   beside it on the same IQ where `[bands]` says `rtty`; one telnet feed,
   console + web status). `[radio] host=auto` (the default) takes the
-  first idle Red Pitaya a broadcast discovery finds; `--find-radios` lists
-  them. RTTY spots skip the learned gate (a CW model).
+  first idle Red Pitaya a broadcast discovery finds — sent on every IPv4
+  interface's broadcast and 255.255.255.255 (2026-12-04, Dan: a board on a
+  second LAN was never heard); `--find-radios` lists them. RTTY spots skip the learned gate (a CW model).
   The RTTY pipeline publishes the pairs it copies (`rtty_pairs.c`); with
   `[decode] suppress_cw_on_rtty` (default off) the band's CW drops decodes
   on them — without it the CW pipeline is byte-for-byte unchanged. The FFTW planner is not thread-safe:
@@ -244,8 +245,9 @@ here; what was done and why is in git.
   while B is missing; status.json bands carry `phase` (null when not
   phased). The band's own IQ (waterfall, FT8/JS8/WSPR) is the band-level
   combination (`band_combine.c`, the combiner's group canceller, w_A = 1);
-  the waterfall's Φ (managers: `POST /api/phase`, live, not saved) switches
-  the band between its mode and A (`in=12` phases on ONE IP — two of its
+  the waterfall's Φ shows the band's mode ("Φ MRC") and opens the phasing
+  panel — it no longer turns phasing off (2026-12-04, Dan; A/B alone only
+  in Settings) (`in=12` phases on ONE IP — two of its
   receivers, IN1 and IN2, the other IP left free), its line shows gain / interference /
   coherence per channel (`GET /api/phase`). The antennas' names (`[rp]
   in1_name`, `in2_name`, ≤ 24 characters; status.json `antennas`, for
@@ -253,9 +255,14 @@ here; what was done and why is in git.
   phasing is switched or shown. Statistics → Phasing: a coarse
   waterfall of what it gave (`phase_hist.c`, `<state>/phase-<band>.bin`,
   a minute × 7 d + a quarter hour × 90 d, `GET /api/phase_hist`). Settings
-  → Bands: IP "A+B Φ". The waterfall's ⚙ beside Φ opens the phasing
-  panel (mode, Fixed gain/phase, "from MVDR", M1–M3, Save → phase= and
-  `[phase.<band>]` in the config, no restart). `[record]` of a phased band
+  → Bands: IP "A+B Φ". The waterfall's Φ opens the phasing
+  panel (mode MVDR/MRC/Fixed, Fixed gain/phase, "from MVDR", M1–M3, Save → phase= and
+  `[phase.<band>]` in the config, no restart; `[phase] mode` default MRC
+  since 2026-12-04, Settings → Red Pitaya → Antennas; a waterfall change
+  lasts while the band is watched there, 15 s after it goes back — status
+  `phase.preset`/`live`, ΦMRC in the Status table; the panel's phasor of the
+  tuned channel, a click = that channel's own weight, `chan=set`, never
+  saved — PHASING.md). `[record]` of a phased band
   writes the pair (`YYYYMMDD-<band>-HHMMZ-b.cf32`, each .meta names the other;
   since 2026-12-02 a file a UTC hour, `[record] enabled`).
   Layer 2: CW v2/v3/v4 give `mark_prob` (decode.h), the combiner steers a
@@ -341,10 +348,12 @@ here; what was done and why is in git.
   setup guide (`wzOpen`/`wzPlan`/`wzApply`): source, antennas + phasing,
   board shared or not, the receiver (Pavel Demin's P1 or the decoder's
   bitstream SKRS — asked since 2026-11-30, Dan; SKRS only with the board
-  not shared, and the plan says it has to be installed), bands + width
+  not shared; a bitstream other than the board's is installed by the guide
+  itself at its end — connect with the root password if needed, then
+  install, `wzFpga`/`wzInstallFpga`, 2026-12-04), bands + width
   (SKRS: each band as wide as its CW + digital part, `WZ_FIT` from
   FPGA.md, the centre from the band's low edge — or one width), modes +
-  CW engine, call/locator → a plan (P1 shared: in=12 on IP A, max 4
+  CW engine (a new spotter: v4.1 DeepCW), call/locator → a plan (P1 shared: in=12 on IP A, max 4
   phased; P1 alone: ip=ab, max 8) → the form, unsaved. The clock against the RBN
   (`src/headless/ppm_rbn.c`, /api/ppm, gate `ppm-rbn`): RBN telnet under
   [feed] call, pairs = same call ≤ 2 min and 1 kHz, trimmed mean → ppm to
@@ -518,6 +527,8 @@ here; what was done and why is in git.
   `[page] banner_text` (≤ 600 characters, lines kept as \n; the first line a
   title, the rest smaller — `bannerWords`, 2026-12-04). `GET
   /api/banner`, `/banner.img` are public (web.c; WEB-SECURITY.md).
+  Unfolded (a page's first look or the arrow) it rolls itself up after 5 s,
+  slowly (`bannerAuto`, not while hovered, not remembered — 2026-12-04, Dan).
 - **The waterfall** (`src/headless/waterfall.c`, `web/waterfall.js`, WS
   `/ws/waterfall`): `rx_iq_cb` pushes every band's IQ, which returns at once
   while nobody watches it; a watched band runs FFTs of 8192 (16384 at

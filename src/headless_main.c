@@ -192,6 +192,14 @@ typedef struct {
   gint          ph_mode;
   double        ph_gain, ph_phase;
   double        ph_mem[3][2];
+  /* what the config says (Settings, [phase] mode / the band's phase=, or the
+   * panel's Save): a change from the waterfall is live only while someone
+   * watches the band there, then the band goes back to it (Dan, 2026-12-04) */
+  gint          ph_conf_mode;
+  double        ph_conf_gain, ph_conf_phase;
+  gboolean      ph_live;       /* the waterfall changed it, not saved          */
+  guint         ph_nman;       /* channels with a hand-set weight              */
+  gint64        ph_idle_us;    /* since when nobody watches it (0 = watched)   */
 } Band;
 
 typedef struct {
@@ -199,7 +207,7 @@ typedef struct {
   char    *cfg_path;
   /* start switches: the command line wins over the config */
   int      console_s;          /* -1 = the config's (10)                      */
-  int      http_port;          /* -1 = the config's (8073)                    */
+  int      http_port;          /* -1 = the config's (8074)                    */
   gboolean take_over;          /* --take-over: the first start only           */
   char    *feed_gate;          /* learned gate ini; NULL = the built-in one   */
   char    *feed_gate_mode;     /* off | shadow | on                           */
@@ -617,9 +625,12 @@ static void phase_json(GString *json, Band *b) {
   static const char *const k[] = { "gain_db", "gain_a_db", "drop_db", "drop_p90_db", "drop_share",
                                    "coherence", "dmax_db", "share_b", "same_dir", "gain_est_db",
                                    "drop_est_db" };
-  g_string_append_printf(json, "{\"mode\":\"%s\",\"b_missing\":%s,\"est\":%s,"
+  g_string_append_printf(json, "{\"mode\":\"%s\",\"preset\":\"%s\",\"live\":%s,\"manual\":%u,"
+                         "\"b_missing\":%s,\"est\":%s,"
                          "\"updates\":%" G_GUINT64_FORMAT ",\"stations\":%u,\"layer2\":%u",
-                         skim_phase_mode_name(ph.mode), ph.b_missing ? "true" : "false",
+                         skim_phase_mode_name(ph.mode),
+                         skim_phase_mode_name((SkimPhaseMode)b->ph_conf_mode),
+                         b->ph_live ? "true" : "false", b->ph_nman, ph.b_missing ? "true" : "false",
                          ph.est ? "true" : "false", ph.updates, u->stations, u->layer2);
   for (guint i = 0; i < G_N_ELEMENTS(v); i++) {
     if (isnan(v[i])) {
@@ -1217,6 +1228,32 @@ static char *web_phase_get(GHashTable *q, SkimHdWebWho who, guint *st, const cha
       g_free(ca);
       g_free(cbf);
     }
+    /* hz=: the channel there, for the panel's phasor (the station on A and
+     * on B, the weight applied, what it gives; a hand-set weight) */
+    const char *hzs = q ? g_hash_table_lookup(q, "hz") : NULL;
+    SkimCombinerChanInfo ci;
+    double chz = 0;
+    if (hzs && *hzs && skim_pipeline_phase_chan(p, g_ascii_strtod(hzs, NULL), &chz, &ci)) {
+      char nb[8][G_ASCII_DTOSTR_BUF_SIZE];
+      const double v[8] = { ci.sig_a, ci.sig_b, ci.noise_a, ci.noise_b, ci.sig_phase_deg,
+                            ci.gain_db, ci.gain_est_db, ci.drop_db };
+      for (guint k = 0; k < 8; k++) {
+        if (isfinite(v[k])) { g_ascii_formatd(nb[k], sizeof nb[k], "%.6g", v[k]); }
+        else { g_strlcpy(nb[k], "null", sizeof nb[k]); }
+      }
+      g_string_append_printf(o, ",\"chan\":{\"hz\":%.1f,\"steered\":%s,\"layer2\":%s,"
+                             "\"sig_a\":%s,\"sig_b\":%s,\"noise_a\":%s,\"noise_b\":%s,"
+                             "\"sig_deg\":%s,\"gain_db\":%s,\"gain_est_db\":%s,\"drop_db\":%s,"
+                             "\"ca\":[%.6g,%.6g],\"cb\":[%.6g,%.6g]",
+                             chz, ci.steered ? "true" : "false", ci.layer2 ? "true" : "false",
+                             nb[0], nb[1], nb[2], nb[3], nb[4], nb[5], nb[6], nb[7],
+                             ci.ca[0], ci.ca[1], ci.cb[0], ci.cb[1]);
+      if (ci.manual) {
+        g_string_append_printf(o, ",\"manual\":[%.2f,%.1f]}", ci.manual_gain_db, ci.manual_phase_deg);
+      } else {
+        g_string_append(o, ",\"manual\":null}");
+      }
+    }
     static const char *const key[3] = { "gain", "drop", "dmax" };
     const guint n = MIN(ph.nchan, 16384u);
     for (guint r = 0; r < 3; r++) {
@@ -1256,13 +1293,73 @@ static char *web_phase_hist(GHashTable *q, SkimHdWebWho who, guint *st, const ch
   return g_strdup("{\"error\":\"no such band\"}");
 }
 
+/* POST /api/phase chan=set|clear|clear_all (managers): the channel at hz
+ * its own weight, y = a + g·e^{jφ}·b (gain_db, phase_deg), for the band's
+ * CW and RTTY pipelines — live only, never saved: gone with the band's
+ * other waterfall changes 15 s after nobody watches it (phase_revert_tick). */
+static char *phase_chan_post(Hd *h, GHashTable *form, const char *band, const char *chan,
+                             guint *st) {
+  const gboolean set = strcmp(chan, "set") == 0, all = strcmp(chan, "clear_all") == 0;
+  if (!set && !all && strcmp(chan, "clear") != 0) {
+    *st = 400;
+    return g_strdup("{\"error\":\"chan: set, clear or clear_all\"}");
+  }
+  for (guint i = 0; band && i < h->nb; i++) {
+    if (strcmp(h->band[i].name, band) != 0)
+      continue;
+    if (!h->cfg.band[i].phased) {
+      *st = 400;
+      return g_strdup("{\"error\":\"the band is not phased\"}");
+    }
+    Band *b = &h->band[i];
+    const char *hzs = g_hash_table_lookup(form, "hz");
+    const char *g = g_hash_table_lookup(form, "gain_db"), *ph = g_hash_table_lookup(form, "phase_deg");
+    const double hz = hzs ? g_ascii_strtod(hzs, NULL) : NAN;
+    const double gain = g ? g_ascii_strtod(g, NULL) : 0.0;
+    double phase = ph ? g_ascii_strtod(ph, NULL) : 0.0;
+    if (!all && (!isfinite(hz) || hz <= 0)) {
+      *st = 400;
+      return g_strdup("{\"error\":\"hz: the channel's frequency\"}");
+    }
+    if (set && (!isfinite(gain) || fabs(gain) > 40 || !isfinite(phase) || fabs(phase) > 360)) {
+      *st = 400;
+      return g_strdup("{\"error\":\"gain_db -40…40, phase_deg -360…360\"}");
+    }
+    phase = remainder(phase, 360.0);
+    for (guint k = 0; k < M_N; k++) {
+      if (b->dec[k].p) { skim_pipeline_phase_manual(b->dec[k].p, all ? -1 : hz, set, gain, phase); }
+    }
+    SkimPipeline *p0 = b->dec[M_CW].p ? b->dec[M_CW].p : b->dec[M_RTTY].p;
+    b->ph_nman = p0 ? skim_pipeline_phase_manual_count(p0) : 0;
+    b->ph_live = b->ph_nman > 0 || b->ph_mode != b->ph_conf_mode ||
+                 (b->ph_mode == SKIM_PHASE_FIXED && (b->ph_gain != b->ph_conf_gain ||
+                                                     b->ph_phase != b->ph_conf_phase));
+    b->ph_idle_us = 0;
+    if (set) {
+      g_message("phase: %s %.1f kHz its own weight %+.1f dB %.0f° (from the web page)", band,
+                hz / 1000.0, gain, phase);
+    } else {
+      g_message("phase: %s %s (from the web page)", band, all ? "every channel back to the mode's weight"
+                                                              : "a channel back to the mode's weight");
+    }
+    return g_strdup_printf("{\"ok\":true,\"band\":\"%s\"}", b->name);
+  }
+  *st = 404;
+  return g_strdup("{\"error\":\"no such band\"}");
+}
+
 /* POST /api/phase (managers): a phased band's combiner, live — the mode and
  * the Fixed weight, for the band's CW and RTTY pipelines; not written to
- * the config (docs/PHASING.md: the panel's Save does that). */
+ * the config (docs/PHASING.md: the panel's Save does that), and only while
+ * someone watches the band in the waterfall (phase_revert_tick). */
 static char *web_phase_post(GHashTable *form, guint *st, gpointer user) {
   Hd *h = user;
   const char *band = g_hash_table_lookup(form, "band");
   const char *mode = g_hash_table_lookup(form, "mode");
+  const char *chan = g_hash_table_lookup(form, "chan");
+  if (chan) {                    /* one channel's hand-set weight (the phasor) */
+    return phase_chan_post(h, form, band, chan, st);
+  }
   SkimPhaseMode m;
   if (!mode || !skim_phase_mode_parse(mode, &m)) {
     *st = 400;
@@ -1303,6 +1400,10 @@ static char *web_phase_post(GHashTable *form, guint *st, gpointer user) {
     b->ph_mode = (gint)m;
     b->ph_gain = gain;
     b->ph_phase = phase;
+    /* live until nobody watches the band in the waterfall (phase_revert_tick) */
+    b->ph_live = b->ph_nman > 0 || m != (SkimPhaseMode)b->ph_conf_mode ||
+                 (m == SKIM_PHASE_FIXED && (gain != b->ph_conf_gain || phase != b->ph_conf_phase));
+    b->ph_idle_us = 0;
     const char *action = g_hash_table_lookup(form, "action");
     if (action && strcmp(action, "save") == 0) {
       /* into the config, no restart: the band already runs so */
@@ -1327,6 +1428,10 @@ static char *web_phase_post(GHashTable *form, guint *st, gpointer user) {
           cb->fixed_gain_db = gain;
           cb->fixed_phase_deg = phase;
           memcpy(cb->mem, b->ph_mem, sizeof(cb->mem));
+          b->ph_conf_mode = (gint)m;               /* the new preset */
+          b->ph_conf_gain = gain;
+          b->ph_conf_phase = phase;
+          b->ph_live = b->ph_nman > 0;          /* hand-set channels stay live */
           g_message("phase: %s saved to %s — %s, fixed %.2f dB %.1f° (previous: %s)", band,
                     h->cfg_path, skim_phase_mode_name(m), gain, phase, bak ? bak : "unchanged");
           body = g_strdup_printf("{\"ok\":true,\"saved\":true,\"band\":\"%s\",\"mode\":\"%s\"}",
@@ -1946,6 +2051,42 @@ static void phase_hist_tick(Hd *h) {
   }
 }
 
+/* A phasing mode the waterfall set (not saved) holds while the band is
+ * watched there; PHASE_REVERT_S after its last viewer left, the band goes
+ * back to the config's (Dan, 2026-12-04: "po opuštění waterfall se hodnota
+ * zase vrátí na přednastavenou"). The grace keeps it across a reload or a
+ * look at another band. */
+#define PHASE_REVERT_S 15
+static void phase_revert_tick(Hd *h) {
+  const gint64 now = g_get_monotonic_time();
+  for (guint i = 0; i < h->nb; i++) {
+    Band *b = &h->band[i];
+    if (!b->ph_live) { continue; }
+    if (skim_hd_waterfall_watched(h->wf, i)) {
+      b->ph_idle_us = 0;
+      continue;
+    }
+    if (!b->ph_idle_us) { b->ph_idle_us = now; }
+    if (now - b->ph_idle_us < PHASE_REVERT_S * G_USEC_PER_SEC) { continue; }
+    const SkimPhaseMode m = (SkimPhaseMode)b->ph_conf_mode;
+    for (guint k = 0; k < M_N; k++) {
+      if (b->dec[k].p) {
+        skim_pipeline_phase_set(b->dec[k].p, m, b->ph_conf_gain, b->ph_conf_phase);
+        skim_pipeline_phase_manual(b->dec[k].p, -1, FALSE, 0, 0);   /* hand-set channels go */
+      }
+    }
+    g_message("phase: %s back to %s (nobody watches it in the waterfall; was %s%s)", b->name,
+              skim_phase_mode_name(m), skim_phase_mode_name((SkimPhaseMode)b->ph_mode),
+              b->ph_nman ? ", with hand-set channels" : "");
+    b->ph_nman = 0;
+    b->ph_mode = (gint)m;
+    b->ph_gain = b->ph_conf_gain;
+    b->ph_phase = b->ph_conf_phase;
+    b->ph_live = FALSE;
+    b->ph_idle_us = 0;
+  }
+}
+
 static gboolean tick(gpointer data) {
   Hd *h = data;
   skim_iq_source_tick(h->src);
@@ -1954,6 +2095,7 @@ static gboolean tick(gpointer data) {
   skim_iq_source_status(h->src, &h->src_st);
   rp_tick(h);
   phase_hist_tick(h);
+  phase_revert_tick(h);
   if (h->src_st.gave_up) {
     h->exit_code = EXIT_NO_RADIO;
     g_main_loop_quit(h->loop);
@@ -3747,9 +3889,10 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
   phase.gate_db = c->phase_gate_db;
   phase.fixed_gain_db = isnan(cb->fixed_gain_db) ? c->phase_fixed_gain_db : cb->fixed_gain_db;
   phase.fixed_phase_deg = isnan(cb->fixed_phase_deg) ? c->phase_fixed_phase_deg : cb->fixed_phase_deg;
-  b->ph_mode = (gint)phase.mode;
-  b->ph_gain = phase.fixed_gain_db;
-  b->ph_phase = phase.fixed_phase_deg;
+  b->ph_mode = b->ph_conf_mode = (gint)phase.mode;
+  b->ph_gain = b->ph_conf_gain = phase.fixed_gain_db;
+  b->ph_phase = b->ph_conf_phase = phase.fixed_phase_deg;
+  b->ph_live = FALSE;
   memcpy(b->ph_mem, cb->mem, sizeof(b->ph_mem));
   pc.phased = cb->phased;
   pc.phase = cb->phased ? &phase : NULL;
@@ -3941,7 +4084,7 @@ int main(int argc, char **argv) {
   if (h->console_s < 0) {
     h->console_s = skim_hd_service_under_systemd() ? 0 : c->console_s >= 0 ? c->console_s : 10;
   }
-  if (h->http_port < 0) { h->http_port = c->http_port >= 0 ? c->http_port : 8073; }
+  if (h->http_port < 0) { h->http_port = c->http_port >= 0 ? c->http_port : 8074; }
   /* A worker: its bands and decoding policy come from its hub — the link
    * first, the hub's fragment merged into this config, then the rest. */
   SkimHubLink *hub_link = NULL;

@@ -85,6 +85,15 @@ void skim_combiner_set_mode(SkimCombiner *c, SkimPhaseMode mode);
 void skim_combiner_set_fixed(SkimCombiner *c, double gain_db, double phase_deg);
 SkimPhaseMode skim_combiner_mode(const SkimCombiner *c);
 
+/* One channel's own hand-set weight, y = a + g·e^{jφ}·b (scaled to A's
+ * noise as every weight), over whatever MVDR, MRC or Fixed would apply —
+ * its decoder and the band-level coefficients (the waterfall, its sound)
+ * take it; modes A and B stay one antenna. on FALSE = back to the mode's.
+ * Taken at the next update. skim_combiner_clear_manual: every channel. */
+void skim_combiner_set_manual(SkimCombiner *c, guint chan, gboolean on, double gain_db,
+                              double phase_deg);
+void skim_combiner_clear_manual(SkimCombiner *c);
+
 /* Hold the weights where they are ("adapt, then fix"): updates keep
  * measuring (the meters' numbers stay live) but no longer move a weight. */
 void skim_combiner_hold(SkimCombiner *c, gboolean hold);
@@ -143,6 +152,14 @@ typedef struct {
   double   sig_phase_deg;  /* the station's phase on B against A, −180..180:
                             * arg(v_B / v_A) of its signature (0 = in phase);
                             * NAN: no station                                */
+  /* the phasor (the waterfall's panel): the station's power on A and on B
+   * (λ·|v_A|², λ·|v_B|²) and each antenna's noise in the channel (R_n's
+   * diagonal), NAN where no station steers; the SINR the weight APPLIED
+   * gives over the better antenna's (dB, NAN: no station) */
+  double   sig_a, sig_b, noise_a, noise_b;
+  double   gain_db;
+  gboolean manual;         /* a hand-set weight holds this channel          */
+  double   manual_gain_db, manual_phase_deg;   /* y = a + g·e^{jφ}·b         */
 } SkimCombinerChanInfo;
 
 gboolean skim_combiner_chan_info(const SkimCombiner *c, guint chan,
@@ -152,8 +169,10 @@ gboolean skim_combiner_chan_info(const SkimCombiner *c, guint chan,
  * the group's interference canceller with no station steering (MVDR towards
  * e_A), so they vary smoothly across the band — what band_combine.h applies
  * to the band's own IQ (the waterfall, FT8/JS8/WSPR). ca = 1: A's own
- * signals keep their gain and the interference leaves the floor. Modes A
- * and MRC: A; B: B scaled to A's floor; Fixed: the manual weight. */
+ * signals keep their gain and the interference leaves the floor. Mode A:
+ * A; MRC: a channel with a station its MRC weight scaled to A's noise, else
+ * A; B: B scaled to A's floor; Fixed: the manual weight; a channel's own
+ * hand-set weight wins (skim_combiner_set_manual). */
 gboolean skim_combiner_band_coef(const SkimCombiner *c, guint chan, float ca[2], float cb[2]);
 
 /* Noise groups: their number, a channel's group, and a group's coherence

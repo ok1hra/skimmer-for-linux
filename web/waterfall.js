@@ -501,6 +501,7 @@ const Wf = (() => {
   function audioTune(f) {
     au.f = f;
     au.on = true;
+    if (panelOpen) phaseFetch();                   // the phasor follows the tuning
     if (apal()) apal().tuned();
     audioCtx();
     if (au.player) au.player.reset();               // a new stream: NetEq starts afresh
@@ -763,7 +764,7 @@ const Wf = (() => {
   // two. The line over the spectrum: per channel what phasing gives — the
   // gain over the better antenna where a station is, the interference taken
   // off the floor, or the deepest null the coherence allows (dB).
-  let phaseData = null, phaseLast = 'mvdr', phaseBusy = false, panelOpen = false, ppT = 0;
+  let phaseData = null, panelOpen = false, ppT = 0;
   function phaseOf() {
     const b = bandInfo(), bs = typeof status !== 'undefined' && status && status.bands;
     if (!b || !bs) return null;
@@ -776,19 +777,19 @@ const Wf = (() => {
     if (!ctl) return;
     ctl.hidden = !ph;
     if (!ph) { phaseData = null; return; }
-    const on = ph.mode !== 'a';
-    if (on) phaseLast = ph.mode;
-    btn.textContent = on ? 'Φ on' : 'Φ off';
-    btn.classList.toggle('on', on);
+    // Φ is a sign, not a switch (Dan, 2026-12-04: phasing is not turned off
+    // from the waterfall): the band's mode now; a click opens the panel
+    const one = ph.mode === 'a' || ph.mode === 'b' || ph.b_missing;
+    btn.textContent = ph.b_missing ? 'Φ —' : `Φ ${ph.mode.toUpperCase()}`;
+    btn.classList.toggle('on', !one);
+    btn.classList.toggle('open', panelOpen);
     const f = (v, s) => (v == null ? '—' : `${v > 0 && s ? '+' : ''}${v.toFixed(1)}`);
     const now = ph.b_missing ? `IP B missing — ${antAB(0)} alone`
       : `${ph.mode.toUpperCase()}: interference off the floor ${f(ph.drop_db)} dB, stations ${f(ph.gain_db, 1)} dB `
         + `over the better antenna${ph.est ? ' (what it would give)' : ''}, coherence ${ph.coherence == null ? '—' : ph.coherence.toFixed(2)}`
         + (ph.layer2 ? `, ${ph.layer2} station${ph.layer2 > 1 ? 's' : ''} steered by the decoder (layer 2)` : '');
     btn.title = `phasing: this band from both antennas (${antIn(0)} + ${antIn(1)}) — ${now}`
-      + (manager() ? `\nclick: ${on ? `off (${antAB(0)} alone)` : `on (${phaseLast.toUpperCase()})`} — for decoding too`
-                   : '\nswitched from an address that may change the settings');
-    btn.disabled = !manager() || phaseBusy;
+      + `\nclick: the phasing panel${manager() ? ' (the mode, a fixed weight, the tuned channel\'s phasor)' : ''}; on or off in Settings → Bands`;
     // what the band hears now: one antenna, or both combined — by name
     const ant = $('#wf-phase-ant');
     ant.textContent = ph.mode === 'a' || ph.b_missing ? `A ${antName(0) || 'IN1'}`
@@ -797,23 +798,12 @@ const Wf = (() => {
       : `${antAB(0)} and ${antAB(1)}, combined (${ph.mode.toUpperCase()})`;
     $('#wf-phase-line').value = opt.phaseLine;
   }
-  async function phaseToggle() {
-    const b = bandInfo(), ph = phaseOf();
-    if (!b || !ph || !manager() || typeof post === 'undefined') return;
-    phaseBusy = true;
-    phaseUi();
-    try {
-      await post('api/phase', new URLSearchParams({ band: b.name, mode: ph.mode !== 'a' ? 'a' : phaseLast }));
-      if (typeof status !== 'undefined' && status) ph.mode = ph.mode !== 'a' ? 'a' : phaseLast;   // until the next status
-    } catch (e) { $('#wf-phase').title = e.message; }
-    phaseBusy = false;
-    phaseUi();
-  }
   async function phaseFetch() {
     const b = bandInfo();
     if (!b || !(opt.phaseLine || panelOpen) || !phaseOf()) { phaseData = null; panelUi(); return; }
     try {
-      const r = await fetch(`api/phase?band=${encodeURIComponent(b.name)}`, { cache: 'no-store' });
+      const hz = panelOpen && au.f ? `&hz=${Math.round(au.f)}` : '';   // the phasor's channel
+      const r = await fetch(`api/phase?band=${encodeURIComponent(b.name)}${hz}`, { cache: 'no-store' });
       const j = await r.json();
       phaseData = j && j.phased && j.band === b.name ? j : null;
     } catch (e) { phaseData = null; }
@@ -824,15 +814,14 @@ const Wf = (() => {
   // ---- the phasing panel: the mode, a fixed weight (Linrad's way), memories, Save
   const MODES = [['mvdr', 'MVDR', 'max SINR: nulls the interference and lifts each station'],
                  ['mrc', 'MRC', 'maximal-ratio combining: lifts each station, no null'],
-                 ['fixed', 'Fixed', 'one weight for the whole band, set by hand below'],
-                 ['a', 'A', 'antenna A (IN1) alone'], ['b', 'B', 'antenna B (IN2) alone']];
+                 ['fixed', 'Fixed', 'one weight for the whole band, set by hand below']];   // A or B alone: Settings only
   const modeText = (k, t) => (k === 'a' || k === 'b' ? (antName(k === 'b' ? 1 : 0) ? `${t} · ${antName(k === 'b' ? 1 : 0)}` : t) : t);
   const modeTitle = (k, x) => (k === 'a' || k === 'b' ? `${antAB(k === 'b' ? 1 : 0)} alone` : x);
   function panelUi() {
     const p = $('#wf-phase-panel'), btn = $('#wf-phase-set'), ph = phaseOf();
     if (!p) return;
     p.hidden = !panelOpen || !ph;
-    btn.classList.toggle('on', panelOpen);
+    if (btn) btn.classList.toggle('on', panelOpen);
     if (p.hidden) return;
     const d = phaseData, may = manager(), mode = (d && d.mode) || ph.mode;
     const box = $('#pp-modes');
@@ -848,6 +837,22 @@ const Wf = (() => {
     $('#pp-now').textContent = ph.b_missing ? `IP B missing — ${antAB(0)} alone`
       : `interference ${ph.drop_db == null ? '—' : ph.drop_db.toFixed(1)} dB off the floor, coherence ${ph.coherence == null ? '—' : ph.coherence.toFixed(2)}`
         + (ph.layer2 ? ` · layer 2 on ${ph.layer2} channel${ph.layer2 > 1 ? 's' : ''}` : '');
+    // what the choices act on (Dan, 2026-12-04: "čeho se volby týkají,
+    // celého pásma nebo jen vybraného kmitočtu?") — the whole band
+    {
+      const bi = bandInfo(), name = bi ? bi.name : 'this', sp = d && d.spacing_hz ? `${Math.round(d.spacing_hz)} Hz` : 'narrow';
+      const M = { mrc: 'MRC', mvdr: 'MVDR', fixed: 'Fixed', a: 'A', b: 'B' };
+      const how = mode === 'mrc' || mode === 'mvdr'
+        ? `${M[mode]} finds its own weight in each ${sp} channel, so every station is combined on its own`
+        : mode === 'fixed' ? 'Fixed: one weight (the gain and phase below) for every frequency of the band'
+          : `${antAB(mode === 'b' ? 1 : 0)} alone on every frequency of the band`;
+      const pre = ph.preset ? (M[ph.preset] || ph.preset) : '';
+      $('#pp-scope').textContent = `The mode and the fixed weight apply to the whole ${name} band — every frequency in it, its CW `
+        + `and RTTY decoding and this waterfall. ${how}. The picture is the channel you listen to; a click in it gives that channel `
+        + `alone its own weight. `
+        + (ph.live ? `Changed here, not saved: back to ${pre} 15 s after nobody watches ${name} in the waterfall; Save makes it this band's own.`
+          : `Without Save a change lasts while ${name} is watched here; Save makes it this band's own (Settings → Red Pitaya → Antennas sets every band's).`);
+    }
     const gi = $('#pp-gain'), pi = $('#pp-phase');
     if (d && document.activeElement !== gi && !ppT) gi.value = d.fixed_gain_db.toFixed(1);
     if (d && document.activeElement !== pi && !ppT) pi.value = d.fixed_phase_deg.toFixed(1);
@@ -863,6 +868,130 @@ const Wf = (() => {
       b.title = m ? `${m[0].toFixed(1)} dB, ${m[1].toFixed(1)}° — click: recall (store ticked: overwrite)` : 'empty — tick store and click to keep the fixed weight here';
       b.disabled = !may || (!m && !$('#pp-store').checked);
     }
+    drawVec();
+  }
+  // ---- the phasor: the tuned channel's station on A, on B, and the sum
+  // (Dan, 2026-12-04: "vizualizace na způsob osciloskopu nebo vektoru …
+  // ladit i klepnutím do obrazce"). Units: the station's amplitude, A along
+  // +x; B turned by its phase against A; B' = (cb/ca)·B what the weight adds;
+  // Y = A + B'. A click puts Y's tip there: that channel's own weight,
+  // y = a + g·e^{jφ}·b, g·e^{jφ} = (P − A)/B.
+  let vecGeo = null, vecPend = null;
+  const cx = (re, im) => ({ re, im });
+  const cmul = (a, b) => cx(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
+  const cdiv = (a, b) => { const d = b.re * b.re + b.im * b.im; return cx((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d); };
+  const cabs = (a) => Math.hypot(a.re, a.im);
+  const db10 = (x) => (x > 0 ? 10 * Math.log10(x) : null);
+  function drawVec() {
+    const cv = $('#pp-vec');
+    if (!cv) return;
+    const dpr = devicePixelRatio || 1, W = 220, H = 220;
+    if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#05090e'; g.fillRect(0, 0, W, H);
+    const d = phaseData, c = d && d.chan, info = $('#pp-vec-info');
+    const col = typeof IN_COL !== 'undefined' ? IN_COL : ['#18b0c9', '#ffb21f'];
+    const fk = (hz) => fmtKhz(hz / 1000, 2);
+    vecGeo = null;
+    $('#pp-chan-auto').disabled = !manager() || !c || !c.manual;
+    $('#pp-chan-all').disabled = !manager() || !(phaseOf() && phaseOf().manual);
+    if (!au.f) { info.textContent = 'Click in the waterfall to tune: the phasor shows the channel you listen to.'; cv.classList.add('off'); return; }
+    if (!c) { info.textContent = `${fk(au.f)} kHz: not in this band's phased channels (yet).`; cv.classList.add('off'); return; }
+    const head = `channel ${fk(c.hz)} kHz (±${Math.round(d.spacing_hz / 2)} Hz)`;
+    if (!c.steered || c.sig_a == null || c.sig_b == null || !(c.sig_a > 0)) {
+      g.fillStyle = '#7d8fa6'; g.font = '12px RC, sans-serif'; g.textAlign = 'center';
+      g.fillText('no station held here', W / 2, H / 2 - 6);
+      g.fillText('tune onto a signal', W / 2, H / 2 + 10);
+      info.textContent = `${head}: no station the combiner holds in it — the weight here is the noise's (`
+        + `interference ${c.drop_db == null ? '—' : `${c.drop_db.toFixed(1)} dB`} off the floor). Tune onto a signal for the phasor.`
+        + (c.manual ? ` Its own weight: ${c.manual[0] > 0 ? '+' : ''}${c.manual[0].toFixed(1)} dB, ${c.manual[1].toFixed(0)}°.` : '');
+      cv.classList.add('off');
+      return;
+    }
+    const ph = (c.sig_deg || 0) * Math.PI / 180;
+    const A = cx(Math.sqrt(c.sig_a), 0), B = cx(Math.sqrt(c.sig_b) * Math.cos(ph), Math.sqrt(c.sig_b) * Math.sin(ph));
+    const ca = cx(c.ca[0], c.ca[1]), cb = cx(c.cb[0], c.cb[1]);
+    const cr = cabs(ca) > 1e-9 ? cdiv(cb, ca) : cx(0, 0);     // B's weight against A's
+    const Bw = cmul(cr, B), Y = cx(A.re + Bw.re, A.im + Bw.im);
+    const R = 1.15 * Math.max(cabs(A) + cabs(B), cabs(Y), cabs(A) + cabs(Bw), 1e-12);
+    const s = (W / 2 - 8) / R, ox = W / 2, oy = H / 2;
+    const X = (p) => ox + p.re * s, Yp = (p) => oy - p.im * s;
+    vecGeo = { A, B, s, ox, oy, hz: c.hz };
+    // the circle the B arm can reach at its present length, and A's level
+    g.strokeStyle = 'rgba(200,210,230,.12)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, oy + 0.5); g.lineTo(W, oy + 0.5); g.moveTo(ox + 0.5, 0); g.lineTo(ox + 0.5, H); g.stroke();
+    g.setLineDash([3, 3]);
+    g.strokeStyle = 'rgba(24,176,201,.35)';
+    g.beginPath(); g.arc(ox, oy, cabs(A) * s, 0, 2 * Math.PI); g.stroke();
+    g.strokeStyle = 'rgba(255,178,31,.30)';
+    g.beginPath(); g.arc(X(A), Yp(A), cabs(B) * s, 0, 2 * Math.PI); g.stroke();
+    g.setLineDash([]);
+    const arrow = (p0, p1, colr, w) => {
+      const x0 = X(p0), y0 = Yp(p0), x1 = X(p1), y1 = Yp(p1), a = Math.atan2(y1 - y0, x1 - x0);
+      g.strokeStyle = g.fillStyle = colr; g.lineWidth = w;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      if (Math.hypot(x1 - x0, y1 - y0) > 6) {
+        g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - 8 * Math.cos(a - 0.4), y1 - 8 * Math.sin(a - 0.4));
+        g.lineTo(x1 - 8 * Math.cos(a + 0.4), y1 - 8 * Math.sin(a + 0.4)); g.closePath(); g.fill();
+      }
+    };
+    const O = cx(0, 0);
+    arrow(O, B, 'rgba(255,178,31,.45)', 1.5);             // B as received (its phase against A)
+    arrow(O, A, col[0], 2.5);                             // A
+    arrow(A, Y, col[1], 2.5);                             // what the weight adds of B
+    arrow(O, Y, '#ffd24a', 3);                            // the sum
+    if (vecPend) {                                        // a click on its way (next update ≈ 1 s)
+      g.strokeStyle = '#ffd24a'; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(ox + vecPend.re * s, oy - vecPend.im * s, 6, 0, 2 * Math.PI); g.stroke();
+    }
+    g.font = '700 11px RC, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
+    g.fillStyle = col[0]; g.fillText(`A ${antName(0) || 'IN1'}`, 4, 4);
+    g.fillStyle = col[1]; g.fillText(`B ${antName(1) || 'IN2'}`, 4, 18);
+    g.fillStyle = '#ffd24a'; g.fillText('Σ', 4, 32);
+    const snrA = db10(c.sig_a / c.noise_a), snrB = db10(c.sig_b / c.noise_b);
+    const sg = (x) => (x == null ? '—' : `${x > 0 ? '+' : ''}${x.toFixed(1)}`);
+    const w = c.manual ? `its own weight: B ×${Math.pow(10, c.manual[0] / 20).toFixed(2)} (${sg(c.manual[0])} dB), ${c.manual[1].toFixed(0)}°`
+      : `the mode's weight (${(d.mode || '').toUpperCase()}${c.layer2 ? ', steered by the decoder' : ''}): B ×${cabs(cr).toFixed(2)}, ${(Math.atan2(cr.im, cr.re) * 180 / Math.PI).toFixed(0)}°`;
+    info.innerHTML = `<b>${esc(head)}</b><br>`
+      + `<span style="color:${col[0]}">A</span> ${sg(snrA)} dB, <span style="color:${col[1]}">B</span> ${sg(snrB)} dB over each one's noise; `
+      + `B ${Math.round(c.sig_deg || 0)}° against A<br>`
+      + `${esc(w)}<br>`
+      + `<b style="color:#ffd24a">Σ ${sg(c.gain_db)} dB</b> over the better antenna`
+      + (c.manual && c.gain_est_db != null ? ` (${(d.mode || '').toUpperCase()} would give ${sg(c.gain_est_db)} dB)` : '')
+      + `<br><span class="mut">${manager() ? 'Click in the picture: Σ goes there — this channel alone takes that weight, for decoding and for listening; '
+        + 'the B arm\'s length is its gain, its turn the phase. The arrows\' length is the signal only: Σ dB counts the noise too.'
+        : 'A manager can tune it here by a click.'}</span>`;
+    cv.classList.toggle('off', !manager());
+  }
+  async function vecClick(e) {
+    if (!vecGeo || !manager()) return;
+    const b = bandInfo();
+    if (!b) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const P = cx((e.clientX - r.left - vecGeo.ox) / vecGeo.s, -(e.clientY - r.top - vecGeo.oy) / vecGeo.s);
+    if (cabs(vecGeo.B) < 1e-12) return;
+    const cr = cdiv(cx(P.re - vecGeo.A.re, P.im - vecGeo.A.im), vecGeo.B);
+    const gdb = Math.max(-40, Math.min(40, 20 * Math.log10(Math.max(1e-4, cabs(cr)))));
+    const pdeg = Math.atan2(cr.im, cr.re) * 180 / Math.PI;
+    vecPend = P;
+    drawVec();
+    try {
+      await post('api/phase', new URLSearchParams({ band: b.name, chan: 'set', hz: String(vecGeo.hz),
+        gain_db: gdb.toFixed(2), phase_deg: pdeg.toFixed(1) }));
+      $('#pp-msg').textContent = `${fmtKhz(vecGeo.hz / 1000, 2)} kHz: its own weight ${gdb > 0 ? '+' : ''}${gdb.toFixed(1)} dB, ${pdeg.toFixed(0)}°`;
+    } catch (err) { $('#pp-msg').textContent = err.message; }
+    setTimeout(() => { vecPend = null; phaseFetch(); }, 1300);
+  }
+  async function vecAuto(all) {
+    const b = bandInfo(), c = phaseData && phaseData.chan;
+    if (!b || !manager()) return;
+    try {
+      await post('api/phase', new URLSearchParams(all ? { band: b.name, chan: 'clear_all' }
+        : { band: b.name, chan: 'clear', hz: String(c ? c.hz : au.f) }));
+      $('#pp-msg').textContent = all ? 'every channel: the mode\'s weight' : 'this channel: the mode\'s weight';
+    } catch (err) { $('#pp-msg').textContent = err.message; }
+    setTimeout(phaseFetch, 1300);
   }
   async function phaseSend(fields, msg) {
     const b = bandInfo();
@@ -889,28 +1018,51 @@ const Wf = (() => {
     clearTimeout(ppT);
     ppT = setTimeout(() => { ppT = 0; phaseSend({ mode: 'fixed' }); }, 200);
   }
-  // the line: 0 dB dashed, +40 … −10 dB over the strip's height
+  // the line: 0 dB dashed; the scale fitted to what the view shows (Dan,
+  // 2026-12-04: on a fixed +40 … −10 dB a few dB of gain hugged the 0 line,
+  // every line looked like the spectrum) — the 2nd … 98th percentile of the
+  // visible channels, 0 always in, at least 4 dB tall; the label names it,
+  // so the numbers stay true while the picture is stretched
   function drawPhase(w, h) {
     const d = phaseData;
     if (!d || !opt.phaseLine || !d[opt.phaseLine] || !view.hi) return;
-    const v = d[opt.phaseLine], span = view.hi - view.lo, top = 40, bot = -10;
-    const y = (db) => h - ((Math.max(bot, Math.min(top, db)) - bot) / (top - bot)) * h;
-    spg.setLineDash([3, 3]); spg.strokeStyle = 'rgba(200,210,230,.35)'; spg.lineWidth = 1;
-    spg.beginPath(); spg.moveTo(0, y(0) + 0.5); spg.lineTo(w, y(0) + 0.5); spg.stroke();
-    spg.setLineDash([]);
-    spg.lineWidth = 2;
+    const v = d[opt.phaseLine], span = view.hi - view.lo;
+    const seg = [];
     for (let i = 0; i < v.length; i++) {
       if (v[i] === -128) continue;
-      const db = v[i] / 4, fc = d.centre_hz + d.first_hz + i * d.spacing_hz;
+      const fc = d.centre_hz + d.first_hz + i * d.spacing_hz;
       const x0 = ((fc - d.spacing_hz / 2 - view.lo) / span) * w, x1 = ((fc + d.spacing_hz / 2 - view.lo) / span) * w;
       if (x1 < 0 || x0 > w) continue;
-      spg.strokeStyle = opt.phaseLine === 'dmax' ? '#6fb7ff' : db >= 0 ? '#ffd24a' : '#ff5a5a';
+      seg.push([x0, x1, v[i] / 4]);
+    }
+    if (!seg.length) return;
+    const srt = seg.map((q) => q[2]).sort((a, b) => a - b);
+    const pc = (p) => srt[Math.min(srt.length - 1, Math.floor(p * srt.length))];
+    let bot = Math.min(0, pc(0.02)), top = Math.max(0, pc(0.98));
+    if (top - bot < 4) { const m = (top + bot) / 2; top = Math.max(top, m + 2); bot = Math.min(bot, m - 2); }
+    const pad = 0.08 * (top - bot);
+    top += pad; bot -= pad;
+    const y = (db) => h - ((Math.max(bot, Math.min(top, db)) - bot) / (top - bot)) * h;
+    const y0 = y(0);
+    const blue = opt.phaseLine === 'dmax';
+    spg.setLineDash([3, 3]); spg.strokeStyle = 'rgba(200,210,230,.45)'; spg.lineWidth = 1;
+    spg.beginPath(); spg.moveTo(0, y0 + 0.5); spg.lineTo(w, y0 + 0.5); spg.stroke();
+    spg.setLineDash([]);
+    for (const [x0, x1, db] of seg) {             // the area from 0, then the line
+      spg.fillStyle = blue ? 'rgba(111,183,255,.30)' : db >= 0 ? 'rgba(255,210,74,.30)' : 'rgba(255,90,90,.35)';
+      const yy = y(db);
+      spg.fillRect(x0, Math.min(yy, y0), Math.max(1, x1 - x0), Math.abs(yy - y0));
+    }
+    spg.lineWidth = 2;
+    for (const [x0, x1, db] of seg) {
+      spg.strokeStyle = blue ? '#6fb7ff' : db >= 0 ? '#ffd24a' : '#ff5a5a';
       spg.beginPath(); spg.moveTo(x0, y(db)); spg.lineTo(x1, y(db)); spg.stroke();
     }
     const name = { gain: 'gain over the better antenna', drop: 'interference off the floor', dmax: 'deepest null (coherence)' }[opt.phaseLine];
+    const sg = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`;
     spg.font = '700 10px RC, sans-serif'; spg.textAlign = 'right'; spg.textBaseline = 'top';
-    spg.fillStyle = opt.phaseLine === 'dmax' ? '#6fb7ff' : '#ffd24a';
-    spg.fillText(`Φ ${name}${d.est ? ' (would give)' : ''}, dB: +40 top, −10 bottom`, w - 4, 2);
+    spg.fillStyle = blue ? '#6fb7ff' : '#ffd24a';
+    spg.fillText(`Φ ${name}${d.est ? ' (would give)' : ''}, dB: ${sg(top)} top, ${sg(bot)} bottom (fitted to the view)`, w - 4, 2);
   }
   function drawTop(dbFloor) {
     if (dbFloor != null) lastFloor = dbFloor;
@@ -1203,7 +1355,7 @@ const Wf = (() => {
       const sel = $('#wf-band');
       // the highest band on top, 160 m at the bottom, as every band list here
       sel.innerHTML = m.bands.map((b, i) => [b, i]).sort(([a], [b]) => b.centre_hz - a.centre_hz)
-        .map(([b, i]) => `<option value="${i}">${b.name} · ${fmtKhz(b.centre_hz / 1000, 0)}</option>`).join('');
+        .map(([b, i]) => `<option value="${i}">${b.name} · ${fmtKhz(b.centre_hz / 1000, 0)} (${Math.round(rateOf(b) / 1000)} kHz)</option>`).join('');
       const pi = pending ? m.bands.findIndex((b) => b.name === pending.name) : -1;
       if (pi >= 0) { opt.band = pending.name; if (pending.zoom) opt.span = LISTEN_SPAN; if (opt.span) opt.centre = pending.hz; }
       const i = m.bands.findIndex((b) => b.name === opt.band);
@@ -1455,8 +1607,11 @@ const Wf = (() => {
     $('#wf-wsprp').addEventListener('click', () => { if (typeof WsprPal !== 'undefined') WsprPal.toggleOn(band); });
     $('#wf-jtty').addEventListener('click', () => { if (typeof JttyPal !== 'undefined') JttyPal.toggleOn(band); });
     ft8Ui();
-    $('#wf-phase').addEventListener('click', phaseToggle);
-    $('#wf-phase-set').addEventListener('click', () => { panelOpen = !panelOpen; panelUi(); phaseFetch(); });
+    const panelToggle = () => { panelOpen = !panelOpen; panelUi(); phaseUi(); phaseFetch(); };
+    $('#wf-phase').addEventListener('click', panelToggle);
+    $('#pp-vec').addEventListener('click', vecClick);
+    $('#pp-chan-auto').addEventListener('click', () => vecAuto(false));
+    $('#pp-chan-all').addEventListener('click', () => vecAuto(true));
     $('#pp-modes').addEventListener('click', (e) => { const m = e.target.dataset && e.target.dataset.mode; if (m) phaseSend({ mode: m }); });
     $('#pp-fixed').addEventListener('click', (e) => {
       const t = e.target.dataset || {};

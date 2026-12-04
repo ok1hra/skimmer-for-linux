@@ -177,7 +177,7 @@ static gboolean host_ok(SoupServerMessage *msg) {
   const char *host = soup_message_headers_get_one(soup_server_message_get_request_headers(msg), "Host");
   if (!host || !host[0]) { return TRUE; }                       /* HTTP/1.0, curl -0 */
   char *h = g_strdup(host);
-  if (h[0] == '[') {                                            /* [::1]:8073        */
+  if (h[0] == '[') {                                            /* [::1]:8074        */
     char *e = strchr(h, ']');
     if (e) { *e = '\0'; memmove(h, h + 1, strlen(h)); }
   } else {

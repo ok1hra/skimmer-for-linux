@@ -131,7 +131,7 @@ elif ask "Run IonoSpotter as a systemd user service (starts at boot)?"; then
 fi
 say "installed: $AI"
 cat <<EOF
-    The page: http://localhost:8073/ (from this machine: the manager signs in there).
+    The page: http://localhost:8074/ (from this machine: the manager signs in there).
     On a public address read README.md, "Running it on a public address" first:
     its own user, a sandbox, a firewall and a proxy are yours to set up.
 EOF

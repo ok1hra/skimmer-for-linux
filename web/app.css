@@ -527,7 +527,7 @@ button:disabled { opacity: .45; cursor: default; }
 /* behind the sign-in, the page's picture over the whole window */
 #signin.pic { background: linear-gradient(rgba(5,9,14,.55), rgba(5,9,14,.75)), var(--pic) center / cover no-repeat, #05090e; }
 #signin.pic.diagram { background: linear-gradient(rgba(5,9,14,.35), rgba(5,9,14,.55)), var(--pic) center / contain no-repeat, #0b1420; }
-#signin .signin-words { white-space: pre-line; margin: 0 0 12px; color: var(--fg); }
+#signin .signin-own { margin: 0 0 14px; }
 /* the receiver offline (status.json "offline", or no answer): the page's
    picture behind a card with the logo, the reason and an apology */
 #offline { position: fixed; inset: 0; z-index: 19; background: rgba(5,9,14,.92); display: flex;
@@ -564,6 +564,7 @@ button:disabled { opacity: .45; cursor: default; }
 .banner.photo { height: min(66vh, calc(100vw / var(--ar, 1.7778))); background: #05090e; }
 .banner.diagram { background: var(--pic) center / contain no-repeat, #0b1420; }
 .banner[hidden] { display: none; }
+.banner.rolling { overflow: hidden; transition: height 1.6s cubic-bezier(.45, 0, .25, 1), opacity 1.6s ease-in; opacity: .35; }
 .banner-fill { display: none; }
 .banner.photo .banner-fill { display: block; position: absolute; inset: 0; overflow: hidden; }
 .banner-fill::before { content: ''; position: absolute; inset: -40px; background: var(--pic) center / cover no-repeat;
@@ -877,6 +878,7 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .wf-bar .wf-phase:hover:not(:disabled) { color: var(--fg); background: rgba(255,210,74,.2); }
 .wf-bar .wf-phase.on { color: var(--hot-ink); background: #ffd24a; border-color: #ffd24a; }
 .wf-bar .wf-phase:disabled { cursor: default; opacity: .85; }
+.wf-bar .wf-phase.open { box-shadow: 0 0 0 2px rgba(255,210,74,.55); }
 
 /* ---- the FT8 palette over the waterfall (ft8-palette.js): WSJT-X's Band Activity ---- */
 .ft8-pal {
@@ -1047,6 +1049,11 @@ td.rxl { white-space: nowrap; }
 .wf-phase-panel button { padding: 1px 7px; }
 .wf-phase-panel .pp-modes button.on, .wf-phase-panel .pp-m.set { color: var(--hot-ink); background: #ffd24a; border-color: #ffd24a; }
 .wf-phase-panel .pp-m.empty { opacity: .55; }
+.wf-phase-panel .pp-vec-row { align-items: flex-start; margin: 4px 0; }
+.wf-phase-panel .pp-vec { width: 220px; height: 220px; background: #05090e; border: 1px solid rgba(200,210,230,.15); cursor: crosshair; }
+.wf-phase-panel .pp-vec.off { cursor: default; }
+.wf-phase-panel .pp-vec-side { display: flex; flex-direction: column; gap: 6px; max-width: 420px; font-size: 12px; line-height: 1.4; }
+.wf-phase-panel .pp-scope { color: var(--mut, #9aa7b8); font-size: 12px; line-height: 1.35; margin-bottom: 4px; display: block; }
 
 /* Statistics → Red Pitaya: the bands' slots on the board (SKRS) */
 .rp-slots { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 10px; font-size: 13px; }

@@ -16,7 +16,7 @@
 static const char DEFAULT_CONFIG[] =
   "# ionospotter — a Red Pitaya (sdr_receiver_hpsdr): one receiver per band,\n"
   "# every band decoded in CW and RTTY, the spots on a telnet feed.\n"
-  "# Status and these settings on the web page: http://<this machine>:8073/\n"
+  "# Status and these settings on the web page: http://<this machine>:8074/\n"
   "# 8 bands x 96 kHz is ~40 Mb/s of UDP from the radio: use a wired link.\n"
   "\n[radio]\n# hpsdr-p1: a Red Pitaya running sdr_receiver_hpsdr\ntype=hpsdr-p1\n"
   "# host=auto takes the first idle Red Pitaya on this LAN. To pin one, give its\n"
@@ -131,7 +131,7 @@ static const char DEFAULT_CONFIG[] =
   "# their CQ spots go out on this feed under this call, duplicates dropped\n"
   "hosts=\n"
   "\n[status]\n# console table every N s (0 = off); web page port (0 = off)\n"
-  "console_s=10\nhttp_port=8073\n"
+  "console_s=10\nhttp_port=8074\n"
   "\n[web]\n# who may change the settings from the web page (addresses or\n"
   "# networks, comma separated); everyone else sees them read-only\n"
   "settings_from=127.0.0.1,::1\n"
@@ -221,9 +221,10 @@ static const char DEFAULT_CONFIG[] =
   "# telnet, pskreporter); hashed calls <...> never. depth 1-3 = WSJT-X's\n"
   "# Fast/Normal/Deep (3 costs much more CPU); lo_hz/hi_hz = the audio window\n"
   "# above the dial (lo 200-1000, hi 2000-4000); threads = decoders side by side\n"
+  "# (0 = as many as the CPUs)\n"
 
   "# bands = the [bands] names whose dials are decoded (empty = every band), e.g. 40m, 20m\n"
-  "enabled=false\nft8=true\nft4=true\ndepth=2\nlo_hz=200\nhi_hz=3500\nthreads=2\nbands=\n"
+  "enabled=false\nft8=true\nft4=true\ndepth=2\nlo_hz=200\nhi_hz=3500\nthreads=0\nbands=\n"
   "\n[js8]\n# JS8 decoded beside CW/RTTY: every JS8 dial frequency inside a band received,\n"
   "# in every submode at once (normal 15 s, fast 10 s, turbo 6 s, slow 30 s), by\n"
   "# JS8Call-improved's own decoder (built in). Each station that sends (a\n"
@@ -236,7 +237,7 @@ static const char DEFAULT_CONFIG[] =
   "# repeated frames across periods. bands = the [bands] names whose dials are\n"
   "# decoded (empty = all)\n"
   "enabled=false\nsubmodes=normal,fast,turbo,slow\nlo_hz=200\nhi_hz=3500\n"
-  "threads=2\nbands=\nserve=true\nclean=0.80\n"
+  "threads=0\nbands=\nserve=true\nclean=0.80\n"
   "\n[update]\n# once a day a look at the releases on GitHub (ok1hra/ionospotter):\n"
   "# auto = a newer version is downloaded, checked (sha256, a trial run on\n"
   "# this config) and swapped in for the running AppImage at hour_utc, the old\n"
@@ -917,7 +918,9 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
   {
     char *pm = g_key_file_get_string(kf, "phase", "mode", NULL);
     g_strstrip(pm ? pm : (pm = g_strdup("")));
-    SkimPhaseMode m = SKIM_PHASE_MVDR;
+    /* MRC by default: the most signal, no null steered (Dan, 2026-12-04:
+     * "priorita MVDR, MRC (default)"); MVDR is the choice against interference */
+    SkimPhaseMode m = SKIM_PHASE_MRC;
     if (*pm && !phase_mode_parse(pm, &m)) {
       bad(error, path, "[phase] mode \"%s\": mvdr, mrc, fixed, a or b", pm);
       g_free(pm);
@@ -1545,13 +1548,13 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
         !opt_num(kf, "ft8", "depth", 2, 1, 3, TRUE, &dep, path, error) ||
         !opt_num(kf, "ft8", "lo_hz", 200, 200, 1000, TRUE, &lo, path, error) ||
         !opt_num(kf, "ft8", "hi_hz", 3500, 2000, 4000, TRUE, &hi, path, error) ||
-        !opt_num(kf, "ft8", "threads", 2, 1, 8, TRUE, &thr, path, error)) {
+        !opt_num(kf, "ft8", "threads", 0, 0, 64, TRUE, &thr, path, error)) {
       return FALSE;
     }
     h->ft8_depth = (guint)dep;
     h->ft8_lo_hz = (guint)lo;
     h->ft8_hi_hz = (guint)hi;
-    h->ft8_threads = (guint)thr;
+    h->ft8_threads = thr > 0 ? (guint)thr : (guint)MAX(1, g_get_num_processors());   /* 0 = a CPU each (Dan, 2026-12-04) */
     /* PSK Reporter: call and locator as [wspr]'s (empty = [feed] call,
      * [station] locator); an upload needs both */
     /* the bands whose dials are decoded (names checked once [bands] is read) */
@@ -1611,13 +1614,13 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
         !opt_bool(kf, "js8", "upload", FALSE, &h->js8_upload, path, error) ||
         !opt_num(kf, "js8", "lo_hz", 200, 200, 1000, TRUE, &lo, path, error) ||
         !opt_num(kf, "js8", "hi_hz", 3500, 2000, 4000, TRUE, &hi, path, error) ||
-        !opt_num(kf, "js8", "threads", 2, 1, 8, TRUE, &thr, path, error) ||
+        !opt_num(kf, "js8", "threads", 0, 0, 64, TRUE, &thr, path, error) ||
         !opt_num(kf, "js8", "clean", 0.80, 0.50, 1.00, FALSE, &clean, path, error)) {
       return FALSE;
     }
     h->js8_lo_hz = (guint)lo;
     h->js8_hi_hz = (guint)hi;
-    h->js8_threads = (guint)thr;
+    h->js8_threads = thr > 0 ? (guint)thr : (guint)MAX(1, g_get_num_processors());   /* 0 = a CPU each (Dan, 2026-12-04) */
     h->js8_clean = clean;
     static const char *const SUBS[] = { "normal", "fast", "turbo", "slow" };
     h->js8_submodes = 0xf;
@@ -2173,7 +2176,7 @@ gboolean skim_hd_config_load(SkimHdConfig *cfg, const char *path, GError **error
 
 const char *const SKIM_HD_EDITABLE[] = {
   "radio.type", "radio.host", "radio.rate", "radio.clock_ppm", "rp.mode", "rp.stream", "rp.b_host", "rp.b_rate",
-  "rp.in1_name", "rp.in2_name",
+  "rp.in1_name", "rp.in2_name", "phase.mode",
   "bands", "schedule",
   "decode.engine", "decode.log", "decode.suppress_cw_on_rtty", "decode.rtty_adaptive",
   "decode.rtty_adaptive_spots", "decode.rtty_adaptive_minutes", "decode.v4_workers", "decode.v4_guard",

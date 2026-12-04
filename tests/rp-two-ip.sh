@@ -91,6 +91,8 @@ rate=48000
 [bands]
 20m=14045500 ip=ab
 40m=7025000
+[phase]
+mode=mvdr
 [feed]
 port=0
 [status]
