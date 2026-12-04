@@ -23,4 +23,11 @@ gboolean skim_hd_dxcc_find(const char *call, const char **prefix, const char **n
  * Kaliningrad and Franz Josef Land: Russia) — contain the text, any case? */
 gboolean skim_hd_dxcc_name_has(const char *call, const char *text_upper);
 
+/* The DXCCs as the map labels them, in map50.js's order (a prefix once, at
+ * its first label — the point SkMap.locate places its calls at): how many,
+ * and the i-th one's prefix, name and point (°, north and east positive).
+ * 0 / FALSE without the web resource. Thread-safe. */
+guint    skim_hd_dxcc_count(void);
+gboolean skim_hd_dxcc_nth(guint i, const char **prefix, const char **name, double *lat, double *lon);
+
 G_END_DECLS

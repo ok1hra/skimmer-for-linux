@@ -1136,3 +1136,43 @@ small.inline-w { display: block; color: var(--warn); margin: 0 0 6px; font-size:
 .mgr-row button { font: inherit; padding: 5px 14px; background: var(--deep); color: var(--fg); border: 1px solid var(--ln2);
   cursor: pointer; }
 .mgr-row button.primary { background: var(--hot); border-color: var(--hot); color: var(--hot-ink); font-weight: 700; }
+
+/* ---- VOACAP (voacap.js): the map's bar, the DX cluster's icon, the wheel ---- */
+.map-voa { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -2px 0 8px; font-size: 12px; }
+.map-voa[hidden] { display: none; }
+.map-voa select { font-size: 12px; padding: 1px 4px; }
+.map-voa input[type=range] { flex: 1 1 120px; max-width: 260px; accent-color: var(--hot); }
+.map-voa button { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; padding: 2px 6px; }
+.map-voa button.on { color: var(--hot); border-bottom-color: var(--hot); }
+.map-voa .voa-hl { color: var(--fg); font-variant-numeric: tabular-nums; min-width: 4.5em; }
+.voa-scale { display: inline-flex; align-items: center; gap: 4px; color: var(--mut); }
+.voa-scale i { display: inline-block; width: 90px; height: 8px; border-radius: 2px;
+  background: linear-gradient(90deg, rgb(43,108,255), rgb(24,190,200) 30%, rgb(60,200,90) 50%, rgb(235,215,50) 72%, rgb(255,70,50)); }
+.dxc .dxc-voa { line-height: 0; border: 0; background: transparent; padding: 2px 3px; margin-left: 4px; cursor: pointer;
+  color: var(--faint); vertical-align: -1px; }
+.dxc .dxc-voa:hover { color: var(--hot); }
+.voa { max-width: min(520px, calc(100vw - 32px)); }
+.voa-body { display: flex; flex-direction: column; gap: 6px; }
+.voa-path { font-size: 14px; margin-top: 4px; }
+.voa-path .warn { color: var(--warn); }
+.voa-wrap { display: flex; justify-content: center; }
+.voa-wheel { width: min(410px, calc(100vw - 72px)); height: auto; }
+.voa-wheel .c { stroke: var(--deep); stroke-width: .6; opacity: .92; }
+.voa-wheel .c.e { fill: var(--well); stroke: var(--ln); }
+.voa-wheel .c:hover { stroke: var(--fg); stroke-width: 1.2; }
+.voa-wheel .voa-now { fill: none; stroke: var(--fg); stroke-width: 1.4; stroke-dasharray: 3 2; pointer-events: none; }
+.voa-wheel .voa-band { fill: none; stroke-width: 1.6; pointer-events: none; }
+.voa-wheel .voa-cell { fill: none; stroke: #fff; stroke-width: 2.6; pointer-events: none; }
+.voa-wheel text { font: 12px RC, sans-serif; text-anchor: middle; fill: var(--mut); pointer-events: none; }
+.voa-wheel .voa-h.now { fill: var(--hot); font-weight: 700; }
+.voa-wheel .voa-bl { font-size: 9px; fill: var(--fg); paint-order: stroke; stroke: var(--deep); stroke-width: 2.5px; }
+.voa-wheel .voa-bl.on { fill: var(--hot); font-weight: 700; }
+.voa-wheel .voa-c1 { fill: var(--mut); font-size: 12px; }
+.voa-wheel .voa-c2 { fill: var(--fg); font-size: 15px; font-weight: 700; }
+.voa-wheel .voa-c3 { fill: var(--hot); font-size: 15px; font-weight: 700; }
+.voa-read { min-height: 1.4em; font-size: 13px; text-align: center; }
+.voa-read b { font-variant-numeric: tabular-nums; }
+.voa-legend { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px; font-size: 11px; }
+.voa-legend i { font-style: normal; color: #05090e; padding: 1px 4px; min-width: 30px; text-align: center; }
+.voa-legend .mut { margin-right: 6px; }
+.voa-note { font-size: 12px; line-height: 1.4; margin: 4px 0 0; }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <!-- Data built into ionospotter, not served by the web page.
+       swpc-predicted-solar-cycle.json: NOAA SWPC's predicted sunspot numbers
+       (public domain, a U.S. Government work), the VOACAP prediction's SSN
+       when the machine has never reached NOAA (src/headless/voacap.c);
+       renewed before each release by tools/update-ssn.sh. -->
+  <gresource prefix="/ionospotter/data">
+    <file>swpc-predicted-solar-cycle.json</file>
+  </gresource>
+</gresources>

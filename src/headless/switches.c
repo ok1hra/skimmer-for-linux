@@ -81,6 +81,9 @@ static const struct { const char *name; SkimSwitchKind kind; } KNOWN[] = {
   { "SKIM_SCP_URL", S }, { "SKIM_DEEPCW_URL", S }, { "SKIM_HPSDR_DISCOVER", S },
   { "SKIM_PPM_RBN_HOST", S },             /* a stand-in RBN telnet for the ppm measurement */
   { "SKIM_CPU_SYSFS", S },                /* cpu_ctl.c: a stand-in /sys/devices/system/cpu */
+  { "SKIM_VOACAP_DELAY_S", S },          /* voacap.c: the first prediction after N s (60) */
+  { "SKIM_VOACAPL", S },                  /* voacap.c: a voacapl of its own (not from PATH) */
+  { "SKIM_VOACAP_SSN_URL", S },           /* voacap.c: a stand-in for NOAA's SSN file */
   { "SKIM_DISCOVERY_PORT", S }, { "SKIM_SUPERVISED", S }, { "SKIM_UPDATE_URL", S },
   /* the Red Pitaya over SSH (rp_manage.c): the agent file; the gate's fake
    * ssh, board root and port; the askpass's socket (ssh's child only) */

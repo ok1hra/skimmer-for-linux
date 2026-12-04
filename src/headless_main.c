@@ -88,6 +88,7 @@
 #include "headless/ft8.h"
 #include "headless/js8.h"
 #include "headless/jtty.h"
+#include "headless/voacap.h"
 #include "headless/pskreporter.h"
 #include "headless/skimsrv.h"
 #include "headless/rp_manage.h"
@@ -268,6 +269,7 @@ typedef struct {
   SkimHdFt8  *ft8;             /* [ft8]: FT8/FT4 decoded beside; NULL = off   */
   SkimHdJs8  *js8;             /* [js8]: JS8 decoded beside; NULL = off       */
   SkimHdJtty *jtty;            /* JTTY decoded beside (a band's jtty); NULL = off */
+  SkimHdVoacap *voacap;        /* [voacap]: the propagation prediction; NULL = off */
   SkimPskr   *pskr;            /* [ft8]/[js8] upload: to PSK Reporter; NULL = off */
   char      *archive_err;      /* the last flush error logged (no repeats)    */
   gint64    minute;            /* the unix minute being collected             */
@@ -1618,6 +1620,14 @@ static void status_build(Hd *h, gboolean print) {
     g_free(tj);
   } else {
     g_string_append(json, "{\"on\":false}");
+  }
+  g_string_append(json, ",\"voacap\":");
+  if (h->voacap) {
+    char *vj = skim_hd_voacap_status_json(h->voacap);
+    g_string_append(json, vj);
+    g_free(vj);
+  } else {
+    g_string_append(json, "{\"on\":false,\"why\":null}");
   }
   g_string_append(json, ",\"pskreporter\":");
   if (h->pskr) {
@@ -3415,6 +3425,19 @@ static char *web_jtty(GHashTable *q, SkimHdWebWho who, guint *st, const char **t
   return skim_hd_jtty_messages_json(h->jtty, dial > 0 ? dial : 0, since > 0 ? since : 0);
 }
 
+/* GET /api/voacap (voacap.h): ?band=20m&hour=19 the map's layer, ?p=ZD7 a
+ * DXCC's day; else the status. Nothing of this station's place in it but
+ * what the prediction itself is. */
+static char *web_voacap(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
+  (void)who; (void)st; (void)type;
+  Hd *h = user;
+  if (!h->voacap) { return g_strdup("{\"on\":false,\"why\":\"off ([voacap] enabled)\"}"); }
+  const char *band = q ? g_hash_table_lookup(q, "band") : NULL, *hr = q ? g_hash_table_lookup(q, "hour") : NULL;
+  const char *p = q ? g_hash_table_lookup(q, "p") : NULL;
+  const int hour = hr && g_ascii_isdigit(*hr) ? (int)g_ascii_strtoll(hr, NULL, 10) : -1;
+  return skim_hd_voacap_json(h->voacap, band, hour, p && *p ? p : NULL);
+}
+
 /* A JTTY sender (a reader thread of jtty.c, folded there): [filter], then
  * the telnet feed ([feed] telnet decides: "JTTY -12 dB CQ"; never the RBN's
  * port, not PSK Reporter — no ADIF mode yet), or the page alone. */
@@ -4532,6 +4555,22 @@ int main(int argc, char **argv) {
                      : "WSJT-X's receiver on each JTTY frequency the bands hold (1200-1800 Hz above the dial)");
     g_free(tj);
   }
+  if (c->voacap) {                             /* the prediction: its own thread, a minute after the start */
+    SkimHdVoacapConfig vc = {
+      .power_w = c->voacap_power_w, .gain_dbi = c->voacap_gain_dbi, .noise_dbw = c->voacap_noise,
+      .min_angle = c->voacap_min_angle, .req_snr = c->voacap_req_snr, .ssn = c->voacap_ssn,
+      .delay_s = 60,
+    };
+    g_strlcpy(vc.locator, c->locator, sizeof(vc.locator));
+    char *sdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
+    vc.state_dir = sdir;
+    const char *env_delay = g_getenv("SKIM_VOACAP_DELAY_S");   /* the gates' */
+    if (env_delay) { vc.delay_s = (guint)g_ascii_strtoull(env_delay, NULL, 10); }
+    vc.voacapl = g_getenv("SKIM_VOACAPL");
+    vc.ssn_url = g_getenv("SKIM_VOACAP_SSN_URL");
+    h->voacap = skim_hd_voacap_new(&vc);
+    g_free(sdir);
+  }
 
   if (c->source != SKIM_HD_SOURCE_HUB && c->source != SKIM_HD_SOURCE_MOCK) {
     char *sdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
@@ -4549,7 +4588,7 @@ int main(int argc, char **argv) {
     const SkimHdWebHooks hooks = {
       .status = web_status, .stats = web_stats, .log = web_log, .config = web_config,
       .spotters = web_spotters, .spots = web_spots, .skimsrv = web_skimsrv, .wspr = web_wspr,
-      .ft8 = web_ft8, .js8 = web_js8, .jtty = web_jtty,
+      .ft8 = web_ft8, .js8 = web_js8, .jtty = web_jtty, .voacap = web_voacap,
       .config_post = web_config_post, .config_import = web_config_import,
       .restart = web_restart, .rollback = web_rollback,
       .deepcw = web_deepcw,
@@ -4686,6 +4725,7 @@ int main(int argc, char **argv) {
   g_clear_pointer(&h->ft8, skim_hd_ft8_free);        /* … before the feed it spots to */
   g_clear_pointer(&h->js8, skim_hd_js8_free);
   g_clear_pointer(&h->jtty, skim_hd_jtty_free);
+  g_clear_pointer(&h->voacap, skim_hd_voacap_free);
   g_clear_pointer(&h->pskr, skim_pskr_free);         /* … and what waits, sent once */
   g_clear_pointer(&h->wf, skim_hd_waterfall_free);   /* nothing pushes into it */
   g_clear_pointer(&h->vis, skim_hd_visitors_free);   /* the open visits logged */

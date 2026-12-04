@@ -145,6 +145,14 @@ static const char DEFAULT_CONFIG[] =
   "# decodes as well a little slower. The switches are root's: once, as root,\n"
   "# Settings → System → CPU (or --install-service) gives this user the right\n"
   "#turbo=off\n#max_mhz=\n"
+  "\n[voacap]\n# the VOACAP propagation prediction beside what is heard: a layer of the\n"
+  "# web page's map and a day's wheel for each DXCC (needs the system's voacapl:\n"
+  "# sudo apt install voacapl, and [station] locator). From every DXCC to this\n"
+  "# station: their power (W) and antenna gain plus ours (dBi), our site's noise\n"
+  "# (residential, rural, quiet, noisy, or -dBW at 3 MHz), the lowest take-off\n"
+  "# angle, the SNR a CW signal needs (dB in 1 Hz); ssn empty = NOAA SWPC's\n"
+  "# predicted sunspot number for the month (fetched once a month)\n"
+  "enabled=true\n#power_w=100\n#gain_dbi=0\n#noise=residential\n#min_angle=3\n#req_snr=24\n#ssn=\n"
   "\n[thermal]\n# the thermal guard: while the hottest CPU sensor, averaged over\n"
   "# average_min minutes, is over limit_c now and for 3 of the last 5 minutes\n"
   "# (a dip under it does not start the count again), the band with the\n"
@@ -1360,6 +1368,40 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
   }
 
   {
+    /* [voacap] (voacap.h) */
+    if (!opt_bool(kf, "voacap", "enabled", TRUE, &h->voacap, path, error) ||
+        !opt_num(kf, "voacap", "power_w", 100, 1, 1500000, FALSE, &h->voacap_power_w, path, error) ||
+        !opt_num(kf, "voacap", "gain_dbi", 0, -20, 30, FALSE, &h->voacap_gain_dbi, path, error) ||
+        !opt_num(kf, "voacap", "min_angle", 3, 0.1, 40, FALSE, &h->voacap_min_angle, path, error) ||
+        !opt_num(kf, "voacap", "req_snr", 24, -30, 99, FALSE, &h->voacap_req_snr, path, error) ||
+        !opt_num(kf, "voacap", "ssn", -1, 0, 300, FALSE, &h->voacap_ssn, path, error)) {
+      return FALSE;
+    }
+    /* the site's noise: VOACAP's names (its -dBW at 3 MHz), or the number */
+    static const struct { const char *name; double dbw; } NOISE[] = {
+      { "noisy", 140 }, { "residential", 145 }, { "rural", 150 }, { "quiet", 153 },
+    };
+    h->voacap_noise = 145;
+    if (given(kf, "voacap", "noise", NULL)) {
+      char *t = g_key_file_get_string(kf, "voacap", "noise", NULL);
+      g_strstrip(t);
+      gboolean ok_n = FALSE;
+      for (guint i = 0; i < G_N_ELEMENTS(NOISE); i++) {
+        if (!g_ascii_strcasecmp(t, NOISE[i].name)) { h->voacap_noise = NOISE[i].dbw; ok_n = TRUE; }
+      }
+      if (!ok_n) {
+        char *end = NULL;
+        const double x = fabs(g_ascii_strtod(t, &end));
+        ok_n = end != t && !*end && x >= 100 && x <= 200;
+        if (ok_n) { h->voacap_noise = x; }
+      }
+      if (!ok_n) { bad(error, path, "[voacap] noise \"%s\": noisy, residential, rural, quiet, or -dBW at 3 MHz (100 to 200)", t); }
+      g_free(t);
+      if (!ok_n) { return FALSE; }
+    }
+  }
+
+  {
     /* [idle] (governor.h) */
     double after, every, len;
     if (!opt_bool(kf, "idle", "enabled", FALSE, &h->idle, path, error) ||
@@ -2035,6 +2077,8 @@ const char *const SKIM_HD_EDITABLE[] = {
   "status.console_s", "status.http_port",
   "record.enabled", "record.bands", "record.minutes", "record.dir", "record.start_utc",
   "archive.dir", "visitors.login", "visitors.free_from", "cpu.turbo", "cpu.max_mhz",
+  "voacap.enabled", "voacap.power_w", "voacap.gain_dbi", "voacap.noise", "voacap.min_angle", "voacap.req_snr",
+  "voacap.ssn",
   "thermal.enabled", "thermal.limit_c", "thermal.average_min",
   "thermal.restore_margin_c", "thermal.probe_every_min", "thermal.probe_min", "thermal.fpga_limit_c",
   "idle.enabled", "idle.after_min", "idle.probe_every_min", "idle.probe_min",

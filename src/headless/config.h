@@ -359,6 +359,14 @@ typedef struct {
   /* [cpu] (cpu_ctl.h): set at the start, nothing put back */
   int              cpu_turbo;         /* -1 leave as it is, 0 off, 1 on       */
   int              cpu_max_mhz;       /* -1 leave, 0 the CPU's own top, MHz   */
+  /* [voacap] (voacap.h): the propagation prediction beside what is heard */
+  gboolean         voacap;
+  double           voacap_power_w;    /* the stations heard: their power, W  */
+  double           voacap_gain_dbi;   /* their antenna's gain plus ours, dBi */
+  double           voacap_noise;      /* our man-made noise at 3 MHz, −dBW   */
+  double           voacap_min_angle;  /* degrees                             */
+  double           voacap_req_snr;    /* dB in 1 Hz                          */
+  double           voacap_ssn;        /* < 0 = NOAA's for the month          */
   /* [thermal] (governor.h) */
   gboolean         thermal;
   double           thermal_limit_c;   /* 0 = the sensor's critical − 15 °C   */

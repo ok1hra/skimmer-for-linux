@@ -17,11 +17,12 @@
 
 #define RES "/ionospotter/web/map/"
 
-typedef struct { char *prefix, *name, *also; } Dxcc;
+typedef struct { char *prefix, *name, *also; double lat, lon; } Dxcc;
 
 static GHashTable *pfx;      /* prefix → Dxcc (the first label of a prefix) */
 static GHashTable *alias;    /* alias prefix → canonical prefix             */
 static guint alias_max;      /* the longest alias prefix                    */
+static GPtrArray *order;     /* the Dxcc in the labels' order (skim_hd_dxcc_nth) */
 
 /* Other names a DXCC goes by, for the bad-calls filter's country names. */
 static const struct { const char *prefix, *also; } ALSO[] = {
@@ -47,15 +48,21 @@ static void load_labels(void) {
   const char *end = p ? strstr(p, "];") : NULL;
   if (p && end) {
     char *sect = g_strndup(p, (gsize)(end - p));
-    GRegex *re = g_regex_new("\\[-?\\d+,-?\\d+,\"([^\"]+)\",-?\\d+,\"([^\"]*)\"\\]", 0, 0, NULL);
+    GRegex *re = g_regex_new("\\[(-?\\d+),(-?\\d+),\"([^\"]+)\",-?\\d+,\"([^\"]*)\"\\]", 0, 0, NULL);
     GMatchInfo *mi = NULL;
     g_regex_match(re, sect, 0, &mi);
     while (g_match_info_matches(mi)) {
-      char *pf = g_match_info_fetch(mi, 1);
+      char *pf = g_match_info_fetch(mi, 3);
       if (!g_hash_table_contains(pfx, pf)) {
         Dxcc *d = g_new0(Dxcc, 1);
         d->prefix = pf;
-        d->name = g_match_info_fetch(mi, 2);
+        d->name = g_match_info_fetch(mi, 4);
+        char *la = g_match_info_fetch(mi, 1), *lo = g_match_info_fetch(mi, 2);
+        d->lat = g_ascii_strtod(la, NULL) / 100.0;       /* the label's point, as map.js */
+        d->lon = g_ascii_strtod(lo, NULL) / 100.0;
+        g_free(la);
+        g_free(lo);
+        g_ptr_array_add(order, d);
         for (guint i = 0; i < G_N_ELEMENTS(ALSO); i++) {
           if (strcmp(ALSO[i].prefix, pf) == 0) { d->also = g_strdup(ALSO[i].also); }
         }
@@ -105,10 +112,16 @@ static void load_aliases(void) {
 static gpointer load(gpointer unused) {
   (void)unused;
   pfx = g_hash_table_new(g_str_hash, g_str_equal);
+  order = g_ptr_array_new();
   alias = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
   load_labels();
   load_aliases();
   return NULL;
+}
+
+static void load_once(void) {
+  static GOnce once = G_ONCE_INIT;
+  g_once(&once, load, NULL);
 }
 
 static gboolean starts(const char *s, const char *p) { return strncmp(s, p, strlen(p)) == 0; }
@@ -166,8 +179,7 @@ static const Dxcc *by_prefix(const char *cand) {
 }
 
 static const Dxcc *locate(const char *call) {
-  static GOnce once = G_ONCE_INIT;
-  g_once(&once, load, NULL);
+  load_once();
   if (!g_hash_table_size(pfx)) { return NULL; }
   char *up = g_ascii_strup(call, -1);
   char **parts = g_strsplit(up, "/", -1);
@@ -203,6 +215,22 @@ gboolean skim_hd_dxcc_find(const char *call, const char **prefix, const char **n
   if (prefix) { *prefix = d ? d->prefix : NULL; }
   if (name) { *name = d ? d->name : NULL; }
   return d != NULL;
+}
+
+guint skim_hd_dxcc_count(void) {
+  load_once();
+  return order->len;
+}
+
+gboolean skim_hd_dxcc_nth(guint i, const char **prefix, const char **name, double *lat, double *lon) {
+  load_once();
+  if (i >= order->len) { return FALSE; }
+  const Dxcc *d = g_ptr_array_index(order, i);
+  if (prefix) { *prefix = d->prefix; }
+  if (name) { *name = d->name; }
+  if (lat) { *lat = d->lat; }
+  if (lon) { *lon = d->lon; }
+  return TRUE;
 }
 
 static gboolean has_caseless(const char *hay, const char *needle_upper) {

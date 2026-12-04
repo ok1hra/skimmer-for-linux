@@ -556,6 +556,17 @@ here; what was done and why is in git.
   It and the RTTY palette close each other (`apal`/`openAudioPal` in
   waterfall.js). Gate `cw-palette-net` (needs node): JS vs the C kernel's
   plain-array encoder, |Δp| ≤ 1e-4, the same text (`ionospotter-dcw4-ref`).
+- **VOACAP** (2026-12-04, Dan; `[voacap]`, default on; `src/headless/voacap.c`,
+  `docs/VOACAP.md`): the system's voacapl (Debian `voacapl`, install.sh
+  installs it — not built in) from every DXCC point of the map to
+  `[station] locator`, 24 h × 160–10 m, method 30, isotropic, 100 W, CW 24 dB
+  in 1 Hz; NOAA SWPC's predicted SSN of the month (`ssn.json`; NOAA out of
+  reach: the kept one, else `data/swpc-predicted-solar-cycle.json` built in —
+  works offline from the first start; or `[voacap] ssn`); once a day, 5 s, kept in `<state>/voacap/pred.bin`. The page: the
+  map's VOACAP layer (band, UTC hour now or a slider; one at a time with HEAT),
+  an icon after a DX cluster call → its DXCC's wheel (`web/voacap.js`), Settings →
+  System → Propagation. `/api/voacap`, status.json `voacap`; gate `voacap`
+  (runs skipped without voacapl). Needs a live check.
 - **The spot archive** (`[archive] dir=`, `src/headless/archive.c`): every
   spot the feed tap sees, a gzip file a UTC day (`YYYYMMDD-spots.gz`, TSV),
   one more gzip member a minute from the main loop; a refused disk keeps
@@ -847,7 +858,9 @@ the AppImage in debian:12, smoke-tests it in a clean debian:12 and attaches
 it to the curated release instead of an empty one. Release titles carry no
 epithet: "IonoSpotter 0.7.0", tag message "release: v0.7.0". A new
 pinned download (linuxdeploy, ONNX Runtime) = new URL + sha256 in
-`packaging/appimage/build.sh`. After CI attached the AppImage, Dan signs the
+`packaging/appimage/build.sh`. Before tagging, `tools/update-ssn.sh` renews
+the built-in NOAA sunspot prediction (`data/`, VOACAP offline) — commit it
+with the release. After CI attached the AppImage, Dan signs the
 attached file with the release key (minisign, its own password on it; never
 on GitHub or CI, never readable by a user that runs IonoSpotter) and
 uploads the `.minisig` (README "Making a release"); without it every

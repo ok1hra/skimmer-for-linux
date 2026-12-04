@@ -9,6 +9,8 @@
 #   1. installs the system libraries the AppImage takes from the system
 #      (GLib, libsoup 3, libcurl, OpenSSL — their security fixes then come
 #      with apt) and fuse3, minisign, curl, ca-certificates — with sudo;
+#      and voacapl (VOACAP, the propagation prediction on the page) where
+#      the system's apt has it;
 #   2. downloads the latest release's AppImage to ~/ionospotter/
 #      (ionospotter-x86_64.AppImage), checks its sha256 against the release
 #      and its minisign signature against the key below;
@@ -70,6 +72,7 @@ say "the system's libraries (apt)"
 $SUDO apt-get update -qq
 PKGS=("$(pkg libglib2.0-0)" libsoup-3.0-0 "$(pkg libcurl4)" "$(pkg libssl3)" fuse3 ca-certificates curl)
 apt-cache show minisign >/dev/null 2>&1 && PKGS+=(minisign)
+apt-cache show voacapl >/dev/null 2>&1 && PKGS+=(voacapl)     # [voacap]: the page's prediction
 echo "    ${PKGS[*]}"
 $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${PKGS[@]}" >/dev/null
 [[ -n $DEPS_ONLY ]] && { say "done (--deps-only)"; exit 0; }
