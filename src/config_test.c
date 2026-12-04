@@ -305,6 +305,24 @@ int main(void) {
           c.rec_minutes == 10 && strcmp(c.rec_dir, "/var/tmp/ionospotter-iq") == 0);
     check("no rtty= in [feed]: RTTY on the feed", ok && c.feed_rtty);
     skim_hd_config_clear(&c);
+    /* each tile's switch (2026-12-04): off keeps the values, without the key as before */
+    check("switches off: no seats, no archive, no filters, no hub or peers, a quiet console",
+          parse(&c, "[bands]\n20m=14045500\n[access]\nenabled=false\nper_ip=3\n"
+                    "[archive]\nenabled=false\ndir=/tmp/a\n[filter]\ncall_enabled=false\ncall=OK\nmycall=true\n"
+                    "bad_enabled=false\nbad=UA9\ngood_enabled=false\ngood=OK1ABC\n"
+                    "[hub]\nenabled=false\n[peers]\nenabled=false\nhosts=pc2\n[status]\nconsole=false\nconsole_s=5\n", NULL) &&
+          c.access_per_ip == 0 && c.access_users == 0 && !c.archive_dir && !c.filter_call && !c.filter_mycall &&
+          !c.filter_bad && !c.good_on && !c.good_calls && c.hub_port == 0 && !c.peers[0] && c.console_s == 0);
+    skim_hd_config_clear(&c);
+    check("without the switches: as before (seats 1/20, the archive while dir, the hub, console default)",
+          parse(&c, "[bands]\n20m=14045500\n[archive]\ndir=/tmp/a\n[filter]\nbad=UA9\n[peers]\nhosts=pc2\n", NULL) &&
+          c.access_per_ip == 1 && c.access_users == 20 && c.archive_dir && strcmp(c.archive_dir, "/tmp/a") == 0 &&
+          c.filter_bad && c.good_on && c.hub_port == SKIM_HD_HUB_PORT && c.peers[0] && c.console_s == -1);
+    skim_hd_config_clear(&c);
+    check("the archive on without a directory: ~/ionospotter-spots; the console on with 0 s: the default",
+          parse(&c, "[bands]\n20m=14045500\n[archive]\nenabled=true\n[status]\nconsole=true\nconsole_s=0\n", NULL) &&
+          c.archive_dir && g_str_has_suffix(c.archive_dir, "/ionospotter-spots") && c.console_s == -1);
+    skim_hd_config_clear(&c);
     check("[feed] rtty=false keeps the feed CW only",
           parse(&c, "[bands]\n20m=14045500 cw,rtty\n[feed]\nrtty=false\n", NULL) &&
           !c.feed_rtty && c.band[0].rtty);

@@ -1163,6 +1163,14 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
       return bad(error, path, "[hub] port: 0 (off) to 65535");
     }
   }
+  /* each tile its switch (Dan, 2026-12-04: "není zřejmé, jak se zapíná"):
+   * off keeps the values below it; without the key, as before */
+  {
+    gboolean on = h->hub_port != 0;
+    if (!opt_bool(kf, "hub", "enabled", on, &on, path, error)) { return FALSE; }
+    if (!on) { h->hub_port = 0; }
+    else if (!h->hub_port) { h->hub_port = SKIM_HD_HUB_PORT; }
+  }
   {
     char *av = g_key_file_get_string(kf, "hub", "allow", NULL);
     GPtrArray *al = g_ptr_array_new();
@@ -1198,6 +1206,12 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     }
     g_strfreev(pp);
     g_free(pv);
+    gboolean on = pl->len > 0;
+    if (!opt_bool(kf, "peers", "enabled", on, &on, path, error)) {
+      g_ptr_array_free(pl, TRUE);
+      return FALSE;
+    }
+    if (!on) { g_ptr_array_set_size(pl, 0); }
     g_ptr_array_add(pl, NULL);
     h->peers = (char **)g_ptr_array_free(pl, FALSE);
   }
@@ -1205,7 +1219,16 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
   {
     /* [archive] dir: ~/ = the home, relative = next to this file */
     char *ad = g_key_file_get_string(kf, "archive", "dir", NULL);
-    if (ad && g_strstrip(ad)[0]) {
+    gboolean on = ad && g_strstrip(ad)[0];
+    if (!opt_bool(kf, "archive", "enabled", on, &on, path, error)) {
+      g_free(ad);
+      return FALSE;
+    }
+    if (on && !(ad && ad[0])) {                        /* on without a directory: the default one */
+      g_free(ad);
+      ad = g_strdup("~/ionospotter-spots");
+    }
+    if (on && ad && ad[0]) {
       if (g_str_has_prefix(ad, "~/") || strcmp(ad, "~") == 0) {
         h->archive_dir = g_build_filename(g_get_home_dir(), ad + 1, NULL);
       } else if (g_path_is_absolute(ad)) {
@@ -1329,6 +1352,26 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
       if (!h->filter_bad_pfx && !h->filter_bad_name) { g_clear_pointer(&h->filter_bad, g_free); }
     }
     g_free(bv);
+    /* the three filters' switches: off = as if empty (the values kept) */
+    gboolean con = h->filter_call || h->filter_mycall, bon = h->filter_bad != NULL;
+    h->good_on = TRUE;                                 /* empty = nothing added anyway */
+    if (!opt_bool(kf, "filter", "call_enabled", con, &con, path, error) ||
+        !opt_bool(kf, "filter", "bad_enabled", bon, &bon, path, error) ||
+        !opt_bool(kf, "filter", "good_enabled", TRUE, &h->good_on, path, error)) {
+      return FALSE;
+    }
+    if (!con) {
+      g_clear_pointer(&h->filter_call, g_free);
+      g_clear_pointer(&h->filter_up, g_free);
+      g_clear_pointer(&h->filter_re, g_regex_unref);
+      h->filter_mycall = FALSE;
+    }
+    if (!bon) {
+      g_clear_pointer(&h->filter_bad, g_free);
+      g_clear_pointer(&h->filter_bad_pfx, g_strfreev);
+      g_clear_pointer(&h->filter_bad_name, g_strfreev);
+    }
+    if (!h->good_on) { g_clear_pointer(&h->good_calls, g_strfreev); }
   }
 
   {
@@ -1639,6 +1682,13 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
 
   h->console_s = given(kf, "status", "console_s", NULL)
                      ? g_key_file_get_integer(kf, "status", "console_s", NULL) : -1;
+  {
+    /* [status] console: the line on the terminal on or off (console_s kept) */
+    gboolean on = h->console_s != 0;
+    if (!opt_bool(kf, "status", "console", on, &on, path, error)) { return FALSE; }
+    if (!on) { h->console_s = 0; }
+    else if (h->console_s == 0) { h->console_s = -1; }
+  }
   h->http_port = given(kf, "status", "http_port", NULL)
                      ? g_key_file_get_integer(kf, "status", "http_port", NULL) : -1;
 
@@ -1702,6 +1752,10 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
         !opt_num(kf, "access", "busy_min", 5, 0, 10080, TRUE, &bm, path, error)) {
       return FALSE;
     }
+    /* enabled=false: no seats at all (the numbers kept) */
+    gboolean on = TRUE;
+    if (!opt_bool(kf, "access", "enabled", TRUE, &on, path, error)) { return FALSE; }
+    if (!on) { pi = us = mm = bm = 0; }
     h->access_per_ip = (guint)pi;
     h->access_users = (guint)us;
     h->access_max_min = (guint)mm;
@@ -2128,18 +2182,19 @@ const char *const SKIM_HD_EDITABLE[] = {
   "feed.call", "feed.port", "feed.rtty", "feed.address", "page.banner_text",
   "feed.telnet", "feed.rbn", "feed.pskreporter", "feed.wsprnet", "feed.archive",
   "rbn.enabled", "rbn.port", "rbn.delay_s",
-  "peers.hosts", "hub.name", "hub.port", "station.locator",
-  "status.console_s", "status.http_port",
+  "peers.enabled", "peers.hosts", "hub.enabled", "hub.name", "hub.port", "station.locator",
+  "status.console", "status.console_s", "status.http_port",
   "record.enabled", "record.bands", "record.minutes", "record.dir", "record.start_utc",
   "datalog.enabled", "datalog.dir", "datalog.what", "datalog.rbn",
-  "archive.dir", "visitors.login", "visitors.free_from",
-  "access.per_ip", "access.users", "access.max_min", "access.busy_min", "cpu.turbo", "cpu.max_mhz",
+  "archive.enabled", "archive.dir", "visitors.login", "visitors.free_from",
+  "access.enabled", "access.per_ip", "access.users", "access.max_min", "access.busy_min", "cpu.turbo", "cpu.max_mhz",
   "voacap.enabled", "voacap.power_w", "voacap.gain_dbi", "voacap.noise", "voacap.min_angle", "voacap.req_snr",
   "voacap.ssn",
   "thermal.enabled", "thermal.limit_c", "thermal.average_min",
   "thermal.restore_margin_c", "thermal.probe_every_min", "thermal.probe_min", "thermal.fpga_limit_c",
   "idle.enabled", "idle.after_min", "idle.probe_every_min", "idle.probe_min",
-  "filter.call", "filter.regex", "filter.mycall", "filter.mycall_diff", "filter.bad", "filter.good",
+  "filter.call_enabled", "filter.call", "filter.regex", "filter.mycall", "filter.mycall_diff",
+  "filter.bad_enabled", "filter.bad", "filter.good_enabled", "filter.good",
   "rtty_palette.open_on_spot", "rtty_palette.bandwidth", "rtty_palette.autotune", "rtty_palette.afc",
   "rtty_palette.afc_max_hz", "rtty_palette.afc_rate", "rtty_palette.reverse", "rtty_palette.usos",
   "rtty_palette.squelch_db", "rtty_palette.second_decoder", "rtty_palette.clean", "rtty_palette.sound",

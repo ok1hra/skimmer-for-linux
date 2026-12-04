@@ -2891,7 +2891,7 @@ function goodShow(j, err) {
   if (!el) return;
   if (err) { el.innerHTML = `<span class="bad">${esc(err)}</span>`; return; }
   if (!j) return;
-  el.textContent = `${j.file ? `the file: ${fmt(j.file)} calls` : 'no file'} · the list: ${fmt(j.list)} · ` +
+  el.textContent = `${j.on === false ? 'off — ' : ''}${j.file ? `the file: ${fmt(j.file)} calls` : 'no file'} · the list: ${fmt(j.list)} · ` +
     `the database: ${fmt(j.dict)} calls`;
   $('#good-remove').hidden = !j.file;
 }
@@ -2927,6 +2927,20 @@ on('#filter-clear', 'click', () => {
   filterCheck();
 });
 
+// a tile with its own switch (data-tile): its other fields dimmed while it is off
+function tileSwitches() {
+  for (const sw of document.querySelectorAll('#settings input[data-tile]')) {
+    const lab = sw.closest('label');
+    if (lab) lab.classList.add('tile-sw');
+    sw.closest('fieldset').classList.toggle('tile-off', !sw.checked);
+  }
+}
+on('#settings', 'change', (e) => { if (e.target.matches && e.target.matches('input[data-tile]')) tileSwitches(); });
+// the console switched on over a 0 of before: the default seconds
+on('[name="status.console"]', 'change', (e) => {
+  const sec = $('[name="status.console_s"]');
+  if (e.target.checked && sec && sec.value.trim() === '0') sec.value = '';
+});
 function fillSettings(d) {
   cfg.data = d;
   setDirty(false);
@@ -2951,6 +2965,18 @@ function fillSettings(d) {
   if (f.elements['record.enabled'] && !d.values['record.enabled']) {
     f.elements['record.enabled'].checked = !!String(d.values['record.bands'] || '').trim();
   }
+  // each tile's switch (Dan, 2026-12-04) without its key: as config.c reads the file of before
+  const has = (k) => !!String(d.values[k] || '').trim();
+  const DERIVED = {
+    'archive.enabled': () => has('archive.dir'),
+    'filter.call_enabled': () => has('filter.call') || ['true', '1'].includes(d.values['filter.mycall']),
+    'filter.bad_enabled': () => has('filter.bad'),
+    'peers.enabled': () => has('peers.hosts'),
+    'hub.enabled': () => String(d.values['hub.port'] || '').trim() !== '0',
+    'status.console': () => String(d.values['status.console_s'] || '').trim() !== '0',
+  };
+  for (const [k, fn] of Object.entries(DERIVED)) if (f.elements[k] && !d.values[k]) f.elements[k].checked = fn();
+  tileSwitches();
   for (const inp of upperFields()) inp.value = inp.value.toUpperCase();
   for (const [t] of ROUTE_TO) {                       // the keys of before taken over (config.c)
     const inp = f.elements[`feed.${t}`];

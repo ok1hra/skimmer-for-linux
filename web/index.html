@@ -643,11 +643,12 @@
           </fieldset>
           <fieldset class="adv">
             <legend>Spot archive</legend>
+            <label class="check"><input type="checkbox" name="archive.enabled" data-tile> keep every spot on disk</label>
             <label>Directory <input name="archive.dir" placeholder="off — e.g. ~/ionospotter-spots" spellcheck="false" autocomplete="off">
               <small>every spot the feed sends is kept here, a gzip file a UTC day: <code>YYYYMMDD-spots.gz</code>
               (<code>zcat</code> or <code>zless</code> reads it), a tab-separated line a spot — time, kHz, call,
-              mode, dB, WPM/baud, band, source. Written once a minute. Empty = off; <code>~/</code> = the home of
-              the user IonoSpotter runs as</small></label>
+              mode, dB, WPM/baud, band, source. Written once a minute. Empty = <code>~/ionospotter-spots</code>;
+              <code>~/</code> = the home of the user IonoSpotter runs as</small></label>
             <div class="arch" id="archive-state"></div>
           </fieldset>
         </div>
@@ -656,6 +657,7 @@
         <div class="set-grid">
           <fieldset class="adv">
             <legend>Callsign filter</legend>
+            <label class="check"><input type="checkbox" name="filter.call_enabled" data-tile> pass only the calls that match, drop my own busts</label>
             <label>DX filter <input name="filter.call" id="filter-call" placeholder="Callsign, text, or regex" spellcheck="false" autocomplete="off">
               <small class="bad" id="filter-bad" hidden>not a valid regular expression</small></label>
             <div class="filter-row">
@@ -682,6 +684,7 @@
           </fieldset>
           <fieldset>
             <legend>Bad calls</legend>
+            <label class="check"><input type="checkbox" name="filter.bad_enabled" data-tile> drop these calls</label>
             <label>Bad calls <input name="filter.bad" id="filter-bad-calls" placeholder="e.g. UA9, OK1ABC, 3B8" spellcheck="false" autocomplete="off">
               <small class="bad" id="filter-bad-calls-bad" hidden>only letters, digits and / in a prefix or a call</small></label>
             <small class="note-s">Prefixes or whole calls, separated by commas, any case. A prefix drops every call
@@ -692,6 +695,7 @@
           </fieldset>
           <fieldset>
             <legend>Good calls</legend>
+            <label class="check"><input type="checkbox" name="filter.good_enabled" data-tile data-default="true"> add these calls to the call database</label>
             <label>Good calls <input name="filter.good" id="filter-good" class="upper" placeholder="e.g. OK1HRA OK1BR 9A1A" spellcheck="false" autocomplete="off" autocapitalize="characters">
               <small class="bad" id="filter-good-bad" hidden>only callsigns (letters, digits, /), separated by spaces or commas</small></label>
             <div class="filter-row">
@@ -712,21 +716,25 @@
         <div class="set-grid">
           <fieldset class="adv">
             <legend>Other spotters: workers and peers</legend>
+            <label class="check"><input type="checkbox" name="hub.enabled" data-default="true"> a hub: other PCs (workers) decode bands of this radio</label>
             <label>Name on the LAN <input name="hub.name" placeholder="host name">
               <small>how other spotters list this one (Spotters on the LAN, below); a worker asks its hub for bands under it</small></label>
             <label>Hub port <input name="hub.port" inputmode="numeric" placeholder="7380">
-              <small>workers connect here for the bands Bands → decoded by names after them; 0 = no hub</small></label>
+              <small>workers connect here for the bands Bands → decoded by names after them</small></label>
+            <label class="check"><input type="checkbox" name="peers.enabled"> take the spots of other spotters' feeds</label>
             <label class="wide">Their feeds <input name="peers.hosts" placeholder="192.168.1.30, pc2:7300">
               <small>telnet feeds of other spotters (ours or CW Skimmer Server), host or host:port; their CQ spots go out
               on this feed and to the RBN under this call, duplicates dropped — fine for skimmers on this station's antennas,
               not for someone else's</small></label>
           </fieldset>
           <fieldset class="adv">
-            <legend>Status</legend>
-            <label>Console every <input name="status.console_s" inputmode="numeric" placeholder="10">
-              <small>seconds, 0 = quiet; always off as a service</small></label>
+            <legend>Web port and console</legend>
             <label>Web port <input name="status.http_port" inputmode="numeric" placeholder="8073">
-              <small>this page moves with it</small></label>
+              <small>the port of this web page (http://this-pc:8073); after Save the page moves to the new one</small></label>
+            <label class="check"><input type="checkbox" name="status.console" data-default="true"> a status line on the terminal</label>
+            <label>Every <input name="status.console_s" inputmode="numeric" placeholder="10">
+              <small>seconds — only when IonoSpotter is started by hand in a terminal (the bands, spots, CPU); as a
+              service it is never printed (the log: Log tab, journalctl)</small></label>
           </fieldset>
           <fieldset>
             <legend>The page</legend>
@@ -748,6 +756,7 @@
           </fieldset>
           <fieldset>
             <legend>Access</legend>
+            <label class="check"><input type="checkbox" name="access.enabled" data-tile data-default="true"> limit the visitors from outside</label>
             <small>How many windows of this page visitors from outside may hold at once — the manager and the addresses
               in Free from are never counted. A visitor turned away sees why, and the page tries again by itself.</small>
             <label>From one address <input name="access.per_ip" inputmode="numeric" placeholder="1">

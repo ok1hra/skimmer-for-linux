@@ -2621,6 +2621,7 @@ static void good_apply(Hd *h) {
   g_file_get_contents(p, &text, NULL, NULL);
   GPtrArray *all = good_file_calls(text);
   h->good_file_n = all->len;
+  if (!h->cfg.good_on) { g_ptr_array_set_size(all, 0); }   /* off: the file kept, not taken */
   h->good_list_n = h->cfg.good_calls ? g_strv_length(h->cfg.good_calls) : 0;
   for (char **c = h->cfg.good_calls; c && *c; c++) { g_ptr_array_add(all, g_strdup(*c)); }
   g_ptr_array_add(all, NULL);
@@ -2635,8 +2636,8 @@ static void good_apply(Hd *h) {
 }
 
 static char *good_json(Hd *h) {
-  return g_strdup_printf("{\"list\":%u,\"file\":%u,\"dict\":%u}", h->good_list_n, h->good_file_n,
-                         skim_callsign_dict_size());
+  return g_strdup_printf("{\"list\":%u,\"file\":%u,\"dict\":%u,\"on\":%s}", h->good_list_n, h->good_file_n,
+                         skim_callsign_dict_size(), h->cfg.good_on ? "true" : "false");
 }
 
 /* GET /api/goodcalls (managers): how many from the list, the file, and the

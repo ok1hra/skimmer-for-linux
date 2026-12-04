@@ -357,6 +357,15 @@ here; what was done and why is in git.
   dial's window in the waterfall's left half and the palette in its right
   (`ft8Focus(d, true)`, `Wf.rightHalf`); the WSPR palette
   (`web/wspr-palette.js`) lists `/api/wspr?dial=&since=` (3 h) as WSJT-X.
+- **Each tile its switch** (2026-12-04, Dan: "není zřejmé, jak se zapíná"):
+  `[access] enabled` (default on; off = no seats), `[archive] enabled` (on
+  without a dir = `~/ionospotter-spots`), `[filter] call_enabled` (the DX
+  filter and my call's busts), `bad_enabled`, `good_enabled` (the list and
+  the file), `[hub] enabled`, `[peers] enabled`, `[status] console` (the
+  terminal's line; the tile is "Web port and console"). Off keeps the values;
+  without the key each reads as before (on while its value says so —
+  config.c and the page's `DERIVED` in fillSettings, as `[record] enabled`);
+  a tile off is dimmed (`data-tile`, `tileSwitches`). Gate `config`.
 - **Settings for a newcomer** (v0.9.1, 2026-11-27, Dan's picks A B C E G H
   I of a novice review): class `adv` marks the expert settings, hidden
   until "advanced settings" (`advApply`, localStorage `skadv`; hidden ones

@@ -402,6 +402,7 @@ typedef struct {
   char            *filter_bad;        /* bad calls as written; NULL = none   */
   char           **filter_bad_pfx;    /* … the prefixes and calls, upper     */
   char           **filter_bad_name;   /* … the country names, upper          */
+  gboolean         good_on;           /* [filter] good_enabled: the list and the file */
   char           **good_calls;        /* [filter] good: calls expected right,
                                        * added to MASTER.SCP (upper); NULL    */
   /* [rtty_palette] (the web page only) */
