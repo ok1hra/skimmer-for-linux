@@ -136,6 +136,23 @@ async function bannerLoad() {
   } catch (e) { banner.d = null; }
   bannerShow();
 }
+// the page's words: the first line a title, the lines after it smaller
+// (Dan, 2026-12-04); text nodes only — the words are the manager's, not HTML
+function bannerWords(el, text) {
+  el.textContent = '';
+  const t = String(text).replace(/^\s+|\s+$/g, '');
+  if (!t) return;
+  const nl = t.indexOf('\n'), head = document.createElement('span'), rest = t.slice(nl + 1).replace(/^\s+/, '');
+  head.className = 'bw-title';
+  head.textContent = nl < 0 ? t : t.slice(0, nl);
+  el.appendChild(head);
+  if (nl >= 0 && rest) {
+    const r = document.createElement('span');
+    r.className = 'bw-rest';
+    r.textContent = rest;
+    el.appendChild(r);
+  }
+}
 function bannerShow() {
   const d = banner.d, url = d ? `url("banner.img?v=${Number(d.v) || 0}")` : 'none';
   for (const el of [$('#banner'), $('#signin'), $('#offline'), $('#bn-prev')]) {
@@ -157,8 +174,8 @@ function bannerShow() {
   }
   $('#signin').classList.toggle('pic', !!d);
   $('#offline').classList.toggle('pic', !!d);
-  $('#banner-text').textContent = (d && d.text) || '';
-  $('#signin-words').textContent = (d && d.text) || '';
+  bannerWords($('#banner-text'), (d && d.text) || '');
+  bannerWords($('#signin-words'), (d && d.text) || '');
   $('#signin-words').hidden = !(d && d.text);
   $('#banner').hidden = !d || banner.folded;
   // the header's arrow stays while unfolded, turned up (Dan, 2026-12-04)
@@ -2096,7 +2113,10 @@ for (const ev of ['input', 'change']) {
 // rate is one for every receiver (the Red Pitaya's), so it sets the list;
 // up to 8 of them are on (its receivers).
 // (the last column, 384 kHz: not CW Skimmer's — a segment of 364 kHz each)
-const SEG_BANDS = [['160m', 1800000, 1, 1, 1, 1], ['80m', 3500000, 2, 1, 1, 1], ['40m', 7000000, 1, 1, 1, 1],
+// 60 m (Dan, 2026-12-04; not in CW Skimmer's list): from 5330 kHz, so the
+// first segment holds WRC-15's 5351.5–5366.5 kHz, its FT8 and WSPR dials
+// and the US channels from 5332 kHz
+const SEG_BANDS = [['160m', 1800000, 1, 1, 1, 1], ['80m', 3500000, 2, 1, 1, 1], ['60m', 5330000, 1, 1, 1, 1], ['40m', 7000000, 1, 1, 1, 1],
   ['30m', 10100000, 1, 1, 1, 1], ['20m', 14000000, 2, 1, 1, 1], ['17m', 18068000, 1, 1, 1, 1], ['15m', 21000000, 2, 1, 1, 1],
   ['12m', 24890000, 1, 1, 1, 1], ['10m', 28000000, 2, 2, 1, 1], ['6m', 50000000, 4, 2, 1, 1]];
 function segments(rate) {
@@ -4071,7 +4091,7 @@ function renderRp(x, g) {
 // filled in. Nothing is saved until the user saves.
 const WZ_STEPS = ['radio', 'ant', 'share', 'stream', 'bands', 'modes', 'station', 'plan'];
 // SKRS, each band as wide as its CW and digital part (docs/FPGA.md "Why"): its rate
-const WZ_FIT = { '160m': 48000, '80m': 192000, '40m': 96000, '30m': 96000, '20m': 192000, '17m': 48000, '15m': 192000,
+const WZ_FIT = { '160m': 48000, '80m': 192000, '60m': 48000, '40m': 96000, '30m': 96000, '20m': 192000, '17m': 48000, '15m': 192000,
   '12m': 48000, '10m': 384000, '6m': 384000 };
 const WZ_BANDS = SEG_BANDS.map((b) => b[0]);
 const WZ_CPU = { cw: 0.13, rtty: 0.075, ft8: 0.12, ft4: 0.08, js8: 0.03, wspr: 0.02, jtty: 0.03 };   // cores a band at 96 kHz, rough
@@ -4195,7 +4215,7 @@ function wzOpen() {
   for (const r of document.querySelectorAll('input[name="wz-stream"]')) r.checked = r.value === (f('rp.stream') === 'skrs' ? 'skrs' : 'p1');
   for (const r of document.querySelectorAll('input[name="wz-skw"]')) r.checked = r.value === (f('rp.stream') !== 'skrs' || on.some((b) => b.rate) ? 'fit' : 'one');
   const names = new Set(on.map((b) => b.name.replace(/-\d+$/, '')));
-  $('#wz-bands').innerHTML = WZ_BANDS.map((n) => `<label><input type="checkbox" value="${n}"${names.size ? (names.has(n) ? ' checked' : '') : n !== '6m' ? ' checked' : ''}> ${n}</label>`).join('');
+  $('#wz-bands').innerHTML = WZ_BANDS.map((n) => `<label><input type="checkbox" value="${n}"${names.size ? (names.has(n) ? ' checked' : '') : n !== '6m' && n !== '60m' ? ' checked' : ''}> ${n}</label>`).join('');
   for (const r of document.querySelectorAll('input[name="wz-rate"]')) r.checked = r.value === String(Number(f('radio.rate')) === 192000 ? 192000 : 96000);
   const any = (k) => !on.length || on.some((b) => b[k]);
   const tips = { cw: 'Morse', rtty: '45.45 Bd', ft8: '15 s cycles', ft4: '7.5 s cycles', js8: 'all 4 speeds', wspr: 'beacons, 2 min', jtty: 'WSJT-X 3.3 keyboard' };

@@ -471,7 +471,8 @@ here; what was done and why is in git.
   the call's DXCC. A blank config value is the default (the
   form sends empty fields; `given()` in config.c). Settings → Bands lists
   the Rate's segments as CW Skimmer has them (45.5/91/182 kHz from each
-  band's low edge, `segments()` in app.js; a second one is `80m-2`), up to
+  band's low edge, `segments()` in app.js; a second one is `80m-2`; 60 m
+  too from 5330 kHz — not CW Skimmer's, 2026-12-04, Dan), up to
   8 on, plus bands of the user's own; off segments with nothing set are no
   [bands] line. *From CW Skimmer* takes SkimSrv's rate and ticked segments
   (`/api/skimsrv`, `skimsrv.c`: its SkimSrv.ini under wine on this PC, the
@@ -492,7 +493,8 @@ here; what was done and why is in git.
   blurred copy, the fold a round ⌃ in the middle of its lower edge), else
   the block diagram (`docs/block-diagram.svg` built in as
   `banner-default.svg` — offline, nothing from GitHub); its words
-  `[page] banner_text` (≤ 600 characters, lines kept as \n). `GET
+  `[page] banner_text` (≤ 600 characters, lines kept as \n; the first line a
+  title, the rest smaller — `bannerWords`, 2026-12-04). `GET
   /api/banner`, `/banner.img` are public (web.c; WEB-SECURITY.md).
 - **The waterfall** (`src/headless/waterfall.c`, `web/waterfall.js`, WS
   `/ws/waterfall`): `rx_iq_cb` pushes every band's IQ, which returns at once
