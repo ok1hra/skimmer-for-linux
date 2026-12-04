@@ -102,7 +102,11 @@ One process replaces both stock servers on the same bitstream.
   `rp-agent` gate runs the real agent against the engine's client on the
   build machine.
 
-## The skimmer's own bitstream (agent 0.6, `docs/FPGA.md`)
+## IonoSpotter's own bitstream (agent 0.6, `docs/FPGA.md`)
+
+Settings → Red Pitaya → Stream calls it **IonoSpotter's own bitstream**
+("Decoder bitstream" until 2026-12-04, Dan); SKRS is the name of its wire
+and of the config's value (`[rp] stream=skrs`), not of the choice.
 
 `fpga/projects/ionospotter_rp_122_88` is a bitstream of our own: 24 slots
 (DDCs) at a rate each, written by DMA into a ring in DDR, every sample
@@ -143,7 +147,7 @@ The statistics (version 9) keep 16 bands and the board's series: FPGA °C
 (peak), its load (managers and the LAN only), Mb/s from each IP (every
 client's, from the agent's tx bytes), the FIFO overflows a minute (both
 instances and the skimmer bitstream's ring overruns; managers and the LAN
-only) and, on the skimmer's bitstream, each input's loudest ADC peak (of
+only) and, on IonoSpotter's own bitstream, each input's loudest ADC peak (of
 the 5-ms windows the statuses sample) and the 5.3-ms windows it clipped in
 (the agent's `clip_n1`/`clip_n2` totals) — from the agent's status every
 10 s while it runs the board; the counters as differences (an agent

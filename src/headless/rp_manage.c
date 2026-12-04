@@ -833,7 +833,7 @@ static gboolean job_install(Job *j, GError **error) {
   set_step(rp, "copying the agent");
   if (!copy_checked(rp, j->host, rp->agent, "ionospotter-rp.new", "the agent", error)) { return FALSE; }
   if (ionospotter_bit) {
-    set_step(rp, "copying the decoder bitstream");
+    set_step(rp, "copying IonoSpotter's own bitstream");
     if (!copy_checked(rp, j->host, rp->bit, "ionospotter_rp_122_88.bit.new", "the bitstream", error)) {
       return FALSE;
     }

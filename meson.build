@@ -734,6 +734,15 @@ ionospotter_ppm_rbn_test = executable('ionospotter-ppm-rbn-test',
 )
 test('ppm-rbn', ionospotter_ppm_rbn_test, timeout : 60)
 
+# The connection's speed (M-Lab ndt7): the parts, and a whole test against a
+# stand-in on 127.0.0.1 (no internet).
+ionospotter_speedtest_test = executable('ionospotter-speedtest-test',
+  ['src/speedtest_test.c', 'src/headless/speedtest.c'],
+  include_directories : [include_directories('src'), engine_inc],
+  dependencies : [glib_dep, gio_dep, soup_dep, m_dep],
+)
+test('speedtest', ionospotter_speedtest_test, timeout : 60)
+
 # The governor: adaptive RTTY's hourly test (and the thermal guard).
 ionospotter_governor_test = executable('ionospotter-governor-test',
   ['src/governor_test.c', 'src/headless/governor.c'],
@@ -838,6 +847,7 @@ headless_sources = files(
   'src/headless/config.c',          # headless.ini, parsed and checked
   'src/headless/schedule.c',        # [schedule]: UTC and sun windows
   'src/headless/ppm_rbn.c',         # the clock's ppm measured against the RBN
+  'src/headless/speedtest.c',       # the connection's speed: M-Lab ndt7
   'src/headless/deepcw_model.c',    # the DeepCW model: check, fetch
   'src/headless/dxcc.c',            # a call's DXCC, from the map's data
   'src/headless/discovery.c',       # instances finding each other on the LAN

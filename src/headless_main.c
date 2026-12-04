@@ -94,6 +94,7 @@
 #include "headless/skimsrv.h"
 #include "headless/rp_manage.h"
 #include "headless/ppm_rbn.h"
+#include "headless/speedtest.h"
 #include "headless/visitors.h"
 #include "headless/manager.h"
 #include "headless/web.h"
@@ -316,6 +317,7 @@ typedef struct {
   GCancellable *dcw_cancel;
   SkimHdRp     *rp;            /* the Red Pitaya over SSH (rp_manage.h)       */
   SkimPpmRbn   *ppm;           /* the clock's ppm against the RBN (ppm_rbn.h) */
+  SkimHdSpeedtest *speedtest;  /* this PC's connection, M-Lab ndt7 (speedtest.h) */
   guint         rp_tick;       /* seconds since its last status read          */
   gboolean      rp_probed;
 } Hd;
@@ -2832,6 +2834,21 @@ static guint8 form_mask(GHashTable *form, const char *k) {
  * the first time) | probe | status | install (take_over, sel_a, sel_b) |
  * uninstall (take_over) | sel (sel_a, sel_b, persist). The job runs on;
  * GET /api/redpitaya follows it. */
+/* GET /api/speedtest: this PC's connection (speedtest.h), managers only. */
+static char *web_speedtest(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
+  (void)q; (void)who; (void)st; (void)type;
+  Hd *h = user;
+  return skim_hd_speedtest_json(h->speedtest);
+}
+/* POST /api/speedtest: a test (M-Lab ndt7, ~25 s), one at a time */
+static char *web_speedtest_post(GHashTable *form, guint *st, gpointer user) {
+  (void)form;
+  Hd *h = user;
+  if (!skim_hd_speedtest_start(h->speedtest, 0)) { return json_error(st, 409, "a test is running"); }
+  g_message("speedtest: measuring the connection with M-Lab's ndt7");
+  return skim_hd_speedtest_json(h->speedtest);
+}
+
 /* GET /api/ppm: the clock against the RBN (ppm_rbn.h), managers only. */
 static char *web_ppm(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
   (void)q; (void)who; (void)st; (void)type;
@@ -4228,6 +4245,11 @@ int main(int argc, char **argv) {
   /* every spot that goes out, whatever made it: the page's map and DXC */
   h->spot_log = skim_hd_spotlog_new(SPOT_KEEP_S, SPOT_MAX);
   h->ppm = skim_ppm_rbn_new();                  /* the clock against the RBN, on request */
+  {                                             /* the connection's speed, on request */
+    char *sd = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
+    h->speedtest = skim_hd_speedtest_new(sd, SKIMMER_VERSION, g_getenv("SKIM_NDT7_LOCATE"));
+    g_free(sd);
+  }
   h->spot_path = g_build_filename(g_get_user_state_dir(), "ionospotter", "spots.tsv", NULL);
   {
     const guint n = skim_hd_spotlog_load(h->spot_log, h->spot_path,
@@ -4469,7 +4491,7 @@ int main(int argc, char **argv) {
      * bitstream has run at 80–84 °C for years) */
     if (c->thermal_fpga_limit_c > 0 && c->source == SKIM_HD_SOURCE_HPSDR_P1 && !c->rp_skrs) {
       g_message("thermal: the Red Pitaya's FPGA guard is off on Pavel Demin's bitstream — pausing a band "
-                "does not cool it there (on the decoder bitstream it switches the band's slots off)");
+                "does not cool it there (on IonoSpotter's own bitstream it switches the band's slots off)");
     }
     if (c->thermal_fpga_limit_c > 0 && c->source == SKIM_HD_SOURCE_HPSDR_P1 && c->rp_skrs) {
       /* the FPGA's guard: the thermal guard alone, on the board's reading
@@ -4706,6 +4728,7 @@ int main(int argc, char **argv) {
       .restart = web_restart, .rollback = web_rollback,
       .deepcw = web_deepcw,
       .goodcalls = web_goodcalls, .goodcalls_post = web_goodcalls_post,
+      .speedtest = web_speedtest, .speedtest_post = web_speedtest_post,
       .v4bench = web_v4bench,
       .update = web_update, .update_post = web_update_post,
       .redpitaya = web_redpitaya, .redpitaya_post = web_redpitaya_post,
@@ -4835,6 +4858,7 @@ int main(int argc, char **argv) {
   g_clear_pointer(&web, skim_hd_web_free);
   g_clear_pointer(&h->rp, skim_hd_rp_free);     /* a job in flight is cancelled */
   g_clear_pointer(&h->ppm, skim_ppm_rbn_free);
+  g_clear_pointer(&h->speedtest, skim_hd_speedtest_free);
   g_clear_pointer(&h->disco, skim_hd_discovery_free);
   g_cancellable_cancel(h->dcw_cancel);         /* a fetch in flight stops      */
   if (h->dcw_thread) { g_thread_join(h->dcw_thread); }

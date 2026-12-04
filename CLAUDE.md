@@ -327,8 +327,8 @@ here; what was done and why is in git.
   is no longer a config error: nothing is sent, `upload_no_station`, the
   log and the page say so. Gates `config`, `rbn-feed`.
 - **Settings → Red Pitaya, the guide, the clock** (2026-11-27, Dan's test
-  rounds): Stream = Original from Pavel Demin (P1) | Decoder bitstream
-  (SKRS); Inputs = Custom | Split (`rp.mode` p1 | extended); *Install the
+  rounds): Stream = Original from Pavel Demin (P1) | IonoSpotter's own
+  bitstream (SKRS; "Decoder bitstream" until 2026-12-04); Inputs = Custom | Split (`rp.mode` p1 | extended); *Install the
   agent* takes the bitstream Stream asks for (fpga=ionospotter|stock) and the tab
   warns when the board runs another. The board's diagram (`boardSvg` in
   app.js, in Red Pitaya and Bands): antennas in their input's colour, a cell
@@ -366,6 +366,19 @@ here; what was done and why is in git.
   without the key each reads as before (on while its value says so —
   config.c and the page's `DERIVED` in fillSettings, as `[record] enabled`);
   a tile off is dimmed (`data-tile`, `tileSwitches`). Gate `config`.
+- **The connection's speed** (2026-12-04, Dan; Settings → Network → Access
+  → Measure the connection; `src/headless/speedtest.c`): M-Lab's ndt7 —
+  locate API, a WebSocket download and upload (~10 s each, libsoup, its own
+  thread; the upload's speed = the server's TCPInfo count), never Ookla
+  (its terms forbid other clients); `/api/speedtest` GET/POST managers, the
+  last result `<state>/speedtest.json`; the page fills Visitors in all =
+  ¾ of the upload / 0.4 Mbit/s a window (and From one address 1 under 10),
+  unsaved. M-Lab publishes each test with the PC's IP — the tile says so.
+  `SKIM_NDT7_LOCATE` = the gate's stand-in; gate `speedtest`.
+- **The top bar** (2026-12-04, Dan): the logo or the call opens the logo's
+  card (`#brand-card`, the sign-in's look, the tip's words); a click
+  anywhere else on the bar but a link, button or the menu folds/unfolds the
+  page's picture as the arrow (which sits right after the locator).
 - **Settings for a newcomer** (v0.9.1, 2026-11-27, Dan's picks A B C E G H
   I of a novice review): class `adv` marks the expert settings, hidden
   until "advanced settings" (`advApply`, localStorage `skadv`; hidden ones
@@ -386,7 +399,7 @@ here; what was done and why is in git.
   has its own switch (all bands on / off, half-checked when mixed); Feed
   starts with Where the spots go; a band on A+B Φ shows its input fixed
   (IN1 at A + IN2 at B) and a band on IN1+IN2 Φ cannot take A+B Φ.
-- **`meson test` = 56 gates** (DeepCW skips without the model, golden skips
+- **`meson test` = 57 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
   only with gfortran, `cw-palette-net` and `neteq-js` only with node, `js8` only with C++20 + Boost headers). `headless-mock` runs
   the whole ionospotter on `[radio] type=mock` (no radio).

@@ -44,10 +44,10 @@
     their own: <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></span></span></span>
   <div class="title" title="IonoSpotter">
     <h1 id="call">IONOSPOTTER</h1><span id="version"></span>
-    <a id="feed-address" class="feed-address" hidden title="the spot feed: connect with telnet"></a>
-    <span id="visitor" class="visitor" hidden></span>
     <button type="button" id="banner-open" class="banner-open" hidden title="unfold the page's top: its picture and its words" aria-label="unfold the picture"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6"
       fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <a id="feed-address" class="feed-address" hidden title="the spot feed: connect with telnet"></a>
+    <span id="visitor" class="visitor" hidden></span>
   </div>
   <div class="strip">
     <span id="radio" class="radio"><span class="dot"></span><span id="radio-text">…</span></span>
@@ -220,7 +220,7 @@
       <p class="sub mut">the board's FPGA in the hottest minute of each bucket (the Zynq-7020 is rated to 85 °C); below, the Mb/s each IP sent — every client's, not only this decoder's</p>
       <div class="legend" id="legend-rptemp"></div><div class="chart" id="chart-rptemp"></div>
       <div class="legend" id="legend-rpnet"></div><div class="chart" id="chart-rpnet"></div>
-      <div id="rp-adc"><p class="sub mut">the ADC on the decoder bitstream: each input's loudest peak (dBFS, of the statuses read every 10 s — 0 dBFS is full scale)</p>
+      <div id="rp-adc"><p class="sub mut">the ADC on IonoSpotter's own bitstream: each input's loudest peak (dBFS, of the statuses read every 10 s — 0 dBFS is full scale)</p>
       <div class="legend" id="legend-rppeak"></div><div class="chart" id="chart-rppeak"></div></div>
       <div id="rp-ev"><p class="sub mut">what went wrong on the board: the 5.3-ms windows each input clipped in (a full-scale sample), and the FIFO overflows (IQ the board dropped before it was sent, right scale)</p>
       <div class="legend" id="legend-rpev"></div><div class="chart" id="chart-rpev"></div></div>
@@ -368,9 +368,9 @@
             <legend>Receiver</legend>
             <label>Stream <select name="rp.stream" data-default="p1">
               <option value="p1">Original from Pavel Demin (Protocol 1) — 8 receivers an IP, one rate an IP</option>
-              <option value="skrs">Decoder bitstream (SKRS) — 24 slots, each band its own input and rate</option></select>
+              <option value="skrs">IonoSpotter's own bitstream — 24 slots, each band its own input and rate</option></select>
               <small>what the board runs and sends: <b>Original</b> = Pavel Demin's receiver, 16 receivers on two IPs, the stream
-              CW Skimmer Server and other SDR programs read too; <b>Decoder bitstream</b> = this spotter's own FPGA: 24 slots, each
+              CW Skimmer Server and other SDR programs read too; <b>IonoSpotter's own bitstream</b> = this spotter's own FPGA: 24 slots, each
               with its own input (IN1 or IN2), frequency and rate, all of them in one stream from IP A (Radio → Hosts); a phased
               band takes two slots, one on each input. <i>Install the agent</i> below puts the bitstream this choice needs on the
               board.</small></label>
@@ -378,7 +378,7 @@
               <option value="48000">48 kHz</option><option value="96000">96 kHz</option>
               <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select>
               <small>how wide a band is: its centre ± half of this. Original: every receiver of IP A (and of IP B unless Rate IP B
-              says otherwise); Decoder bitstream: the bands without a rate of their own (Settings → Bands, column rate)</small></label>
+              says otherwise); IonoSpotter's own bitstream: the bands without a rate of their own (Settings → Bands, column rate)</small></label>
             <label>Clock ppm <input name="radio.clock_ppm" inputmode="decimal" placeholder="0">
               <small>the board's clock is a few ppm off, so every spot is a few Hz off — this corrects it (for the hosts in Radio →
               Hosts without their own <code>address@ppm</code>).</small>
@@ -424,7 +424,7 @@
           </div>
           <small class="note-s">The decoder talks to its board over SSH with its own key. Connect asks once for the board's
             root password (it is never stored) and puts the key there. <i>Install</i> replaces Pavel Demin's two servers with
-            the decoder agent, on the bitstream Stream above asks for — Pavel Demin's original, or the decoder bitstream. Both
+            the decoder agent, on the bitstream Stream above asks for — Pavel Demin's original, or IonoSpotter's own bitstream. Both
             serve Protocol 1 on both IPs as before (CW Skimmer Server and others work unchanged); the agent adds each receiver's
             input and the board's state for Statistics. <i>Uninstall</i> puts Pavel Demin's start back. Nothing changes on the
             board without one of these buttons.</small>
@@ -448,7 +448,7 @@
           <legend>Bands <span class="mut" id="band-count"></span></legend>
           <div id="bands-diagram" class="rp-diag rp-only"></div>
           <div class="wrap"><table class="grid bands-edit">
-            <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the board's IP: A = receivers 1–8, B = 9–16 (8 each)">IP</th><th class="rp-only" title="the ADC input (needs the decoder agent on the board)">input</th><th class="skrs-only" title="the band's own rate (SKRS); empty = the Rate above">rate</th><th class="adv" title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th></th></tr></thead>
+            <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the board's IP: A = receivers 1–8, B = 9–16 (8 each)">IP</th><th class="rp-only" title="the ADC input (needs the decoder agent on the board)">input</th><th class="skrs-only" title="the band's own rate (IonoSpotter's own bitstream); empty = the Rate above">rate</th><th class="adv" title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th></th></tr></thead>
             <tbody id="band-rows"></tbody>
           </table></div>
           <datalist id="worker-names"></datalist>
@@ -473,7 +473,7 @@
           </div>
           <small class="note-s">What each band decodes: a tick, and a click on <b>⏱</b> (a schedule — the band's own beside its name, a
             mode's in its cell; for CW also the engine). A band whose modes are all off — by a tick or by their schedules — is not
-            received, and on the decoder bitstream its slot is off. The sun is at the station's locator (Feed → Locator, its 4
+            received, and on IonoSpotter's own bitstream its slot is off. The sun is at the station's locator (Feed → Locator, its 4
             characters). FT8, FT4, JS8 and WSPR decode where the band holds their frequency; they report to PSK Reporter and WSPRnet
             under Feed → Call and Locator.</small>
         </fieldset>
@@ -768,6 +768,16 @@
             <label>… while full <input name="access.busy_min" inputmode="numeric" placeholder="5">
               <small>minutes a visit lasts while every place is taken and someone waits — the oldest visit goes first;
                 0 = no such limit</small></label>
+            <div class="speed">
+              <button type="button" class="small" id="speed-run">Measure the connection</button>
+              <span id="speed-state"></span>
+              <small>About 25 s: the download, then the upload of this PC, with
+                <a href="https://www.measurementlab.net/" target="_blank" rel="noopener">M-Lab</a>'s ndt7 at its nearest
+                server. The upload is what the visitors share: a window with the waterfall and the sound takes about
+                0.4 Mbit/s, so Visitors in all becomes what three quarters of the upload carries (and From one address
+                1 under 10 visitors) — not saved until Save. M-Lab publishes every test as open data, this PC's IP
+                address with it.</small>
+            </div>
           </fieldset>
         </div>
         <details class="adv more" id="lan">
@@ -819,14 +829,14 @@
             <label>Test for min <input name="thermal.probe_min" inputmode="numeric" placeholder="5">
               <small>with more spots a minute than that band had (2 at least) the two change places, else each goes back</small></label>
             <label>Red Pitaya FPGA °C <input name="thermal.fpga_limit_c" inputmode="decimal" placeholder="82">
-              <small>the same guard on the board's FPGA (its agent's reading) — on the decoder bitstream only, where a paused band's slots go off and the board cools; on Pavel Demin's original a pause would not cool it, so there it is off. On whether the box above is ticked or not. The Zynq is specified to 85 °C; empty = 82, 0 = off</small></label>
+              <small>the same guard on the board's FPGA (its agent's reading) — on IonoSpotter's own bitstream only, where a paused band's slots go off and the board cools; on Pavel Demin's original a pause would not cool it, so there it is off. On whether the box above is ticked or not. The Zynq is specified to 85 °C; empty = 82, 0 = off</small></label>
             <small class="note-s">Over the limit now and for 3 of the last 5 min (a dip under it does not start the count again): the band with the fewest spots in the last 30 min stops decoding (CW and RTTY); still hot 10 min later, the next — one band always stays. A paused band has no spots, so it is tested now and then: a band that opened takes the place of the quietest. The drop each pause brought is shown on Status.</small>
           </fieldset>
           <fieldset class="adv">
             <legend>Closed bands</legend>
             <label class="check"><input type="checkbox" name="idle.enabled"> park a band that spots nothing</label>
             <label>After min <input name="idle.after_min" inputmode="numeric" placeholder="60">
-              <small>a band that decodes without a single CW or RTTY spot this long is parked — off, and on the decoder bitstream its slots too, so it costs neither this PC nor the Red Pitaya (10 at least)</small></label>
+              <small>a band that decodes without a single CW or RTTY spot this long is parked — off, and on IonoSpotter's own bitstream its slots too, so it costs neither this PC nor the Red Pitaya (10 at least)</small></label>
             <label>Test every min <input name="idle.probe_every_min" inputmode="numeric" placeholder="30">
               <small>a parked band is switched on for a test this often (10 at least)</small></label>
             <label>Test for min <input name="idle.probe_min" inputmode="numeric" placeholder="5">
@@ -957,7 +967,7 @@
       <label class="wz-opt"><input type="radio" name="wz-stream" value="p1" checked> <b>Pavel Demin's original</b> (HPSDR Protocol 1)
         <small>nothing to install — the Red Pitaya as it comes; 8 receivers on each of its two IPs (16; at 384 kHz 4 each), one width for
           every band; another program can take the second IP</small></label>
-      <label class="wz-opt" id="wz-skrs-l"><input type="radio" name="wz-stream" value="skrs"> <b>The decoder's own bitstream</b> (SKRS)
+      <label class="wz-opt" id="wz-skrs-l"><input type="radio" name="wz-stream" value="skrs"> <b>IonoSpotter's own bitstream</b>
         <small>24 receivers ("slots"), each band its own width (48–384 kHz) and either antenna; a band IonoSpotter does not use now
           costs the board nothing; the ADC's levels and clipping in Statistics. It has to be installed on the board once: after saving,
           Settings → Red Pitaya → <i>Install the agent</i> (the root password once, never kept); <i>Uninstall</i> puts Pavel Demin's back</small></label>
@@ -1050,6 +1060,11 @@
       <button type="button" class="primary" id="hints-ok">Got it</button></div>
   </div>
 </dialog>
+<!-- a click on the logo or the call: the sign-in's card, the logo whole, the tip's words (Dan, 2026-12-04) -->
+<dialog id="brand-card" class="brand-card" aria-label="IonoSpotter" autofocus>
+  <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
+  <div id="brand-card-text"></div>
+</dialog>
 <dialog id="about" class="about" aria-labelledby="about-title">
   <div class="ab-head"><span id="about-title" class="ab-title">About IonoSpotter</span>
     <span class="ab-ver mut" id="about-ver"></span>
@@ -1108,7 +1123,7 @@
         the WebRTC patent grant), translated to JavaScript — bit for bit, checked against the original</dd>
       <dt>Receiver</dt><dd><a href="https://github.com/pavel-demin/red-pitaya-notes" target="_blank" rel="noopener">red-pitaya-notes</a>'
         <code>sdr_receiver_hpsdr</code> by <b>Pavel Demin</b> — the Red Pitaya's stock receiver bitstream and its Protocol 1 servers (MIT)</dd>
-      <dt>Decoder bitstream</dt><dd>our modification of Pavel Demin's receiver: 24 slots, each its own input, frequency and rate,
+      <dt>IonoSpotter's own bitstream</dt><dd>our modification of Pavel Demin's receiver: 24 slots, each its own input, frequency and rate,
         a DMA ring with a hardware index in every word, ADC peaks and clips — built on <b>Pavel Demin</b>'s red-pitaya-notes cores and
         build (MIT), by <b>Dan OK1HRA</b> (GPL-3.0); the decoder agent on the board replaces his servers</dd>
     </dl>

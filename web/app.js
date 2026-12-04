@@ -181,6 +181,7 @@ function bannerShow() {
   // the header's arrow stays while unfolded, turned up (Dan, 2026-12-04)
   const bo = $('#banner-open');
   bo.hidden = !d;
+  document.querySelector('header').classList.toggle('has-banner', !!d);
   bo.classList.toggle('up', !banner.folded);
   bo.title = banner.folded ? "unfold the page's top: its picture and its words" : 'fold the picture away (this browser remembers it)';
   bo.setAttribute('aria-label', banner.folded ? 'unfold the picture' : 'fold the picture away');
@@ -196,6 +197,30 @@ on('#banner-close', 'click', () => bannerFold(true));
 on('#banner-open', 'click', () => {
   if (!banner.folded) { bannerFold(true); return; }
   bannerFold(false); window.scrollTo({ top: 0 });
+});
+// the call shows the logo's card as the logo does; anywhere else on the top
+// bar but a link, a button or the menu folds/unfolds the picture as the
+// arrow (Dan, 2026-12-04)
+function brandCard(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const d = $('#brand-card');
+  if (!d || d.open) return;
+  if (!d.dataset.filled) {                     /* the small tip's words, as they are */
+    $('#brand-card-text').innerHTML = $('#brand-tip').innerHTML;
+    d.dataset.filled = '1';
+  }
+  document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  d.showModal();
+}
+on('#call', 'click', brandCard);
+on('.brand', 'click', (e) => { if (!e.target.closest('a')) brandCard(e); });
+on('.brand', 'keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') brandCard(e); });
+on('#brand-card', 'click', (e) => { if (e.target.id === 'brand-card' || !e.target.closest('a')) $('#brand-card').close(); });
+on('header', 'click', (e) => {
+  if (e.target.closest('a, button, input, select, label, nav, .brand, #call, #visitor')) return;
+  const bo = $('#banner-open');
+  if (bo && !bo.hidden) bo.click();
 });
 // Settings: upload (it takes effect at once — not part of Save), remove
 async function bannerPost(body, q = '') {
@@ -1380,7 +1405,7 @@ function pausedText(why) {
     : why === 'v4-load' ? 'off: CW v4 cannot keep up — the v4 band with the fewest spots is paused until it can'
     : why === 'idle' ? 'off: no spot for a long time — parked (Settings → Closed bands), tested now and then; its slots off on IonoSpotter\'s own bitstream'
     : why === 'fpga-hot' ? 'off: the Red Pitaya\'s FPGA runs hot — the band with the fewest spots is paused (its slots off) until it cools'
-    : why === 'schedule' ? 'off: outside its schedule (Settings → Bands → Modes and schedules) — on the decoder bitstream its slots are off too'
+    : why === 'schedule' ? 'off: outside its schedule (Settings → Bands → Modes and schedules) — on IonoSpotter\'s own bitstream its slots are off too'
     : `paused (${why})`;
 }
 // a pause in a few words (the bands table) and its cell's class: the thermal
@@ -2425,7 +2450,7 @@ function drawBandsSkrs(list, note) {
     }
     return row;
   }).reverse());
-  $('#band-count').textContent = `${slot} of ${SLOTS} slots (SKRS) · ≈ ${Math.round(mbps)} Mb/s of a 1 Gb/s link` +
+  $('#band-count').textContent = `${slot} of ${SLOTS} slots (IonoSpotter's own bitstream) · ≈ ${Math.round(mbps)} Mb/s of a 1 Gb/s link` +
     `${note ? ` · ${note}` : ''}`;
   $('#band-count').classList.toggle('bad', slot > SLOTS || !!note);
   rpDiagram();
@@ -2896,6 +2921,50 @@ function goodShow(j, err) {
   $('#good-remove').hidden = !j.file;
 }
 function goodRefresh() { getJSON('api/goodcalls').then((j) => goodShow(j)).catch(() => {}); }
+
+// Access → Measure the connection: M-Lab's ndt7 on IonoSpotter's side
+// (/api/speedtest); from the upload, how many windows the visitors may hold.
+const SPEED_WIN = 0.4;                      // Mbit/s a window: the waterfall (fast top) + the sound
+let speedTimer = 0;
+function speedFill(up) {
+  const users = Math.max(1, Math.min(500, Math.floor(up * 0.75 / SPEED_WIN)));
+  const set = (k, v) => {
+    const el = $(`[name="${k}"]`);
+    if (!el || el.value === String(v)) return;
+    el.value = String(v);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  set('access.users', users);
+  if (users < 10) set('access.per_ip', 1);
+  return users;
+}
+function speedShow(j, filled) {
+  const el = $('#speed-state'), btn = $('#speed-run');
+  if (!el || !j) return;
+  btn.disabled = !!j.running;
+  const mb = (v) => v == null ? '–' : v >= 100 ? v.toFixed(0) : v.toFixed(1);
+  if (j.running) {
+    const what = { locate: 'finding the nearest server…', download: 'download', upload: 'upload' }[j.phase] || j.phase;
+    el.textContent = `${what}${j.live != null ? ` ${mb(j.live)} Mbit/s` : ''}`;
+    return;
+  }
+  if (j.phase === 'error') { el.innerHTML = `<span class="bad">${esc(j.error || 'failed')}</span>`; return; }
+  if (j.up == null) { el.textContent = ''; return; }
+  const when = j.t ? new Date(j.t * 1000).toISOString().slice(0, 16).replace('T', ' ') + 'Z' : '';
+  el.textContent = `↓ ${mb(j.down)} · ↑ ${mb(j.up)} Mbit/s${j.server ? ` (${j.server}, ${when})` : ''}` +
+    (filled ? ` → ${filled} visitor${filled === 1 ? '' : 's'}` : '');
+}
+function speedPoll(fill) {
+  clearTimeout(speedTimer);
+  getJSON('api/speedtest').then((j) => {
+    if (j.running) { speedShow(j); speedTimer = setTimeout(() => speedPoll(fill), 700); return; }
+    speedShow(j, fill && j.phase === 'done' && j.up != null ? speedFill(j.up) : 0);
+  }).catch(() => {});
+}
+on('#speed-run', 'click', async () => {
+  try { speedShow(await post('api/speedtest', new URLSearchParams({ action: 'start' }))); speedPoll(true); }
+  catch (err) { $('#speed-state').innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+});
 on('#good-upload', 'click', () => $('#good-file').click());
 on('#good-file', 'change', async (e) => {
   const f = e.target.files && e.target.files[0];
@@ -2960,7 +3029,7 @@ function fillSettings(d) {
     else if (inp.tagName === 'TEXTAREA') inp.value = String(v || '').replace(/\\(n|\\)/g, (m, c) => (c === 'n' ? '\n' : '\\'));
     else inp.value = v;
   }
-  if (d.may_change) goodRefresh();
+  if (d.may_change) { goodRefresh(); speedPoll(false); }
   // [record] without enabled= (an older config): on while bands names any
   if (f.elements['record.enabled'] && !d.values['record.enabled']) {
     f.elements['record.enabled'].checked = !!String(d.values['record.bands'] || '').trim();
@@ -3832,7 +3901,7 @@ function boardSvg(list) {
          `<text x="${right + 61}" y="${gy - 3}" text-anchor="middle">IP A</text><text class="mut" x="${right + 61}" y="${gy + 13}" text-anchor="middle">${svgEsc(host(0))}</text>` +
          `<text class="who ${cls}" x="${right + 108}" y="${gy - 3}">${who}</text><text class="mut" x="${right + 108}" y="${gy + 13}">${n} of ${SLOTS} slots</text>`;
     H = y0 + rows * (ch + 20) + 22;
-    g += `<text class="mut legend" x="${gx}" y="${H - 6}">decoder bitstream · 24 slots, each its own input, frequency and rate · one stream</text>`;
+    g += `<text class="mut legend" x="${gx}" y="${H - 6}">IonoSpotter's own bitstream · 24 slots, each its own input, frequency and rate · one stream</text>`;
   } else {
     // Read left to right (Dan, 2026-11-30: without the context the dashed
     // line into an empty row of cells meant nothing): the antennas, the
@@ -3917,14 +3986,14 @@ function rpRender() {
   const sub = !d.ssh ? 'ssh is not installed on this PC (openssh-client)'
     : !d.connected ? (d.key ? 'not connected' : 'not connected yet — Connect puts the decoder\'s key there')
     : `${b.hw || '?'} · Alpine ${b.alpine || '?'} · ${b.installed && b.agent ? b.agent.replace('ionospotter-rp', 'decoder agent') : b.stock ? 'Pavel Demin\'s servers' : 'no servers running'}` +
-      (b.installed && b.fpga === 'ionospotter' ? ' · the decoder bitstream' : '');
+      (b.installed && b.fpga === 'ionospotter' ? ' · IonoSpotter\'s own bitstream' : '');
   $('#rp-sub').textContent = sub;
   const busy = !!d.job;
   const stEl = $('#rp-state');
   stEl.classList.toggle('bad', !busy && !!d.error);
   // the bitstream the Stream above asks for, and what the board runs now
   const want = skrsOn() ? 'ionospotter' : 'stock', has = b.fpga === 'ionospotter' ? 'ionospotter' : 'stock';
-  const bsName = (x) => (x === 'ionospotter' ? 'the decoder bitstream' : 'Pavel Demin\'s original bitstream');
+  const bsName = (x) => (x === 'ionospotter' ? 'IonoSpotter\'s own bitstream' : 'Pavel Demin\'s original bitstream');
   const mismatch = !busy && d.connected && b.installed && want !== has;
   stEl.textContent = busy ? `${d.job}: ${d.step || '…'}` : d.error ||
     (mismatch ? `the board runs ${bsName(has)}, Stream above asks for ${bsName(want)} — Install the agent puts it there`
@@ -3937,10 +4006,10 @@ function rpRender() {
   $('#rp-install').disabled = !may || busy || !d.connected || !supported || !d.agent_file;
   $('#rp-install').title = !d.agent_file ? 'this build carries no Red Pitaya agent'
     : !supported && d.connected ? 'only a STEMlab 122.88-16 SDR on Pavel Demin\'s image' : 'the decoder agent in place of Pavel Demin\'s two servers (his start.sh kept)';
-  $('#rp-install').textContent = `${b.installed ? 'Reinstall' : 'Install'} the agent + ${want === 'ionospotter' ? 'the decoder bitstream' : 'Pavel Demin\'s bitstream'}`;
+  $('#rp-install').textContent = `${b.installed ? 'Reinstall' : 'Install'} the agent + ${want === 'ionospotter' ? 'IonoSpotter\'s own bitstream' : 'Pavel Demin\'s bitstream'}`;
   if (want === 'ionospotter' && !d.bit_file) {
     $('#rp-install').disabled = true;
-    $('#rp-install').title = 'this build carries no decoder bitstream';
+    $('#rp-install').title = 'this build carries no IonoSpotter\'s own bitstream';
   }
   $('#rp-uninstall').disabled = !may || busy || !d.connected || !b.backup;
   $('.rp-take').classList.toggle('hi', /another client/.test(d.error || ''));
@@ -3992,7 +4061,7 @@ on('#rp-connect', 'click', () => {
 on('#rp-pw', 'keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#rp-connect').click(); } });
 on('#rp-install', 'click', () => {
   const take = $('#rp-take').checked;
-  if (!confirm(`Install the decoder agent on the Red Pitaya, on ${skrsOn() ? 'the decoder bitstream (SKRS)' : 'Pavel Demin\'s original bitstream'}?\n\n` +
+  if (!confirm(`Install the decoder agent on the Red Pitaya, on ${skrsOn() ? 'IonoSpotter\'s own bitstream' : 'Pavel Demin\'s original bitstream'}?\n\n` +
                'Pavel Demin\'s start.sh is kept (start.sh.pavel) and comes back with Uninstall. ' +
                'Both IPs\' streams stop for a moment while the agent takes over' + (take ? ' — including another client\'s.' : '.'))) return;
   // the bitstream follows Stream (Dan, 2026-11-27): SKRS needs the decoder's, Original runs on Pavel Demin's
@@ -4036,20 +4105,20 @@ function renderRp(x, g) {
     const db = (p) => (p > 0 ? `${fmt(Math.min(0, Math.round(200 * Math.log10(p / 32768)) / 10) || 0, 1)} dBFS` : '–');
     const clip = (bit) => (r.clips & bit ? ' <b class="temp hot">clipped</b>' : '');
     tile('ADC', `${esc(antIn(0))} ${db(r.peak_in1)}${clip(1)} · ${esc(antIn(1))} ${db(r.peak_in2)}${clip(2)}`,
-      'the decoder bitstream: each input\'s peak over the last 5 ms; "clipped" = a full-scale sample since the board\'s last sync (a null needs both inputs unclipped)');
+      'IonoSpotter\'s own bitstream: each input\'s peak over the last 5 ms; "clipped" = a full-scale sample since the board\'s last sync (a null needs both inputs unclipped)');
     tile('bitstream', `decoder · ${r.slots || 24} slots`, 'docs/FPGA.md');
   }
   const rb = status && status.rp_bands;
   if (rb && rb.length) {
     const total = rb.reduce((a, b) => a + b.slots, 0), on = rb.reduce((a, b) => a + (b.on ? b.slots : 0), 0);
-    tile('slots on', `${on} of ${total}`, 'SKRS: a band IonoSpotter does not use now has its slots off on the board — no DSP, no DMA, no datagram (a thermal guard, a closed band, its schedule)');
+    tile('slots on', `${on} of ${total}`, 'IonoSpotter\'s own bitstream: a band IonoSpotter does not use now has its slots off on the board — no DSP, no DMA, no datagram (a thermal guard, a closed band, its schedule)');
   }
   for (const [k, ip] of ((r && r.ips) || []).entries()) {
     const name = `IP ${k ? 'B' : 'A'}`;
     const skrsHere = !k && rb && rb.length && !ip.streaming;   /* SKRS goes out from IP A */
     const what = ip.streaming
       ? `${ip.receivers} × ${fmt((ip.rate || 0) / 1000)} kHz${ip.mbps != null ? ` · ${fmt(ip.mbps, 1)} Mb/s` : ''}`
-      : skrsHere ? `SKRS${ip.mbps != null ? ` · ${fmt(ip.mbps, 1)} Mb/s` : ''}` : '<span class="mut">idle</span>';
+      : skrsHere ? `own bitstream${ip.mbps != null ? ` · ${fmt(ip.mbps, 1)} Mb/s` : ''}` : '<span class="mut">idle</span>';
     tile(name, what, `${ip.host || ''}${ip.client ? ` → ${ip.client}` : ''}${ip.link_mbps ? ` · link ${ip.link_mbps} Mb/s` : ''}` +
       `${ip.overflows ? ` · FIFO overflows ${ip.overflows}` : ''}${ip.orphan_stops ? ` · orphans stopped ${ip.orphan_stops}` : ''}`);
   }
@@ -4180,23 +4249,23 @@ function wzShow() {
   if (step === 'stream') {
     const p1need = st.bands.length * plan.per;
     $('#wz-stream-note').innerHTML = st.share ? 'The board is shared (the step before): Pavel Demin\'s receiver keeps its second IP for the other program.'
-      : p1need > plan.p1Cap ? `<span class="warn">${p1need} receivers for the bands chosen now — more than Pavel Demin's ${plan.p1Cap}: the decoder's bitstream takes up to ${SLOTS}.</span>` : '';
+      : p1need > plan.p1Cap ? `<span class="warn">${p1need} receivers for the bands chosen now — more than Pavel Demin's ${plan.p1Cap}: IonoSpotter's own bitstream takes up to ${SLOTS}.</span>` : '';
   }
   $('#wz-skw-q').hidden = st.stream !== 'skrs' || st.src !== 'hpsdr-p1';
   $('#wz-rate-q').hidden = st.stream === 'skrs' && st.src === 'hpsdr-p1' && st.skw === 'fit';
   if (step === 'bands') {
     $('#wz-cap').innerHTML = st.src !== 'hpsdr-p1' ? '' : plan.fits
-      ? `${plan.need} of ${plan.cap} ${plan.stream === 'skrs' ? 'slots of the decoder\'s bitstream' : `receivers${st.share ? ' of the first IP' : ''}`}` +
+      ? `${plan.need} of ${plan.cap} ${plan.stream === 'skrs' ? 'slots of IonoSpotter\'s own bitstream' : `receivers${st.share ? ' of the first IP' : ''}`}` +
         `${plan.per === 2 ? ' — a phased band takes two' : ''}`
       : `<span class="bad">${plan.need} receivers needed, ${st.share ? `8 left beside the other program${plan.per === 2 ? ' (4 phased bands)' : ''}`
-        : plan.stream === 'skrs' ? `${SLOTS} at most` : `Pavel Demin's receiver has ${plan.p1Cap} — take some bands off, or go back and choose the decoder's bitstream (${SLOTS})`}</span>`;
+        : plan.stream === 'skrs' ? `${SLOTS} at most` : `Pavel Demin's receiver has ${plan.p1Cap} — take some bands off, or go back and choose IonoSpotter's own bitstream (${SLOTS})`}</span>`;
   }
   if (step === 'modes') $('#wz-cpu').textContent = `≈ ${plan.cpu.toFixed(1)} CPU cores for ${st.bands.length} band${st.bands.length === 1 ? '' : 's'} (a rough figure; Statistics shows the real one)`;
   if (step === 'plan') {
     const rp = st.src === 'hpsdr-p1', li = [];
     if (!rp) li.push(st.src === 'hub' ? 'The bands come from the hub — it decides them; this PC decodes.' : 'A test without a radio: a synthetic CW and RTTY signal.');
     if (rp) {
-      li.push(`The Red Pitaya at <b>${esc(st.host)}</b>, with <b>${plan.stream === 'skrs' ? 'the decoder\'s own bitstream (SKRS, 24 slots)' : 'Pavel Demin\'s original receiver (Protocol 1)'}</b>` +
+      li.push(`The Red Pitaya at <b>${esc(st.host)}</b>, with <b>${plan.stream === 'skrs' ? 'IonoSpotter\'s own bitstream (24 slots)' : 'Pavel Demin\'s original receiver (Protocol 1)'}</b>` +
         `${plan.stream === 'skrs' ? ' — <b>it has to be installed</b>: after saving, Settings → Red Pitaya → Install the agent (the root password once; Uninstall puts Pavel Demin\'s back)'
           : ' — nothing to install'}.`);
       li.push(st.ant === 2 ? (st.phase ? `Both antennas on every band, combined (phasing) — ${st.share ? 'both on the board\'s first IP, two of its receivers a band; the second IP stays for the other program' : plan.stream === 'skrs' ? 'two slots a band' : 'one receiver on each IP a band'}.`
@@ -4391,7 +4460,7 @@ on('#radio-find', 'click', async () => {
     msg.textContent = d.radios.length ? `${d.radios.length} found — a click puts it in Hosts`
       : 'none answered — is it on, on this network? One on another subnet: type its address';
     list.innerHTML = d.radios.map((r) => `<button type="button" class="radio-row" data-host="${esc(r.host)}"${r.agent && r.inst === 1 ? ' title="the board\'s second IP — Hosts takes the first"' : ''}>` +
-      `<b>${esc(r.host)}</b> <span class="mut">${esc(r.name)} · ${r.nrx} RX${r.agent ? ` · decoder agent ${esc(r.agent_version)}${r.inst === 1 ? ' · second IP' : ''}${r.slots ? ' · decoder bitstream' : ''}` : ''}</span> ` +
+      `<b>${esc(r.host)}</b> <span class="mut">${esc(r.name)} · ${r.nrx} RX${r.agent ? ` · decoder agent ${esc(r.agent_version)}${r.inst === 1 ? ' · second IP' : ''}${r.slots ? ' · IonoSpotter\'s own bitstream' : ''}` : ''}</span> ` +
       `<span class="${r.busy ? 'warn' : 'ok'}">${r.busy ? (r.host === here ? 'streaming (this spotter, or another program)' : 'busy — another program streams from it') : 'free'}</span></button>`).join('');
   } catch (e) { msg.textContent = e.message; }
 });
@@ -4513,7 +4582,7 @@ function inlineWarn() {
   // SKRS without the decoder bitstream on the board
   const b = rp.d && rp.d.board, st = $('[name="rp.stream"]');
   warnAt(st && st.closest('label'), 'w-skrs', skrsOn() && rp.d && rp.d.connected && b && b.installed && b.fpga !== 'ionospotter'
-    ? 'the board runs Pavel Demin\'s bitstream — Red Pitaya → Install the agent + the decoder bitstream, then save' : '');
+    ? 'the board runs Pavel Demin\'s bitstream — Red Pitaya → Install the agent + IonoSpotter\'s own bitstream, then save' : '');
 }
 on('#settings', 'input', inlineWarn);
 on('#settings', 'change', inlineWarn);

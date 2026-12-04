@@ -47,7 +47,7 @@ header { display: flex; align-items: stretch; gap: 22px; padding: 0 18px; min-he
   opacity: 0; visibility: hidden; transition: opacity .12s, visibility 0s .12s; pointer-events: none; }
 .brand-tip b { color: var(--hot); }
 .brand-own { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--ln); color: var(--mut); }
-.brand:hover .brand-tip, .brand:focus-within .brand-tip { opacity: 1; visibility: visible; transition-delay: .15s, .15s;
+.brand:hover .brand-tip, .brand:focus-visible .brand-tip { opacity: 1; visibility: visible; transition-delay: .15s, .15s;
   pointer-events: auto; }
 .unsaved { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 -18px;
            padding: 6px 18px; background: var(--warn); color: #111; font-size: 14px; letter-spacing: .02em; }
@@ -1230,3 +1230,19 @@ small.inline-w { display: block; color: var(--warn); margin: 0 0 6px; font-size:
 .voa-opts .seg button { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; padding: 2px 6px; }
 .voa-opts .seg button.on { background: transparent; color: var(--hot); border-bottom-color: var(--hot); }
 .voa-opts .voa-link { margin-left: auto; font-size: 12px; }
+#settings .speed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; }
+#settings .speed small { flex-basis: 100%; }
+#speed-state { font-variant-numeric: tabular-nums; }
+header.has-banner { cursor: pointer; }
+header.has-banner nav, header.has-banner .brand-tip { cursor: auto; }
+#call { cursor: pointer; }
+/* the logo's card (a click on the logo or the call): the sign-in's look */
+.brand-card { background: var(--panel); color: var(--fg); border: 1px solid var(--ln2); padding: 22px 24px;
+  width: min(460px, calc(100vw - 32px)); box-shadow: 0 10px 40px rgba(0,0,0,.6); font-size: 15px; line-height: 1.45;
+  letter-spacing: .02em; cursor: pointer; }
+.brand-card::backdrop { background: rgba(5,9,14,.75); }
+.brand-card .signin-logo { display: block; height: 48px; width: auto; max-width: 100%; margin: 0 auto 18px; }
+.brand-card b { color: var(--hot); }
+.brand-card .brand-own { display: block; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--ln); color: var(--mut); }
+.brand-card a { color: var(--cq); cursor: pointer; }
+.brand-card:focus { outline: none; }

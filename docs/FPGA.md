@@ -1,4 +1,8 @@
-# The skimmer's own FPGA for the Red Pitaya: the design
+# IonoSpotter's own bitstream for the Red Pitaya: the design
+
+The page names it **IonoSpotter's own bitstream** (Settings → Red Pitaya →
+Stream; "Decoder bitstream" until 2026-12-04); SKRS below is its wire, and
+`[rp] stream=skrs` the config's word for it.
 
 Status: a design for work still ahead (2026-11-27, Dan's go to build it
 step by step). Pavel Demin's `sdr_receiver_hpsdr_122_88` bitstream — the

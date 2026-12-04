@@ -250,7 +250,7 @@ streaming from unless told to (`--take-over`).
   (`40m.rtty=`) windows: UTC (`2000-0600`) or the sun at the station's
   locator (`sunset-60..sunrise+60`, `night`, `day`, `grayline`). A band
   whose modes are all off — ticked off or out of their windows — is not
-  received (on the decoder bitstream its slot is off too). JTTY follows the
+  received (on IonoSpotter's own bitstream its slot is off too). JTTY follows the
   band's own window only (no `40m.jtty=` yet). A file whose
   lines name no digital mode is read as before (`[ft8] enabled` / `bands=`,
   `[js8] enabled` / `bands=`, `[wspr] enabled`). FT8, FT4, JS8 and WSPR
@@ -354,8 +354,8 @@ band* (red: the thermal guard). Each comes back by itself.
 |---|---|---|---|---|
 | `(schedule)` | the band, or one of its modes | outside its window (`[schedule]`) | inside its window | Settings → Bands → *Modes and schedules* (⏱) |
 | `(CPU hot)` | the band — CW, RTTY, FT8/FT4, JS8, JTTY (not WSPR) | the thermal guard: the hottest CPU sensor's 5-minute mean over the limit now and for 3 of the last 5 min; it pauses the band with the fewest spots a minute (over the last 30 min it decoded), 10 min later the next one; one band always stays | once the mean holds under the limit by the drop that pause brought (at least 5 °C) + 3 °C for 20 min, the last paused first; every 30 min a paused band is tried for 5 min in place of the weakest one and stays if it spots more | `[thermal] enabled` (off by default), `limit_c` (empty = the sensor's critical − 15 °C), Settings → System |
-| `(FPGA hot)` | the band, its slots on the board too (not WSPR) | the decoder bitstream (SKRS) only: the Red Pitaya's FPGA over `[thermal] fpga_limit_c` (82 °C); the same steps as the CPU's guard | as the CPU's guard | `[thermal] fpga_limit_c` |
-| `(closed)` | the band (not WSPR), its slots off on SKRS | no CW or RTTY spot for `after_min` (60 min) | on for 5 min every 30 min; it stays on if it spotted | `[idle] enabled` (off by default), Settings → System → *Closed bands* |
+| `(FPGA hot)` | the band, its slots on the board too (not WSPR) | IonoSpotter's own bitstream (`[rp] stream=skrs`) only: the Red Pitaya's FPGA over `[thermal] fpga_limit_c` (82 °C); the same steps as the CPU's guard | as the CPU's guard | `[thermal] fpga_limit_c` |
+| `(closed)` | the band (not WSPR), its slots off on IonoSpotter's own bitstream | no CW or RTTY spot for `after_min` (60 min) | on for 5 min every 30 min; it stays on if it spotted | `[idle] enabled` (off by default), Settings → System → *Closed bands* |
 | `(v4 load)` | CW only, on a band that decodes CW with v4.1 DeepCW | over 5 % of a minute's v4 windows late (the worker pool behind) for 3 of the last 5 min: the v4 band with the fewest spots, 10 min later the next; one v4 band always stays | no window late for 20 min, the last paused first | `[decode] v4_guard` (on by default), `v4_workers` (0 = half the CPUs); Statistics → Losses shows the late windows |
 | `(no contest)` | RTTY, on every band | adaptive RTTY: RTTY decodes for 2 min at every full UTC hour (and at the start); with fewer than 100 RTTY spots on all bands it is off till the next hour | the next full hour's test, if it spots enough | `[decode] rtty_adaptive` (off by default), `rtty_adaptive_minutes`, `rtty_adaptive_spots` |
 
@@ -1146,8 +1146,8 @@ written with the help of Claude Code.
 | [WIFILT](https://github.com/ok1hra/wifilt) RTTY-ICOM modules (`web/rtty/`) | the web page's RTTY palette | Dan OK1HRA | GPL-3.0 |
 | [WIFILT](https://github.com/ok1hra/wifilt) JTTY receive log (`web/jtty/`) | the JTTY palette: messages growing as WSJT-X shows them | Dan OK1HRA (RemoteQTH.com) | GPL-3.0 |
 | [IP-rotator](https://github.com/ok1hra/IP-rotator) map data, DXCC prefix aliases, DX filter (`web/map/`) | the azimuthal map, a call's DXCC, the callsign filter | Dan OK1HRA | the author's own, here GPL-3.0-or-later |
-| [red-pitaya-notes](https://github.com/pavel-demin/red-pitaya-notes) FPGA build (`fpga/`: cores, modules, cfg, scripts; pinned in `fpga/VENDOR.md`) | the base of the decoder bitstream; the stock `sdr_receiver_hpsdr_122_88`, built from this tree | Pavel Demin | MIT |
-| The decoder bitstream (`fpga/projects/ionospotter_rp_122_88/`, its blocks; `ionospotter_rp_122_88.bit` shipped in the AppImage) | our modification of Pavel Demin's receiver: 24 slots, each its own input, frequency and rate, a DMA ring with a hardware index in every word, ADC peaks and clips (`docs/FPGA.md`) | Dan OK1HRA, on Pavel Demin's cores | GPL-3.0-or-later (his cores in it: MIT) |
+| [red-pitaya-notes](https://github.com/pavel-demin/red-pitaya-notes) FPGA build (`fpga/`: cores, modules, cfg, scripts; pinned in `fpga/VENDOR.md`) | the base of IonoSpotter's own bitstream; the stock `sdr_receiver_hpsdr_122_88`, built from this tree | Pavel Demin | MIT |
+| IonoSpotter's own bitstream (`fpga/projects/ionospotter_rp_122_88/`, its blocks; `ionospotter_rp_122_88.bit` shipped in the AppImage) | our modification of Pavel Demin's receiver: 24 slots, each its own input, frequency and rate, a DMA ring with a hardware index in every word, ADC peaks and clips (`docs/FPGA.md`) | Dan OK1HRA, on Pavel Demin's cores | GPL-3.0-or-later (his cores in it: MIT) |
 | [Natural Earth](https://www.naturalearthdata.com) 1:50m countries and borders (in `web/map/map50.js`) | the map's land and borders | Natural Earth contributors | public domain |
 | [Roboto Condensed](https://fonts.google.com/specimen/Roboto+Condensed) (`web/fonts/`) | the web page's font | Christian Robertson, Google | Apache-2.0 |
 | [ONNX Runtime](https://onnxruntime.ai) C API header (`vendor/onnxruntime/`); the CPU runtime in the AppImage | DeepCW v1 (loaded with `dlopen`) | Microsoft | MIT |
