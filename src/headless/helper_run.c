@@ -9,7 +9,7 @@
  * 30 without. So a cancel force-exits the child instead, and communicate
  * returns as its pipes close.
  *
- * A helper run to its end is started with vfork, never a fork (see
+ * A helper run to its end is started with clone(CLONE_VM | CLONE_VFORK), never a fork (see
  * skim_hd_helper_run: a fork of the big process stalled the IQ intake), and
  * dies with the process that started it (PR_SET_PDEATHSIG): a stop under
  * systemd signals the skimmer alone (service.c). A kept helper still comes
@@ -25,6 +25,8 @@
 #include <poll.h>
 #include <signal.h>
 #include <pthread.h>
+#include <sched.h>
+#include <sys/mman.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,7 +52,7 @@ static void kill_helper(GCancellable *c, gpointer p) {
   g_subprocess_force_exit(p);
 }
 
-/* ---- a helper run to its end: vfork, never fork ---------------------------- */
+/* ---- a helper run to its end: clone(CLONE_VM | CLONE_VFORK), never fork ----- */
 
 /* GSubprocess forks (GLib 2.84 too, with or without a child setup): the
  * kernel copies the whole process's page tables under its mm lock and every
@@ -60,12 +62,47 @@ static void kill_helper(GCancellable *c, gpointer p) {
  * row at :00 and :30, and the SKRS receive worker stood 1.5 s, its ring
  * (4096 datagrams) ran over — the "IQ lost on the wire" that the wire never
  * lost (hra3, 2026-12-04, Dan: tcpdump 75 s without a gap, the worker's
- * ring drops = the streams' losses). vfork shares the memory until the
- * exec: no page tables copied, only the calling thread waits. The child
- * does what posix_spawn's does (signals blocked over the vfork, caught ones
+ * ring drops = the streams' losses). clone(CLONE_VM | CLONE_VFORK) — as
+ * glibc's posix_spawn — shares the memory until the exec: no page tables
+ * copied, only the calling thread waits; the child runs on a stack of its
+ * own (a plain vfork's child ran on the caller's frame: debian 12's build
+ * crashed with it, 2026-12-04). The child does what posix_spawn's does (signals blocked over the vfork, caught ones
  * back to the default before they are unblocked) plus what posix_spawn
  * cannot: nice 10 and PR_SET_PDEATHSIG. Only system calls between the
  * vfork and the exec; an error comes back through the shared memory. */
+
+typedef struct {
+  const char *const *argv;
+  const char *cwd;
+  int         nul, out, err;
+  sigset_t    mask;                              /* the parent's, before all were blocked */
+  volatile int error;                            /* errno of a start that failed */
+} Child;
+
+/* the child, on its own stack in the parent's memory until the exec: system
+ * calls only */
+static int child_main(void *arg) {
+  Child *c = arg;
+  for (int sig = 1; sig < NSIG; sig++) {         /* no handler of ours in the child */
+    struct sigaction sa;
+    if (sigaction(sig, NULL, &sa) == 0 && sa.sa_handler != SIG_IGN && sa.sa_handler != SIG_DFL) {
+      sa.sa_handler = SIG_DFL;
+      sa.sa_flags = 0;
+      sigaction(sig, &sa, NULL);
+    }
+  }
+  if ((c->nul >= 0 && dup2(c->nul, 0) < 0) || dup2(c->out, 1) < 0 || dup2(c->err, 2) < 0 ||  /* dup2 drops O_CLOEXEC */
+      (c->cwd && chdir(c->cwd) != 0)) {
+    c->error = errno;
+    _exit(127);
+  }
+  if (nice(10) == -1) { /* as it is */ }
+  prctl(PR_SET_PDEATHSIG, SIGKILL);
+  pthread_sigmask(SIG_SETMASK, &c->mask, NULL);
+  execvp(c->argv[0], (char *const *)c->argv);
+  c->error = errno ? errno : ENOEXEC;
+  _exit(127);
+}
 
 static void kill_pid(GCancellable *c, gpointer p) {
   (void)c;
@@ -85,34 +122,24 @@ gboolean skim_hd_helper_run(const char *const *argv, const char *cwd, const char
     return FALSE;
   }
   nul = open("/dev/null", O_RDONLY | O_CLOEXEC);
-  sigset_t all, old;
+  sigset_t all;
   sigfillset(&all);
-  pthread_sigmask(SIG_SETMASK, &all, &old);
-  volatile int child_err = 0;
-  const pid_t pid = vfork();
-  if (pid == 0) {
-    for (int sig = 1; sig < NSIG; sig++) {       /* no handler of ours in the child */
-      struct sigaction sa;
-      if (sigaction(sig, NULL, &sa) == 0 && sa.sa_handler != SIG_IGN && sa.sa_handler != SIG_DFL) {
-        sa.sa_handler = SIG_DFL;
-        sa.sa_flags = 0;
-        sigaction(sig, &sa, NULL);
-      }
-    }
-    if ((nul >= 0 && dup2(nul, 0) < 0) || dup2(po[1], 1) < 0 || dup2(pe[1], 2) < 0 ||  /* dup2 drops O_CLOEXEC */
-        (cwd && chdir(cwd) != 0)) {
-      child_err = errno;
-      _exit(127);
-    }
-    if (nice(10) == -1) { /* as it is */ }
-    prctl(PR_SET_PDEATHSIG, SIGKILL);
-    pthread_sigmask(SIG_SETMASK, &old, NULL);
-    execvp(argv[0], (char *const *)argv);
-    child_err = errno;
-    _exit(127);
+  Child ch = { .argv = argv, .cwd = cwd, .nul = nul, .out = po[1], .err = pe[1], .error = 0 };
+  pthread_sigmask(SIG_SETMASK, &all, &ch.mask);
+  /* the child's own stack: vfork's child ran on this frame and its locals
+   * could share a slot with the parent's — debian 12's build crashed so */
+  const size_t ssz = 256 * 1024;
+  void *stk = mmap(NULL, ssz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK, -1, 0);
+  pid_t pid = -1;
+  int rc = 0;
+  if (stk == MAP_FAILED) {
+    rc = errno;
+  } else {
+    pid = clone(child_main, (char *)stk + ssz, CLONE_VM | CLONE_VFORK | SIGCHLD, &ch);
+    rc = pid < 0 ? errno : ch.error;              /* CLONE_VFORK: the child has exec'd or died */
+    munmap(stk, ssz);
   }
-  const int rc = pid < 0 ? errno : child_err;
-  pthread_sigmask(SIG_SETMASK, &old, NULL);
+  pthread_sigmask(SIG_SETMASK, &ch.mask, NULL);
   close(po[1]);
   close(pe[1]);
   if (nul >= 0) { close(nul); }
