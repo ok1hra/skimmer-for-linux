@@ -9,28 +9,29 @@
  * 30 without. So a cancel force-exits the child instead, and communicate
  * returns as its pipes close.
  *
- * A helper dies with the process that started it (PR_SET_PDEATHSIG): a
- * stop under systemd signals the skimmer alone (service.c).
+ * A helper run to its end is started with vfork, never a fork (see
+ * skim_hd_helper_run: a fork of the big process stalled the IQ intake), and
+ * dies with the process that started it (PR_SET_PDEATHSIG): a stop under
+ * systemd signals the skimmer alone (service.c). A kept helper still comes
+ * from GSubprocess (once, at its first job).
  *
  * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #include "helper_run.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <glib-unix.h>
+#include <poll.h>
 #include <signal.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
-
-/* nice 10, and the helper dies with the skimmer: the service unit sends
- * its SIGTERM to the skimmer alone (KillMode=process, service.c), so a
- * helper running then is not killed by systemd */
-static void child_setup(gpointer unused) {
-  (void)unused;
-  if (nice(10) == -1) { /* as it is */ }
-  prctl(PR_SET_PDEATHSIG, SIGKILL);
-}
 
 /* A kept helper: nice 10, but no PR_SET_PDEATHSIG — that fires when the
  * THREAD that started the child ends, not the process, and the pool thread
@@ -49,38 +50,118 @@ static void kill_helper(GCancellable *c, gpointer p) {
   g_subprocess_force_exit(p);
 }
 
+/* ---- a helper run to its end: vfork, never fork ---------------------------- */
+
+/* GSubprocess forks (GLib 2.84 too, with or without a child setup): the
+ * kernel copies the whole process's page tables under its mm lock and every
+ * page goes copy-on-write until the exec — 40–55 ms a fork of a 2.6 GB
+ * IonoSpotter, during which no thread of it can allocate or fault. FT8,
+ * FT4 and JS8 start a helper a dial a cycle: 121 forks in 31 s, seven in a
+ * row at :00 and :30, and the SKRS receive worker stood 1.5 s, its ring
+ * (4096 datagrams) ran over — the "IQ lost on the wire" that the wire never
+ * lost (hra3, 2026-12-04, Dan: tcpdump 75 s without a gap, the worker's
+ * ring drops = the streams' losses). vfork shares the memory until the
+ * exec: no page tables copied, only the calling thread waits. The child
+ * does what posix_spawn's does (signals blocked over the vfork, caught ones
+ * back to the default before they are unblocked) plus what posix_spawn
+ * cannot: nice 10 and PR_SET_PDEATHSIG. Only system calls between the
+ * vfork and the exec; an error comes back through the shared memory. */
+
+static void kill_pid(GCancellable *c, gpointer p) {
+  (void)c;
+  kill((pid_t)GPOINTER_TO_INT(p), SIGKILL);
+}
+
 gboolean skim_hd_helper_run(const char *const *argv, const char *cwd, const char *name,
                             GCancellable *cancel, char **out, GError **error) {
   *out = NULL;
   if (cancel && g_cancellable_set_error_if_cancelled(cancel, error)) { return FALSE; }
-  GSubprocessLauncher *l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE |
-                                                     G_SUBPROCESS_FLAGS_STDERR_PIPE);
-  g_subprocess_launcher_set_cwd(l, cwd);
-  g_subprocess_launcher_set_child_setup(l, child_setup, NULL, NULL);
-  GSubprocess *p = g_subprocess_launcher_spawnv(l, argv, error);
-  g_object_unref(l);
-  if (!p) { return FALSE; }
+  int po[2] = { -1, -1 }, pe[2] = { -1, -1 }, nul = -1;
+  if (!g_unix_open_pipe(po, O_CLOEXEC, error) || !g_unix_open_pipe(pe, O_CLOEXEC, error)) {
+    for (int k = 0; k < 2; k++) {
+      if (po[k] >= 0) { close(po[k]); }
+      if (pe[k] >= 0) { close(pe[k]); }
+    }
+    return FALSE;
+  }
+  nul = open("/dev/null", O_RDONLY | O_CLOEXEC);
+  sigset_t all, old;
+  sigfillset(&all);
+  pthread_sigmask(SIG_SETMASK, &all, &old);
+  volatile int child_err = 0;
+  const pid_t pid = vfork();
+  if (pid == 0) {
+    for (int sig = 1; sig < NSIG; sig++) {       /* no handler of ours in the child */
+      struct sigaction sa;
+      if (sigaction(sig, NULL, &sa) == 0 && sa.sa_handler != SIG_IGN && sa.sa_handler != SIG_DFL) {
+        sa.sa_handler = SIG_DFL;
+        sa.sa_flags = 0;
+        sigaction(sig, &sa, NULL);
+      }
+    }
+    if ((nul >= 0 && dup2(nul, 0) < 0) || dup2(po[1], 1) < 0 || dup2(pe[1], 2) < 0 ||  /* dup2 drops O_CLOEXEC */
+        (cwd && chdir(cwd) != 0)) {
+      child_err = errno;
+      _exit(127);
+    }
+    if (nice(10) == -1) { /* as it is */ }
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+    execvp(argv[0], (char *const *)argv);
+    child_err = errno;
+    _exit(127);
+  }
+  const int rc = pid < 0 ? errno : child_err;
+  pthread_sigmask(SIG_SETMASK, &old, NULL);
+  close(po[1]);
+  close(pe[1]);
+  if (nul >= 0) { close(nul); }
+  if (rc != 0) {
+    if (pid > 0) { while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) { } }
+    close(po[0]);
+    close(pe[0]);
+    g_set_error(error, G_IO_ERROR, g_io_error_from_errno(rc), "%s: cannot start %s: %s", name,
+                argv[0], g_strerror(rc));
+    return FALSE;
+  }
   /* already cancelled: the handler runs at once */
-  const gulong hid = cancel ? g_cancellable_connect(cancel, G_CALLBACK(kill_helper), p, NULL) : 0;
-  char *o = NULL, *e = NULL;
-  gboolean ok = g_subprocess_communicate_utf8(p, NULL, NULL, &o, &e, error);
+  const gulong hid = cancel ? g_cancellable_connect(cancel, G_CALLBACK(kill_pid),
+                                                    GINT_TO_POINTER(pid), NULL) : 0;
+  GString *o = g_string_new(NULL), *e = g_string_new(NULL);
+  struct pollfd pf[2] = { { po[0], POLLIN, 0 }, { pe[0], POLLIN, 0 } };
+  char buf[4096];
+  while (pf[0].fd >= 0 || pf[1].fd >= 0) {        /* both, or a full pipe stalls it */
+    if (poll(pf, 2, -1) < 0) {
+      if (errno == EINTR) { continue; }
+      break;
+    }
+    for (int k = 0; k < 2; k++) {
+      if (pf[k].fd < 0 || !pf[k].revents) { continue; }
+      const ssize_t r = read(pf[k].fd, buf, sizeof(buf));
+      if (r > 0) {
+        g_string_append_len(k ? e : o, buf, r);
+      } else if (r == 0 || errno != EINTR) {
+        close(pf[k].fd);
+        pf[k].fd = -1;                             /* poll skips a negative fd */
+      }
+    }
+  }
+  for (int k = 0; k < 2; k++) {
+    if (pf[k].fd >= 0) { close(pf[k].fd); }
+  }
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
   if (hid) { g_cancellable_disconnect(cancel, hid); }
-  if (!ok) {
-    g_subprocess_force_exit(p);
-  } else if (cancel && g_cancellable_set_error_if_cancelled(cancel, error)) {
+  gboolean ok = TRUE;
+  if (cancel && g_cancellable_set_error_if_cancelled(cancel, error)) {
     ok = FALSE;
-  } else if (!g_subprocess_get_if_exited(p) || g_subprocess_get_exit_status(p) != 0) {
+  } else if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
     g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "%s failed%s%s", name,
-                e && *e ? ": " : "", e ? g_strstrip(e) : "");
+                e->len ? ": " : "", e->len ? g_strstrip(e->str) : "");
     ok = FALSE;
   }
-  if (ok) {
-    *out = o;
-    o = NULL;
-  }
-  g_free(o);
-  g_free(e);
-  g_object_unref(p);
+  if (ok) { *out = g_string_free(o, FALSE); } else { g_string_free(o, TRUE); }
+  g_string_free(e, TRUE);
   return ok;
 }
 
