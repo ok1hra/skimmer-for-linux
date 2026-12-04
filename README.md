@@ -532,7 +532,15 @@ that are not in git; without them it reports SKIP
 5. Sign the file the release finally holds (after CI, which replaces the
    asset with its own build) — with the release key: minisign's password on
    it, never on GitHub or CI, never readable by the user an IonoSpotter
-   runs as:
+   runs as. `tools/sign-release.sh` does all of it: it refuses while CI
+   still runs, checks the download against the release's sha256, takes the
+   secret key from the clipboard (else pasted into the terminal) and the
+   password pasted into the terminal — not shown, answered with a star a
+   character and the count, going on by itself when the paste ends, the
+   clipboard cleared after each (`--ask` = minisign asks for the password),
+   hands both to minisign through pipes, checks the signature
+   and its trusted comment against `packaging/ionospotter.pub` and only then
+   uploads the `.minisig` (`--dry-run`: nothing uploaded). By hand:
 
    ```sh
    gh release download vX.Y.Z -p 'ionospotter-X.Y.Z-x86_64.AppImage' -D /tmp/rel
