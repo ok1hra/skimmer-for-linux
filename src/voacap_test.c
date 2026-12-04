@@ -47,7 +47,7 @@ static void parts(const char *fixture, SkimHdVoacapPath *fx) {
   printf("== the card\n");
   double rla = 0, rlo = 0;
   skim_hd_voacap_locator(CFG.locator, &rla, &rlo);
-  char *card = skim_hd_voacap_card("ZD7", ZD7_LAT, ZD7_LON, rla, rlo, &CFG, 2026, 12, 50);
+  char *card = skim_hd_voacap_card("ZD7", ZD7_LAT, ZD7_LON, rla, rlo, &CFG, 2026, 12, 50, SKIM_HD_VOACAP_V(0, SKIM_HD_VOACAP_MEDIUM));
   check("CIRCUIT: ZD7 transmits, JO60WA receives",
         strstr(card, "\nCIRCUIT   15.95S     5.70W    50.02N    13.88E  S     0\n") != NULL);
   check("SYSTEM: noise 145, 3°, 90 %, 24 dB", strstr(card, "\nSYSTEM       1. 145. 3.00  90. 24.0 3.00 0.10\n") != NULL);
@@ -58,9 +58,23 @@ static void parts(const char *fixture, SkimHdVoacapPath *fx) {
   check("MONTH, SUNSPOT, METHOD 30", strstr(card, "\nMONTH      202612.00\nSUNSPOT    50.0\n") &&
                                       g_str_has_suffix(card, "METHOD       30    0\nEXECUTE\nQUIT\n"));
   g_free(card);
+  /* the long path and the station sizes (Dan, 2026-12-04) */
+  card = skim_hd_voacap_card("ZD7", ZD7_LAT, ZD7_LON, rla, rlo, &CFG, 2026, 12, 50, SKIM_HD_VOACAP_V(1, SKIM_HD_VOACAP_BIG));
+  check("the long path: CIRCUIT L 1, a big station 10 dB over (1 kW)",
+        strstr(card, "\nCIRCUIT   15.95S     5.70W    50.02N    13.88E  L     1\n") &&
+        strstr(card, "isotrope     ]  0.0    1.0000\n"));
+  g_free(card);
+  card = skim_hd_voacap_card("ZD7", ZD7_LAT, ZD7_LON, rla, rlo, &CFG, 2026, 12, 50, SKIM_HD_VOACAP_V(0, SKIM_HD_VOACAP_SMALL));
+  check("a small station 10 dB under (10 W), the short path", strstr(card, "13.88E  S     0\n") &&
+        strstr(card, "isotrope     ]  0.0    0.0100\n"));
+  g_free(card);
+  check("the variants: sp/m by default, lp+s, nonsense = sp/m",
+        skim_hd_voacap_variant(NULL, NULL) == SKIM_HD_VOACAP_V(0, SKIM_HD_VOACAP_MEDIUM) &&
+        skim_hd_voacap_variant("lp", "s") == SKIM_HD_VOACAP_V(1, SKIM_HD_VOACAP_SMALL) &&
+        skim_hd_voacap_variant("x", "huge") == SKIM_HD_VOACAP_V(0, SKIM_HD_VOACAP_MEDIUM));
   SkimHdVoacapConfig odd = CFG;
   odd.gain_dbi = 3;
-  card = skim_hd_voacap_card("A\tB", -1.5, 179.25, 0, 0, &odd, 2027, 1, 123.4);
+  card = skim_hd_voacap_card("A\tB", -1.5, 179.25, 0, 0, &odd, 2027, 1, 123.4, SKIM_HD_VOACAP_V(0, SKIM_HD_VOACAP_MEDIUM));
   check("the gain is in the power (100 W + 3 dBi = 0.1995 kW)", strstr(card, "  0.0    0.1995\n") != NULL);
   check("south and west, a control character blanked", strstr(card, "CIRCUIT    1.50S   179.25E") && strstr(card, "LABEL     A B"));
   check("the month and SSN", strstr(card, "MONTH      2027 1.00\n") && strstr(card, "SUNSPOT   123.4\n"));
@@ -159,7 +173,7 @@ static void card_run(const char *exe, const SkimHdVoacapPath *fx) {
   char *dir = g_dir_make_tmp("voacap-test-XXXXXX", NULL);
   double rla = 0, rlo = 0;
   skim_hd_voacap_locator(CFG.locator, &rla, &rlo);
-  char *card = skim_hd_voacap_card("ZD7", ZD7_LAT, ZD7_LON, rla, rlo, &CFG, 2026, 12, 50);
+  char *card = skim_hd_voacap_card("ZD7", ZD7_LAT, ZD7_LON, rla, rlo, &CFG, 2026, 12, 50, SKIM_HD_VOACAP_V(0, SKIM_HD_VOACAP_MEDIUM));
   char *in = g_build_filename(dir, "voacapx.dat", NULL), *res = g_build_filename(dir, "voacapx.out", NULL);
   g_file_set_contents(in, card, -1, NULL);
   char *rd = g_strdup_printf("--run-dir=%s", dir);
@@ -250,18 +264,25 @@ static void whole(const char *exe) {
   char *s = skim_hd_voacap_status_json(v);
   check("status: NOAA's SSN 77.7", strstr(s, "\"ssn\":77.7,\"ssn_from\":\"noaa\"") != NULL);
   g_free(s);
-  char *layer = skim_hd_voacap_json(v, "20m", 12, NULL);
+  char *layer = skim_hd_voacap_json(v, "20m", 12, NULL, -1);
   check("the map's layer: 20 m at 12 UTC, ZD7 in it", g_str_has_prefix(layer, "{\"band\":\"20m\",\"hour\":12,") &&
                                                       strstr(layer, "[\"ZD7\",") != NULL);
-  check("a band's second segment is the band", ({ char *l2 = skim_hd_voacap_json(v, "80m-2", 3, NULL);
+  check("a band's second segment is the band", ({ char *l2 = skim_hd_voacap_json(v, "80m-2", 3, NULL, -1);
                                                   gboolean k = g_str_has_prefix(l2, "{\"band\":\"80m\",\"hour\":3,");
                                                   g_free(l2); k; }));
-  char *one = skim_hd_voacap_json(v, NULL, -1, "ZD7");
+  char *one = skim_hd_voacap_json(v, NULL, -1, "ZD7", -1);
   check("a DXCC's day: 10 bands × 24 hours, the MUF", g_str_has_prefix(one, "{\"p\":\"ZD7\",\"name\":") &&
                                                        strstr(one, "\"rel\":[[") && strstr(one, "\"muf\":["));
-  check("an unknown DXCC", ({ char *u = skim_hd_voacap_json(v, NULL, -1, "QQ9");
+  char *lp = skim_hd_voacap_json(v, NULL, -1, "ZD7", SKIM_HD_VOACAP_V(1, SKIM_HD_VOACAP_MEDIUM));
+  char *big = skim_hd_voacap_json(v, NULL, -1, "ZD7", SKIM_HD_VOACAP_V(0, SKIM_HD_VOACAP_BIG));
+  check("the default is the short path, a medium station", strstr(one, "\"path\":\"sp\",\"size\":\"m\"") != NULL);
+  check("the long path: its own day", strstr(lp, "\"path\":\"lp\",\"size\":\"m\"") && strcmp(strstr(lp, "\"rel\""), strstr(one, "\"rel\"")) != 0);
+  check("a big station: its own day", strstr(big, "\"size\":\"b\"") && strcmp(strstr(big, "\"rel\""), strstr(one, "\"rel\"")) != 0);
+  g_free(lp);
+  g_free(big);
+  check("an unknown DXCC", ({ char *u = skim_hd_voacap_json(v, NULL, -1, "QQ9", -1);
                               gboolean k = strstr(u, "no such DXCC") != NULL; g_free(u); k; }));
-  check("the home DXCC under 100 km is no path: its day is empty", ({ char *u = skim_hd_voacap_json(v, NULL, -1, "OK");
+  check("the home DXCC under 100 km is no path: its day is empty", ({ char *u = skim_hd_voacap_json(v, NULL, -1, "OK", -1);
                               gboolean k = strstr(u, "\"near\":true") && strstr(u, "\"rel\":[[null"); g_free(u); k; }));
   g_free(layer);
   skim_hd_voacap_free(v);
@@ -277,7 +298,7 @@ static void whole(const char *exe) {
   what = g_strdup_printf("back from pred.bin (%.2f s)", (g_get_monotonic_time() - t1) / 1e6);
   check(what, back);
   g_free(what);
-  char *again = skim_hd_voacap_json(v, NULL, -1, "ZD7");
+  char *again = skim_hd_voacap_json(v, NULL, -1, "ZD7", -1);
   check("the same day for ZD7", strcmp(again, one) == 0);
   g_free(again);
   skim_hd_voacap_free(v);
@@ -312,7 +333,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "--card") == 0) {           /* the fixture's card */
     double rla = 0, rlo = 0;
     skim_hd_voacap_locator(CFG.locator, &rla, &rlo);
-    char *card = skim_hd_voacap_card("ZD7", ZD7_LAT, ZD7_LON, rla, rlo, &CFG, 2026, 12, 50);
+    char *card = skim_hd_voacap_card("ZD7", ZD7_LAT, ZD7_LON, rla, rlo, &CFG, 2026, 12, 50, SKIM_HD_VOACAP_V(0, SKIM_HD_VOACAP_MEDIUM));
     fputs(card, stdout);
     g_free(card);
     return 0;

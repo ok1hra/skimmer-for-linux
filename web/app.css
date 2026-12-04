@@ -242,11 +242,11 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
   background-image: radial-gradient(circle, var(--hot) 1.1px, transparent 1.5px); }
 .st-side { padding: 14px 18px; min-width: 0; }
 .map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
-.map-bar .seg { gap: 4px; }
-.map-bar .seg button { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; padding: 2px 6px;
+.map-bar .seg, .map-voa .seg { gap: 4px; }
+.map-bar .seg button, .map-voa .seg button { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; padding: 2px 6px;
                        border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--faint); }
-.map-bar .seg button:hover { color: var(--fg); border-color: var(--ln2); }
-.map-bar .seg button.on { background: transparent; color: var(--hot); border-bottom-color: var(--hot); }
+.map-bar .seg button:hover, .map-voa .seg button:hover { color: var(--fg); border-color: var(--ln2); }
+.map-bar .seg button.on, .map-voa .seg button.on { background: transparent; color: var(--hot); border-bottom-color: var(--hot); }
 .map-bar .small { margin-top: 0; }
 [data-k=zoom] { font-size: 12px; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
 .map-canvas { position: relative; }
@@ -1219,3 +1219,9 @@ small.inline-w { display: block; color: var(--warn); margin: 0 0 6px; font-size:
 .voa-legend i { font-style: normal; color: #05090e; padding: 1px 4px; min-width: 30px; text-align: center; }
 .voa-legend .mut { margin-right: 6px; }
 .voa-note { font-size: 12px; line-height: 1.4; margin: 4px 0 0; }
+/* SP/LP and the station's size (Dan, 2026-12-04), the project's link */
+.voa-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 4px; }
+.voa-opts .seg { gap: 4px; }
+.voa-opts .seg button { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; padding: 2px 6px; }
+.voa-opts .seg button.on { background: transparent; color: var(--hot); border-bottom-color: var(--hot); }
+.voa-opts .voa-link { margin-left: auto; font-size: 12px; }

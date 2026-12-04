@@ -15,6 +15,23 @@ window.Voacap = (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const escH = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const utcHour = () => new Date().getUTCHours();
+  // the path (sp the short, lp the long — round the other side) and the
+  // station's size (s, m, b: 10 dB under [voacap]'s power, it, 10 dB over),
+  // this browser's choice for the wheel and the map's layer (Dan, 2026-12-04)
+  const P = (() => {
+    try { const o = JSON.parse(localStorage.getItem('skvoa') || '{}');
+      return { path: o.path === 'lp' ? 'lp' : 'sp', size: ['s', 'b'].includes(o.size) ? o.size : 'm' }; }
+    catch (e) { return { path: 'sp', size: 'm' }; }
+  })();
+  const variant = () => `path=${P.path}&size=${P.size}`;
+  const SIZES = [['s', 'small', -1], ['m', 'medium', 0], ['b', 'big', 1]];
+  // a size as the watts it stands for (isotropic antennas, the gain folded in)
+  function sizeW(k) {
+    const z = SIZES.find((x) => x[0] === k), db = (st && st.size_db) || 10;
+    const w = ((st && st.power_w) || 100) * Math.pow(10, (z ? z[2] : 0) * db / 10);
+    return w >= 1000 ? `${+(w / 1000).toFixed(1)} kW` : `${+w.toFixed(w < 10 ? 1 : 0)} W`;
+  }
+  const label = () => `${P.path === 'lp' ? 'long path' : 'short path'}, a ${SIZES.find((x) => x[0] === P.size)[1]} station (${sizeW(P.size)})`;
 
   // status.json's voacap and the station's locator, each refresh; a new
   // prediction (month, SSN, made) drops what was fetched of the old one
@@ -36,11 +53,11 @@ window.Voacap = (() => {
   }
   // the map's layer: cached, or null now and done() once it came
   function layer(band, hour, done) {
-    const k = `${band}|${hour}`;
+    const k = `${band}|${hour}|${variant()}`;
     if (layers.has(k)) return layers.get(k);
     if (on() && !asked.has(k)) {
       asked.add(k);
-      getJson(`/api/voacap?band=${encodeURIComponent(band)}&hour=${hour}`)
+      getJson(`/api/voacap?band=${encodeURIComponent(band)}&hour=${hour}&${variant()}`)
         .then((d) => { if (d && d.pts) { layers.set(k, d); if (done) done(); } })
         .catch(() => {})
         .finally(() => asked.delete(k));
@@ -48,10 +65,29 @@ window.Voacap = (() => {
     return null;
   }
   async function day(prefix) {
-    if (days.has(prefix)) return days.get(prefix);
-    const d = await getJson(`/api/voacap?p=${encodeURIComponent(prefix)}`);
-    if (d && d.rel) days.set(prefix, d);
+    const k = `${prefix}|${variant()}`;
+    if (days.has(k)) return days.get(k);
+    const d = await getJson(`/api/voacap?p=${encodeURIComponent(prefix)}&${variant()}`);
+    if (d && d.rel) days.set(k, d);
     return d;
+  }
+  // a switch pressed: the wheel read again, the map's layer redrawn
+  function choose(k, v) {
+    if (P[k] === v) return;
+    P[k] = v;
+    try { localStorage.setItem('skvoa', JSON.stringify(P)); } catch (e) { /* private window */ }
+    optsUi();
+    if (dlg && dlg.open && cur) open({ prefix: cur.prefix, call: cur.call, band: cur.band });
+    if (typeof SkMap !== 'undefined' && SkMap.redraw) SkMap.redraw();
+  }
+  function optsUi() {
+    if (!dlg) return;
+    for (const b of dlg.querySelectorAll('.voa-opts button[data-k]')) b.classList.toggle('on', P[b.dataset.k] === b.dataset.v);
+    for (const b of dlg.querySelectorAll('.voa-opts button[data-k=size]')) {
+      const z = SIZES.find((x) => x[0] === b.dataset.v);
+      b.title = `a ${z[1]} station and antenna: as ${sizeW(z[0])} between isotropic antennas` +
+        (z[2] ? ` (${z[2] < 0 ? '−' : '+'}${(st && st.size_db) || 10} dB from the medium one)` : ' — Settings → System → Propagation');
+    }
   }
   // a reliability's colour: the map's heat scale in VOACAP's 10 % steps; none under 10 %
   function relColor(rel) {
@@ -72,6 +108,16 @@ window.Voacap = (() => {
       <div class="ab-head"><span id="voa-title" class="ab-title">VOACAP</span><span class="ab-ver mut voa-sub"></span>
         <button type="button" class="ab-close" title="close" aria-label="close">×</button></div>
       <div class="ab-body voa-body">
+        <div class="voa-opts">
+          <span class="seg" role="group" aria-label="the path">
+            <button type="button" data-k="path" data-v="sp" title="the short path: the great circle's shorter way">SP</button>
+            <button type="button" data-k="path" data-v="lp" title="the long path: round the other side of the Earth, from the opposite direction">LP</button></span>
+          <span class="seg" role="group" aria-label="the station's size">
+            <button type="button" data-k="size" data-v="s">small</button>
+            <button type="button" data-k="size" data-v="m">medium</button>
+            <button type="button" data-k="size" data-v="b">big</button></span>
+          <a class="voa-link" href="https://www.voacap.com/" target="_blank" rel="noopener" title="VOACAP Online — the VOACAP project's pages">voacap.com ↗</a>
+        </div>
         <div class="voa-path"></div>
         <div class="voa-wrap"><svg class="voa-wheel" viewBox="-205 -205 410 410" role="img"></svg></div>
         <div class="voa-read"></div>
@@ -80,6 +126,10 @@ window.Voacap = (() => {
       </div>`;
     document.body.appendChild(dlg);
     dlg.querySelector('.ab-close').addEventListener('click', () => dlg.close());
+    dlg.querySelector('.voa-opts').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-k]');
+      if (b) choose(b.dataset.k, b.dataset.v);
+    });
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
     return dlg;
   }
@@ -159,6 +209,7 @@ window.Voacap = (() => {
     const g = dialog();
     cur = { prefix: o.prefix, call: o.call || '', band: bandOf(o.band), d: null };
     const me = cur;
+    optsUi();
     g.querySelector('.voa-path').textContent = 'reading the prediction…';
     g.querySelector('.voa-wheel').textContent = '';
     g.querySelector('.voa-read').innerHTML = '&nbsp;';
@@ -174,16 +225,19 @@ window.Voacap = (() => {
     const c = typeof SkMap !== 'undefined' ? SkMap.center() : null, gd = c ? SkMap.geo(c, d.lat, d.lon) : null;
     const who = cur.call ? `${escH(cur.call)} <span class="mut">(${escH(d.name)})</span>` : escH(d.name);
     g.querySelector('.voa-sub').textContent = `${d.month} · SSN ${d.ssn}`;
+    // the long path: the rest of the great circle, from the other side
+    const lp = P.path === 'lp', km = gd ? (lp ? 40030 - gd.km : gd.km) : 0, az = gd ? (lp ? (gd.az + 180) % 360 : gd.az) : 0;
     g.querySelector('.voa-path').innerHTML = `${cur.call ? '' : `${escH(d.p)} `}${who} → ${escH(loc || 'here')}` +
-      (gd ? ` · <b>${Math.round(gd.km).toLocaleString('en-US')} km</b> · azimuth ${Math.round(gd.az)}°` : '') +
+      (gd ? ` · ${lp ? 'long path ' : ''}<b>${Math.round(km).toLocaleString('en-US')} km</b> · azimuth ${Math.round(az)}°` : '') +
       (d.near ? ' · <span class="warn">under 100 km: no prediction</span>' : '');
     const steps = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
     g.querySelector('.voa-legend').innerHTML = '<span class="mut">REL</span>' +
       steps.map((p) => `<i style="background:${relColor(p)}">${p}%</i>`).join('');
     g.querySelector('.voa-note').innerHTML = `The reliability of a CW signal from ${escH(d.name)} to this station by VOACAP ` +
       `(NTIA/ITS, run here by voacapl): the share of the month's days it reaches the SNR it needs (${st.req_snr} dB in 1 Hz) — ` +
-      `${st.power_w} W${st.gain_dbi ? ` and ${st.gain_dbi} dBi` : ', isotropic antennas'}, our noise ${st.noise_dbw} dBW at 3 MHz, ` +
-      `the short path, SSN ${d.ssn} (${st.ssn_from === 'config' ? 'Settings' : st.ssn_from === 'builtin' ? 'NOAA SWPC\'s prediction as this release has it' : 'NOAA SWPC\'s prediction'} for ${d.month}). ` +
+      `a ${SIZES.find((x) => x[0] === P.size)[1]} station: as ${sizeW(P.size)} between isotropic antennas` +
+      `${P.size === 'm' && st.gain_dbi ? ` (${st.power_w} W and ${st.gain_dbi} dBi)` : ''}, our noise ${st.noise_dbw} dBW at 3 MHz, ` +
+      `the ${P.path === 'lp' ? 'long path (round the other side of the Earth)' : 'short path'}, SSN ${d.ssn} (${st.ssn_from === 'config' ? 'Settings' : st.ssn_from === 'builtin' ? 'NOAA SWPC\'s prediction as this release has it' : 'NOAA SWPC\'s prediction'} for ${d.month}). ` +
       'A median month, not today\'s ionosphere: what is heard is on the map and in the bands\' heat map.';
     draw();
     const svg = g.querySelector('.voa-wheel');
@@ -193,5 +247,5 @@ window.Voacap = (() => {
   // the hour moves on while the wheel is open
   setInterval(() => { if (dlg && dlg.open && cur && cur.d && new Date().getUTCMinutes() === 0) draw(); }, 60000);
 
-  return { setStatus, on, status: () => st, bands, bandOf, layer, day, open, relColor };
+  return { setStatus, on, status: () => st, bands, bandOf, layer, day, open, relColor, label, choose, choice: () => ({ ...P }) };
 })();

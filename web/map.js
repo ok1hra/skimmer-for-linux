@@ -524,6 +524,8 @@ const SkMap = (() => {
     if (document.activeElement !== rng) rng.value = h;
     bar.querySelector('[data-v=hl]').textContent = `${String(h).padStart(2, '0')} UTC`;
     bar.querySelector('[data-v=now]').classList.toggle('on', opt.voaHour == null);
+    const ch = Voacap.choice();
+    for (const x of bar.querySelectorAll('button[data-k]')) x.classList.toggle('on', ch[x.dataset.k] === x.dataset.v);
   }
 
   function draw() {
@@ -557,7 +559,7 @@ const SkMap = (() => {
       g.restore();
       g.fillStyle = '#39d98a'; g.beginPath(); g.arc(view.cx, view.cy, 4, 0, 7); g.fill();
       const st = Voacap.status();
-      foot(zoom, d ? `VOACAP ${band} ${String(hour).padStart(2, '0')} UTC: a CW signal's reliability from each DXCC · SSN ${st.ssn} (${st.month}) · `
+      foot(zoom, d ? `VOACAP ${band} ${String(hour).padStart(2, '0')} UTC: a CW signal's reliability from each DXCC · ${Voacap.label()} · SSN ${st.ssn} (${st.month}) · `
         : 'VOACAP: reading the prediction… · ');
       return;
     }
@@ -670,6 +672,11 @@ const SkMap = (() => {
         <button type="button" data-v="now" title="the UTC hour now, following the clock">now</button>
         <input type="range" data-v="hour" min="0" max="23" step="1" title="another UTC hour of the day">
         <span data-v="hl" class="voa-hl"></span>
+        <span class="seg"><button type="button" data-k="path" data-v="sp" title="the short path: the great circle's shorter way">SP</button>
+        <button type="button" data-k="path" data-v="lp" title="the long path: round the other side of the Earth">LP</button></span>
+        <span class="seg"><button type="button" data-k="size" data-v="s" title="a small station and antenna (10 dB under the medium one)">small</button>
+        <button type="button" data-k="size" data-v="m" title="a medium station and antenna ([voacap] power and gain)">medium</button>
+        <button type="button" data-k="size" data-v="b" title="a big station and antenna (10 dB over the medium one)">big</button></span>
         <span class="voa-scale" title="the reliability: the share of the month's days the signal reaches the SNR a CW signal needs"><span class="mut">REL</span> 10 % <i></i> 100 %</span>
       </div>
       <div class="map-canvas"><canvas></canvas><div class="map-read" hidden></div></div>
@@ -702,6 +709,10 @@ const SkMap = (() => {
     vb.querySelector('[data-v=band]').addEventListener('change', (e) => { opt.voaBand = e.target.value; save(); draw(); });
     vb.querySelector('[data-v=hour]').addEventListener('input', (e) => { opt.voaHour = Number(e.target.value); save(); draw(); });
     vb.querySelector('[data-v=now]').addEventListener('click', () => { opt.voaHour = null; save(); draw(); });
+    vb.addEventListener('click', (e) => {                // SP/LP and the size: voacap.js keeps them (the wheel's too)
+      const x = e.target.closest('button[data-k]');
+      if (x) { Voacap.choose(x.dataset.k, x.dataset.v); draw(); }
+    });
     const cv = el.querySelector('canvas');
     cv.addEventListener('wheel', (e) => {
       // the wheel zooms inside the map's circle only; outside it the page scrolls

@@ -562,7 +562,9 @@ here; what was done and why is in git.
   `docs/VOACAP.md`): the system's voacapl (Debian `voacapl`, install.sh
   installs it — not built in) from every DXCC point of the map to
   `[station] locator`, 24 h × 160–10 m, method 30, isotropic, 100 W, CW 24 dB
-  in 1 Hz; NOAA SWPC's predicted SSN of the month (`ssn.json`; NOAA out of
+  in 1 Hz, the short and the long path (CIRCUIT `L 1`) × a small / medium /
+  big station (−10 / 0 / +10 dB; SP/LP and SMALL/MEDIUM/BIG on the wheel and
+  the map's bar, `skvoa`, default SP medium; `&path=&size=`; 2026-12-04, Dan); NOAA SWPC's predicted SSN of the month (`ssn.json`; NOAA out of
   reach: the kept one, else `data/swpc-predicted-solar-cycle.json` built in —
   works offline from the first start; or `[voacap] ssn`); once a day, 5 s, kept in `<state>/voacap/pred.bin`. The page: the
   map's VOACAP layer (band, UTC hour now or a slider; one at a time with HEAT),

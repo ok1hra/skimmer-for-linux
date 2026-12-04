@@ -48,27 +48,40 @@ typedef struct {
   guint16 muf10[24];
 } SkimHdVoacapPath;
 
+/* What is computed (Dan, 2026-12-04): the short and the long path (round
+ * the other side of the Earth, VOACAP's CIRCUIT "L"), each for a small, a
+ * medium and a big station — medium = power_w and gain_dbi, small 10 dB
+ * under, big 10 dB over. A variant = SKIM_HD_VOACAP_V(long, size). */
+enum { SKIM_HD_VOACAP_SMALL = 0, SKIM_HD_VOACAP_MEDIUM = 1, SKIM_HD_VOACAP_BIG = 2, SKIM_HD_VOACAP_NS = 3 };
+#define SKIM_HD_VOACAP_NV        (2 * SKIM_HD_VOACAP_NS)
+#define SKIM_HD_VOACAP_V(lp, sz) ((lp) ? SKIM_HD_VOACAP_NS + (sz) : (sz))
+#define SKIM_HD_VOACAP_SIZE_DB   10.0
+/* "sp"/"lp" and "s"/"m"/"b" (NULL, or anything else: sp, m) → a variant */
+int skim_hd_voacap_variant(const char *path, const char *size);
+
 typedef struct _SkimHdVoacap SkimHdVoacap;
 
 /* Starts its thread (the first run after delay_s); never NULL. */
 SkimHdVoacap *skim_hd_voacap_new(const SkimHdVoacapConfig *c);
 void          skim_hd_voacap_free(SkimHdVoacap *v);
-/* status.json's "voacap": {on, why, busy, done, n, ssn, ssn_from (noaa,
- * builtin, config), month, made, bands} — on = a prediction is there to show */
+/* status.json's "voacap": {on, why, busy, done, n (runs: DXCCs × variants),
+ * ssn, ssn_from (noaa, builtin, config), month, made, size_db, bands} — on = a
+ * prediction is there to show */
 char         *skim_hd_voacap_status_json(SkimHdVoacap *v);
 /* GET /api/voacap: with band and hour (0–23) the map's layer (every DXCC's
  * REL and SNR); with p a DXCC's prefix its wheel (REL and SNR a band and
- * hour, the MUF an hour); else the status. */
-char         *skim_hd_voacap_json(SkimHdVoacap *v, const char *band, int hour, const char *prefix);
+ * hour, the MUF an hour); else the status. variant: SKIM_HD_VOACAP_V. */
+char         *skim_hd_voacap_json(SkimHdVoacap *v, const char *band, int hour, const char *prefix, int variant);
 
 /* ---- the parts, for the gate ------------------------------------------------- */
 
 /* A Maidenhead locator (4 or 6 characters) → its centre. */
 gboolean skim_hd_voacap_locator(const char *loc, double *lat, double *lon);
-/* The voacapl input of one path (the transmitter at tx, us at rx). */
+/* The voacapl input of one path (the transmitter at tx, us at rx), the
+ * variant's path and station size. */
 char    *skim_hd_voacap_card(const char *tx_label, double tx_lat, double tx_lon,
                              double rx_lat, double rx_lon, const SkimHdVoacapConfig *c,
-                             int year, int month, double ssn);
+                             int year, int month, double ssn, int variant);
 /* voacapl's output (method 30) → the path; FALSE when it holds no hour. */
 gboolean skim_hd_voacap_parse(const char *out, SkimHdVoacapPath *p);
 /* NOAA's predicted-solar-cycle.json → the month's predicted SSN; < 0 none. */

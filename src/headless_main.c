@@ -3461,7 +3461,7 @@ static char *web_jtty(GHashTable *q, SkimHdWebWho who, guint *st, const char **t
 }
 
 /* GET /api/voacap (voacap.h): ?band=20m&hour=19 the map's layer, ?p=ZD7 a
- * DXCC's day; else the status. Nothing of this station's place in it but
+ * DXCC's day (either with &path=sp|lp&size=s|m|b); else the status. Nothing of this station's place in it but
  * what the prediction itself is. */
 static char *web_voacap(GHashTable *q, SkimHdWebWho who, guint *st, const char **type, gpointer user) {
   (void)who; (void)st; (void)type;
@@ -3470,7 +3470,10 @@ static char *web_voacap(GHashTable *q, SkimHdWebWho who, guint *st, const char *
   const char *band = q ? g_hash_table_lookup(q, "band") : NULL, *hr = q ? g_hash_table_lookup(q, "hour") : NULL;
   const char *p = q ? g_hash_table_lookup(q, "p") : NULL;
   const int hour = hr && g_ascii_isdigit(*hr) ? (int)g_ascii_strtoll(hr, NULL, 10) : -1;
-  return skim_hd_voacap_json(h->voacap, band, hour, p && *p ? p : NULL);
+  /* ?path=sp|lp&size=s|m|b — the short path and a medium station unless asked */
+  const int var = skim_hd_voacap_variant(q ? g_hash_table_lookup(q, "path") : NULL,
+                                         q ? g_hash_table_lookup(q, "size") : NULL);
+  return skim_hd_voacap_json(h->voacap, band, hour, p && *p ? p : NULL, var);
 }
 
 /* A JTTY sender (a reader thread of jtty.c, folded there): [filter], then

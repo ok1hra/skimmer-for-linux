@@ -24,7 +24,9 @@ round, the bands as rings), the hour now and the spot's band marked.
 - **One run a DXCC, every DXCC of the map** (342 points of
   `DXCC_PREFIX_LABELS`, the point SkMap.locate puts a call at; dxcc.c lists
   them). One card holds 24 hours × 10 bands. Measured on hra2: 0.06 s a run,
-  5 s for all (15 s beside two mock bands decoding). Once a day at 00:10 UTC;
+  5 s for all (15 s beside two mock bands decoding). Since 2026-12-04 each
+  DXCC six times (the path × the station's size, below): 2052 runs, ~40 s
+  once a day, the page's default (short path, medium) first. Once a day at 00:10 UTC;
   the result is kept in `<state>/voacap/pred.bin` under its key (locator,
   month, SSN, the parameters), so a restart does not run it again.
 - **A DXCC point under 100 km is no path** (the home DXCC's point, often).
@@ -37,7 +39,21 @@ round, the bands as rings), the hour now and the spot's band marked.
 
 The DXCC's point transmits, this station receives (it is a skimmer: what
 reaches us). Method 30 (VOACAP's short/long path blend, as VOACAP Online),
-CCIR coefficients, the short path.
+CCIR coefficients.
+
+**The path and the station's size** (Dan, 2026-12-04: SP/LP and
+SMALL/MEDIUM/BIG on the wheel and on the map's VOACAP bar, this browser's
+choice — localStorage `skvoa`; default the short path and a medium
+station). The long path is the great circle's other way, through the
+antipode: CIRCUIT's path field `L` **and** the integer after it `1`
+(voacapw writes `a1, 1x, i5` = `ipath − 1`; an `L` with `0` is read as the
+short path — the output's header then says `AZIMUTHS <Long>`, the distance
+40 030 km − the short one). Not METHOD 21 ("forced long path"): that is
+VOACAP's long-distance model on the short great circle. The medium station
+is `power_w` and `gain_dbi`; small is 10 dB under, big 10 dB over
+(`SKIM_HD_VOACAP_SIZE_DB`) — with the defaults 10 W, 100 W and 1 kW between
+isotropic antennas. `/api/voacap` takes `&path=sp|lp&size=s|m|b`; pred.bin
+(`IONOSPOTTER-VOACAP 2`) holds the six variants a DXCC.
 
 | `[voacap]` | default | |
 |---|---|---|

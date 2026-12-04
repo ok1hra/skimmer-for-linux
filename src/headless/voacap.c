@@ -38,7 +38,7 @@ const double SKIM_HD_VOACAP_MHZ[SKIM_HD_VOACAP_NB] = {
 
 #define NOAA_URL "https://services.swpc.noaa.gov/json/solar-cycle/predicted-solar-cycle.json"
 #define ITSHFBC  "/usr/share/voacapl/itshfbc"
-#define MAGIC    "IONOSPOTTER-VOACAP 1\n"
+#define MAGIC    "IONOSPOTTER-VOACAP 2\n"
 #define NEAR_KM  100.0     /* a DXCC point nearer than this: not a path */
 
 /* ---- the parts --------------------------------------------------------------- */
@@ -73,26 +73,41 @@ static double km_between(double la1, double lo1, double la2, double lo2) {
   return 6371.0 * acos(CLAMP(c, -1.0, 1.0));
 }
 
+int skim_hd_voacap_variant(const char *path, const char *size) {
+  const gboolean lp = path && g_ascii_strcasecmp(path, "lp") == 0;
+  const int sz = size && g_ascii_strcasecmp(size, "s") == 0   ? SKIM_HD_VOACAP_SMALL
+                 : size && g_ascii_strcasecmp(size, "b") == 0 ? SKIM_HD_VOACAP_BIG
+                                                               : SKIM_HD_VOACAP_MEDIUM;
+  return SKIM_HD_VOACAP_V(lp, sz);
+}
+
 /* VOACAP's cards are fixed columns (the run directory's voacapx.dat as
  * VOACAP for Windows writes it): a 10-character keyword, then its fields */
 char *skim_hd_voacap_card(const char *tx_label, double tx_lat, double tx_lon,
                           double rx_lat, double rx_lon, const SkimHdVoacapConfig *c,
-                          int year, int month, double ssn) {
+                          int year, int month, double ssn, int variant) {
+  if (variant < 0 || variant >= SKIM_HD_VOACAP_NV) { variant = SKIM_HD_VOACAP_V(0, SKIM_HD_VOACAP_MEDIUM); }
+  const gboolean lp = variant >= SKIM_HD_VOACAP_NS;
+  const int size = variant % SKIM_HD_VOACAP_NS;
   GString *o = g_string_new(NULL);
   char lab[21];
   g_snprintf(lab, sizeof(lab), "%s", tx_label ? tx_label : "");
   for (char *p = lab; *p; p++) { if ((guchar)*p < 0x20 || (guchar)*p > 0x7e) { *p = ' '; } }
-  /* the power at the transmitter in kW, its gain and ours folded in */
-  const double kw = MAX(c->power_w, 0.001) / 1000.0 * pow(10.0, c->gain_dbi / 10.0);
+  /* the power at the transmitter in kW, its gain and ours folded in; a
+   * small station 10 dB under, a big one 10 dB over */
+  const double kw = MAX(c->power_w, 0.001) / 1000.0 *
+                    pow(10.0, (c->gain_dbi + (size - SKIM_HD_VOACAP_MEDIUM) * SKIM_HD_VOACAP_SIZE_DB) / 10.0);
   g_string_append(o, "LINEMAX      55       number of lines-per-page\n");
   g_string_append(o, "COEFFS    CCIR\n");
   g_string_append(o, "TIME          1   24    1    1\n");
   g_string_append_printf(o, "MONTH     %5d%5.2f\n", year, (double)month);
   g_string_append_printf(o, "SUNSPOT   %5.1f\n", CLAMP(ssn, 0.0, 300.0));
   g_string_append_printf(o, "LABEL     %-20.20s%-20.20s\n", lab, "IONOSPOTTER");
-  g_string_append_printf(o, "CIRCUIT   %5.2f%c%9.2f%c%9.2f%c%9.2f%c  S     0\n",
+  /* the path: S 0 short, L 1 long (voacapw's own card: a1, 1x, i5 = ipath−1) */
+  g_string_append_printf(o, "CIRCUIT   %5.2f%c%9.2f%c%9.2f%c%9.2f%c  %c%6d\n",
                          fabs(tx_lat), tx_lat < 0 ? 'S' : 'N', fabs(tx_lon), tx_lon < 0 ? 'W' : 'E',
-                         fabs(rx_lat), rx_lat < 0 ? 'S' : 'N', fabs(rx_lon), rx_lon < 0 ? 'W' : 'E');
+                         fabs(rx_lat), rx_lat < 0 ? 'S' : 'N', fabs(rx_lon), rx_lon < 0 ? 'W' : 'E',
+                         lp ? 'L' : 'S', lp ? 1 : 0);
   g_string_append_printf(o, "SYSTEM    %4.0f.%4.0f.%5.2f%4.0f.%5.1f%5.2f%5.2f\n",
                          1.0, CLAMP(c->noise_dbw, 100.0, 200.0), CLAMP(c->min_angle, 0.1, 40.0), 90.0,
                          CLAMP(c->req_snr, -50.0, 99.9), 3.0, 0.1);
@@ -195,8 +210,8 @@ struct _SkimHdVoacap {
   /* the DXCCs (dxcc.c, fixed) */
   guint         n;
   /* under mu: what the page shows */
-  SkimHdVoacapPath *path;     /* n, NULL until a prediction is there */
-  gboolean     *have;         /* n: computed (not too near)          */
+  SkimHdVoacapPath *path;     /* NV × n, NULL until a prediction is there */
+  gboolean     *have;         /* NV × n: computed (not too near)          */
   double        ssn;
   char          ssn_from[8];  /* "noaa" / "config"                   */
   int           year, month;
@@ -349,27 +364,29 @@ static double month_ssn(SkimHdVoacap *v, int year, int month, char *from, gsize 
 }
 
 static char *make_key(SkimHdVoacap *v, int year, int month, double ssn) {
-  return g_strdup_printf("%s|%04d-%02d|%.1f|%.1f|%.1f|%.1f|%.2f|%.1f|%u", v->c.locator, year, month, ssn,
-                         v->c.power_w, v->c.gain_dbi, v->c.noise_dbw, v->c.min_angle, v->c.req_snr, v->n);
+  return g_strdup_printf("%s|%04d-%02d|%.1f|%.1f|%.1f|%.1f|%.2f|%.1f|%u|%d×%g", v->c.locator, year, month, ssn,
+                         v->c.power_w, v->c.gain_dbi, v->c.noise_dbw, v->c.min_angle, v->c.req_snr, v->n,
+                         SKIM_HD_VOACAP_NV, SKIM_HD_VOACAP_SIZE_DB);
 }
 
 static char *pred_path(SkimHdVoacap *v) { return g_build_filename(v->dir, "pred.bin", NULL); }
 
-/* pred.bin: MAGIC, the key line, made, then a record a DXCC (its prefix in
- * 16 bytes, have, the path) */
+/* pred.bin: MAGIC, the key line, made, then a record a variant and DXCC
+ * (variant by variant: its prefix in 16 bytes, have, the path) */
 #define PFX_LEN 16
 static void save(SkimHdVoacap *v, const char *key, gint64 made, const SkimHdVoacapPath *path,
                  const gboolean *have) {
   GString *o = g_string_new(MAGIC);
   g_string_append_printf(o, "%s\n%" G_GINT64_FORMAT "\n", key, made);
-  for (guint i = 0; i < v->n; i++) {
+  for (guint j = 0; j < SKIM_HD_VOACAP_NV * v->n; j++) {
+    const guint i = j % v->n;
     const char *p = NULL;
     skim_hd_dxcc_nth(i, &p, NULL, NULL, NULL);
     char pf[PFX_LEN] = { 0 };
     g_strlcpy(pf, p, sizeof(pf));
     g_string_append_len(o, pf, PFX_LEN);
-    g_string_append_c(o, have[i] ? 1 : 0);
-    g_string_append_len(o, (const char *)&path[i], sizeof(SkimHdVoacapPath));
+    g_string_append_c(o, have[j] ? 1 : 0);
+    g_string_append_len(o, (const char *)&path[j], sizeof(SkimHdVoacapPath));
   }
   char *fn = pred_path(v);
   GError *e = NULL;
@@ -396,14 +413,14 @@ static gboolean load(SkimHdVoacap *v, const char *key, SkimHdVoacapPath *path, g
       *made = g_ascii_strtoll(p, NULL, 10);
       p = nl + 1;
       const gsize rec = PFX_LEN + 1 + sizeof(SkimHdVoacapPath);
-      if ((gsize)(d + len - p) == rec * v->n) {
+      if ((gsize)(d + len - p) == rec * SKIM_HD_VOACAP_NV * v->n) {
         ok = TRUE;
-        for (guint i = 0; i < v->n && ok; i++, p += rec) {
+        for (guint j = 0; j < SKIM_HD_VOACAP_NV * v->n && ok; j++, p += rec) {
           const char *pf = NULL;
-          skim_hd_dxcc_nth(i, &pf, NULL, NULL, NULL);
+          skim_hd_dxcc_nth(j % v->n, &pf, NULL, NULL, NULL);
           ok = strncmp(p, pf, PFX_LEN) == 0;
-          have[i] = p[PFX_LEN] != 0;
-          memcpy(&path[i], p + PFX_LEN + 1, sizeof(SkimHdVoacapPath));
+          have[j] = p[PFX_LEN] != 0;
+          memcpy(&path[j], p + PFX_LEN + 1, sizeof(SkimHdVoacapPath));
         }
       }
     }
@@ -413,12 +430,12 @@ static gboolean load(SkimHdVoacap *v, const char *key, SkimHdVoacapPath *path, g
 }
 
 /* one DXCC's run; FALSE when voacapl failed (its error in *e) */
-static gboolean run_one(SkimHdVoacap *v, guint i, int year, int month, double ssn, SkimHdVoacapPath *out,
-                        GError **e) {
+static gboolean run_one(SkimHdVoacap *v, guint i, int var, int year, int month, double ssn,
+                        SkimHdVoacapPath *out, GError **e) {
   const char *pf = NULL;
   double la = 0, lo = 0;
   skim_hd_dxcc_nth(i, &pf, NULL, &la, &lo);
-  char *card = skim_hd_voacap_card(pf, la, lo, v->lat, v->lon, &v->c, year, month, ssn);
+  char *card = skim_hd_voacap_card(pf, la, lo, v->lat, v->lon, &v->c, year, month, ssn, var);
   char *in = g_build_filename(v->run, "voacapx.dat", NULL), *res = g_build_filename(v->run, "voacapx.out", NULL);
   g_unlink(res);
   gboolean ok = g_file_set_contents(in, card, -1, e);
@@ -471,12 +488,14 @@ static gboolean refresh(SkimHdVoacap *v) {
     g_free(key);
     return TRUE;
   }
-  SkimHdVoacapPath *path = g_new0(SkimHdVoacapPath, v->n);
-  gboolean *have = g_new0(gboolean, v->n);
+  const guint runs = SKIM_HD_VOACAP_NV * v->n;
+  SkimHdVoacapPath *path = g_new0(SkimHdVoacapPath, runs);
+  gboolean *have = g_new0(gboolean, runs);
   gint64 made = 0;
   gboolean ok = load(v, key, path, have, &made);
   if (!ok) {
-    g_message("voacap: computing %u paths (%04d-%02d, SSN %.1f) …", v->n, year, month, ssn);
+    g_message("voacap: computing %u paths (%u DXCC, short and long, 3 station sizes; %04d-%02d, SSN %.1f) …",
+              runs, v->n, year, month, ssn);
     g_mutex_lock(&v->mu);
     v->busy = TRUE;
     v->done = 0;
@@ -484,31 +503,34 @@ static gboolean refresh(SkimHdVoacap *v) {
     const gint64 t0 = g_get_monotonic_time();
     guint failed = 0;
     ok = TRUE;
-    for (guint i = 0; i < v->n && ok; i++) {
+    /* the page's default first (the short path, a medium station) */
+    for (guint j = 0; j < runs && ok; j++) {
+      const int var = (int)((j / v->n + SKIM_HD_VOACAP_MEDIUM) % SKIM_HD_VOACAP_NV);
+      const guint i = j % v->n, k = (guint)var * v->n + i;
       double la = 0, lo = 0;
       skim_hd_dxcc_nth(i, NULL, NULL, &la, &lo);
-      memset(&path[i], 255, sizeof(path[i].rel));
+      memset(&path[k], 255, sizeof(path[k].rel));
       if (km_between(la, lo, v->lat, v->lon) >= NEAR_KM) {
         GError *e = NULL;
-        have[i] = run_one(v, i, year, month, ssn, &path[i], &e);
-        if (!have[i]) {
+        have[k] = run_one(v, i, var, year, month, ssn, &path[k], &e);
+        if (!have[k]) {
           if (g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CANCELLED)) { ok = FALSE; }
           else if (++failed <= 3) { g_warning("voacap: %s", e ? e->message : "?"); }
           g_clear_error(&e);
         }
       }
       g_mutex_lock(&v->mu);
-      v->done = i + 1;
+      v->done = j + 1;
       ok = ok && !v->stop;
       g_mutex_unlock(&v->mu);
     }
-    if (ok && failed * 2 > v->n) {
-      set_why(v, "voacapl failed on %u of %u paths (the log says why)", failed, v->n);
+    if (ok && failed * 2 > runs) {
+      set_why(v, "voacapl failed on %u of %u paths (the log says why)", failed, runs);
       ok = FALSE;
     }
     made = g_get_real_time() / G_USEC_PER_SEC;
     if (ok) {
-      g_message("voacap: %u paths in %.1f s%s", v->n, (g_get_monotonic_time() - t0) / 1e6,
+      g_message("voacap: %u paths in %.1f s%s", runs, (g_get_monotonic_time() - t0) / 1e6,
                 failed ? " (some failed)" : "");
       save(v, key, made, path, have);
     }
@@ -606,8 +628,9 @@ void skim_hd_voacap_free(SkimHdVoacap *v) {
 /* ---- JSON -------------------------------------------------------------------- */
 
 static void status_locked(SkimHdVoacap *v, GString *o) {
-  g_string_append_printf(o, "{\"on\":%s,\"busy\":%s,\"done\":%u,\"n\":%u,\"why\":",
-                         v->path ? "true" : "false", v->busy ? "true" : "false", v->done, v->n);
+  g_string_append_printf(o, "{\"on\":%s,\"busy\":%s,\"done\":%u,\"n\":%u,\"dxcc\":%u,\"why\":",
+                         v->path ? "true" : "false", v->busy ? "true" : "false", v->done,
+                         SKIM_HD_VOACAP_NV * v->n, v->n);
   if (v->why) {
     g_string_append_c(o, '"');
     skim_json_append(o, v->why);
@@ -619,8 +642,10 @@ static void status_locked(SkimHdVoacap *v, GString *o) {
     g_string_append_printf(o, ",\"ssn\":%.1f,\"ssn_from\":\"%s\",\"month\":\"%04d-%02d\",\"made\":%" G_GINT64_FORMAT,
                            v->ssn, v->ssn_from, v->year, v->month, v->made);
   }
-  g_string_append_printf(o, ",\"power_w\":%g,\"gain_dbi\":%g,\"noise_dbw\":%g,\"req_snr\":%g,\"min_angle\":%g,\"bands\":[",
-                         v->c.power_w, v->c.gain_dbi, -v->c.noise_dbw, v->c.req_snr, v->c.min_angle);
+  g_string_append_printf(o, ",\"power_w\":%g,\"gain_dbi\":%g,\"noise_dbw\":%g,\"req_snr\":%g,\"min_angle\":%g,"
+                         "\"size_db\":%g,\"bands\":[",
+                         v->c.power_w, v->c.gain_dbi, -v->c.noise_dbw, v->c.req_snr, v->c.min_angle,
+                         SKIM_HD_VOACAP_SIZE_DB);
   for (guint b = 0; b < SKIM_HD_VOACAP_NB; b++) {
     g_string_append_printf(o, "%s\"%s\"", b ? "," : "", SKIM_HD_VOACAP_BAND[b]);
   }
@@ -647,9 +672,16 @@ static int band_index(const char *band) {
   return -1;
 }
 
-char *skim_hd_voacap_json(SkimHdVoacap *v, const char *band, int hour, const char *prefix) {
+char *skim_hd_voacap_json(SkimHdVoacap *v, const char *band, int hour, const char *prefix, int variant) {
   GString *o = g_string_new(NULL);
+  if (variant < 0 || variant >= SKIM_HD_VOACAP_NV) { variant = SKIM_HD_VOACAP_V(0, SKIM_HD_VOACAP_MEDIUM); }
+  static const char *const SZ = "smb";
+  const char *pv = variant >= SKIM_HD_VOACAP_NS ? "lp" : "sp";
+  const char sv = SZ[variant % SKIM_HD_VOACAP_NS];
   g_mutex_lock(&v->mu);
+  /* this variant's paths and have */
+  const SkimHdVoacapPath *vpath = v->path ? v->path + (gsize)variant * v->n : NULL;
+  const gboolean *vhave = v->have ? v->have + (gsize)variant * v->n : NULL;
   const int b = band_index(band);
   if (!v->path || (!prefix && (b < 0 || hour < 0 || hour > 23))) {
     status_locked(v, o);
@@ -669,18 +701,18 @@ char *skim_hd_voacap_json(SkimHdVoacap *v, const char *band, int hour, const cha
       g_string_append(o, "\",\"name\":\"");
       skim_json_append(o, name);
       g_string_append_printf(o, "\",\"lat\":%.2f,\"lon\":%.2f,\"near\":%s,\"ssn\":%.1f,\"month\":\"%04d-%02d\",\"made\":%"
-                             G_GINT64_FORMAT ",\"bands\":[",
-                             la, lo, v->have[i] ? "false" : "true", v->ssn, v->year, v->month, v->made);
+                             G_GINT64_FORMAT ",\"path\":\"%s\",\"size\":\"%c\",\"bands\":[",
+                             la, lo, vhave[i] ? "false" : "true", v->ssn, v->year, v->month, v->made, pv, sv);
       for (guint k = 0; k < SKIM_HD_VOACAP_NB; k++) {
         g_string_append_printf(o, "%s\"%s\"", k ? "," : "", SKIM_HD_VOACAP_BAND[k]);
       }
-      const SkimHdVoacapPath *p = &v->path[i];
+      const SkimHdVoacapPath *p = &vpath[i];
       for (int w = 0; w < 2; w++) {
         g_string_append_printf(o, "],\"%s\":[", w ? "snr" : "rel");
         for (guint k = 0; k < SKIM_HD_VOACAP_NB; k++) {
           g_string_append_printf(o, "%s[", k ? "," : "");
           for (int h = 0; h < 24; h++) {
-            const gboolean none = !v->have[i] || p->rel[k][h] > 100;
+            const gboolean none = !vhave[i] || p->rel[k][h] > 100;
             if (none) { g_string_append_printf(o, "%snull", h ? "," : ""); }
             else { g_string_append_printf(o, "%s%d", h ? "," : "", w ? p->snr[k][h] : p->rel[k][h]); }
           }
@@ -689,24 +721,25 @@ char *skim_hd_voacap_json(SkimHdVoacap *v, const char *band, int hour, const cha
       }
       g_string_append(o, "],\"muf\":[");
       for (int h = 0; h < 24; h++) {
-        if (v->have[i]) { g_string_append_printf(o, "%s%.1f", h ? "," : "", p->muf10[h] / 10.0); }
+        if (vhave[i]) { g_string_append_printf(o, "%s%.1f", h ? "," : "", p->muf10[h] / 10.0); }
         else { g_string_append_printf(o, "%snull", h ? "," : ""); }
       }
       g_string_append(o, "]}");
     }
   } else {
-    g_string_append_printf(o, "{\"band\":\"%s\",\"hour\":%d,\"ssn\":%.1f,\"month\":\"%04d-%02d\",\"pts\":[",
-                           SKIM_HD_VOACAP_BAND[b], hour, v->ssn, v->year, v->month);
+    g_string_append_printf(o, "{\"band\":\"%s\",\"hour\":%d,\"ssn\":%.1f,\"month\":\"%04d-%02d\",\"path\":\"%s\","
+                           "\"size\":\"%c\",\"pts\":[",
+                           SKIM_HD_VOACAP_BAND[b], hour, v->ssn, v->year, v->month, pv, sv);
     gboolean first = TRUE;
     for (guint i = 0; i < v->n; i++) {
-      if (!v->have[i] || v->path[i].rel[b][hour] > 100) { continue; }
+      if (!vhave[i] || vpath[i].rel[b][hour] > 100) { continue; }
       const char *pf = NULL;
       double la = 0, lo = 0;
       skim_hd_dxcc_nth(i, &pf, NULL, &la, &lo);
       g_string_append_printf(o, "%s[\"", first ? "" : ",");
       skim_json_append(o, pf);
-      g_string_append_printf(o, "\",%.2f,%.2f,%d,%d,%.1f]", la, lo, v->path[i].rel[b][hour], v->path[i].snr[b][hour],
-                             v->path[i].muf10[hour] / 10.0);
+      g_string_append_printf(o, "\",%.2f,%.2f,%d,%d,%.1f]", la, lo, vpath[i].rel[b][hour], vpath[i].snr[b][hour],
+                             vpath[i].muf10[hour] / 10.0);
       first = FALSE;
     }
     g_string_append(o, "]}");
