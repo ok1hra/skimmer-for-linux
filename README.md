@@ -5,6 +5,30 @@
 *IonoSpotter was called Skimmer for Linux (`skimmer-headless`) until
 v0.9.3; it was renamed in v0.10.0, December 2026 — see the release notes.*
 
+## Your own IonoSpotter — what you need
+
+<!-- the Red Pitaya's photo: docs/red-pitaya.jpg (Dan's board, to be added) -->
+
+1. **A Red Pitaya STEMlab 122.88-16 SDR** — the receiver. Pavel Demin's
+   `sdr_receiver_hpsdr` on its card is enough to start; IonoSpotter can
+   install its own agent and bitstream on it later, from the web page.
+2. **An HF antenna** into its IN1 — a wideband receive antenna is fine — and,
+   for two-antenna phasing, a second one into IN2. A low-pass filter
+   (≤ 30 MHz) in front of the inputs keeps strong FM and TV signals out.
+3. **An Ethernet cable** from the Red Pitaya to the PC, in the same subnet
+   (gigabit for more than a few bands; not Wi-Fi).
+4. **A Linux PC** (x86_64, Debian 12/13 or Ubuntu) — a mini-PC is enough for
+   CW and RTTY on eight bands; the neural CW v4 and many bands want more
+   cores.
+5. **One command to install it**: the [installer](#install) puts in the
+   libraries, the AppImage, the manager's password and the service.
+6. **Your call and locator** — the setup guide on the web page asks for
+   them, then for the bands and modes.
+
+That is all: no Windows, no GPU, no cloud. Everything runs on your PC; its
+web page (`http://<the PC>:8073/`) shows the spots, the map, the waterfall
+with audio and the settings.
+
 A CW, RTTY and digital-mode spotter that runs as a server: it takes up to sixteen
 bands at once straight from a **Red Pitaya** SDR, decodes every signal on
 them, and puts the spots out on a **telnet feed** (DX cluster format) and to
