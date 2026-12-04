@@ -21,7 +21,6 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <glib-unix.h>
 #include <poll.h>
 #include <signal.h>
 #include <pthread.h>
@@ -65,9 +64,10 @@ static void kill_helper(GCancellable *c, gpointer p) {
  * ring drops = the streams' losses). clone(CLONE_VM | CLONE_VFORK) — as
  * glibc's posix_spawn — shares the memory until the exec: no page tables
  * copied, only the calling thread waits; the child runs on a stack of its
- * own (a plain vfork's child ran on the caller's frame: debian 12's build
- * crashed with it, 2026-12-04). The child does what posix_spawn's does (signals blocked over the vfork, caught ones
- * back to the default before they are unblocked) plus what posix_spawn
+ * own (a plain vfork's child runs on the caller's frame, whose slots the
+ * compiler may share with the parent's). The child does what posix_spawn's
+ * does (signals blocked over the clone, caught ones back to the default
+ * before they are unblocked) plus what posix_spawn
  * cannot: nice 10 and PR_SET_PDEATHSIG. Only system calls between the
  * vfork and the exec; an error comes back through the shared memory. */
 
@@ -114,7 +114,11 @@ gboolean skim_hd_helper_run(const char *const *argv, const char *cwd, const char
   *out = NULL;
   if (cancel && g_cancellable_set_error_if_cancelled(cancel, error)) { return FALSE; }
   int po[2] = { -1, -1 }, pe[2] = { -1, -1 }, nul = -1;
-  if (!g_unix_open_pipe(po, O_CLOEXEC, error) || !g_unix_open_pipe(pe, O_CLOEXEC, error)) {
+  /* pipe2, not g_unix_open_pipe: GLib 2.74 takes FD_CLOEXEC only and fails
+   * O_CLOEXEC without an error set (debian 12's build, 2026-12-04) */
+  if (pipe2(po, O_CLOEXEC) != 0 || pipe2(pe, O_CLOEXEC) != 0) {
+    const int e = errno;
+    g_set_error(error, G_IO_ERROR, g_io_error_from_errno(e), "%s: pipe: %s", name, g_strerror(e));
     for (int k = 0; k < 2; k++) {
       if (po[k] >= 0) { close(po[k]); }
       if (pe[k] >= 0) { close(pe[k]); }
@@ -126,8 +130,7 @@ gboolean skim_hd_helper_run(const char *const *argv, const char *cwd, const char
   sigfillset(&all);
   Child ch = { .argv = argv, .cwd = cwd, .nul = nul, .out = po[1], .err = pe[1], .error = 0 };
   pthread_sigmask(SIG_SETMASK, &all, &ch.mask);
-  /* the child's own stack: vfork's child ran on this frame and its locals
-   * could share a slot with the parent's — debian 12's build crashed so */
+  /* the child's own stack, not this frame (see above) */
   const size_t ssz = 256 * 1024;
   void *stk = mmap(NULL, ssz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK, -1, 0);
   pid_t pid = -1;
