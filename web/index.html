@@ -250,7 +250,8 @@
           aria-label="the frequency heard, kHz" title="the frequency heard (kHz; Enter tunes there, on any band shown here) — or the wheel over the spectrum"><span class="wf-unit">kHz</span>
         <select id="wf-bw" title="the audio's passband"></select>
         <select id="wf-pitch" title="CW pitch: the tone a carrier is heard at"></select>
-        <canvas id="wf-smeter" class="wf-smeter" width="232" height="34" aria-label="S-meter"></canvas></span>
+        <canvas id="wf-smeter" class="wf-smeter" width="232" height="34" aria-label="S-meter"></canvas>
+        <button type="button" id="wf-rec" class="wf-rec" disabled title="record what is heard to a WAV file (while listening)"><span class="dot"></span><span id="wf-rec-t">REC</span></button></span>
       <button type="button" class="wf-auto wf-cwp" id="wf-cw" title="the CW palette: DeepCW (e04's neural decoder) decodes the frequency heard, in this browser">CW</button>
       <button type="button" class="wf-auto wf-rtty" id="wf-rtty" title="the RTTY palette: decodes the frequency heard">RTTY</button>
       <button type="button" class="wf-auto wf-ft8" id="wf-ft8" hidden title="the FT8 palette: what IonoSpotter decodes on this band's FT8/FT4 dial (the view narrows to it)">FT8</button>
