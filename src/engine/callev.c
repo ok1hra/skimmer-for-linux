@@ -7,6 +7,7 @@
  */
 #include "callev.h"
 
+#include <stdio.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +34,9 @@ typedef struct {
   double rho, prior_nonscp, prior_invalid, tau, cons, kws;
   double cut_df, cut_dl;               /* a word cut at a jump in offset (Hz), level (dB) */
   int    max_occ, near_n, join_short;
+  int    turn_own;                     /* 1: a word closes its own track's turn only (others by the clock) */
+  double turn_lag;                     /* turn_own: how late another track's word may be (s; 0 = TICK_LATE_S) */
+  int    cq_glue;                      /* 1 (CW): "CQCQCQDE", "CQDE<call>", "DE<call>" taken apart */
   /* the mode: CW v4's words or DeepRTTY's */
   gboolean rtty;
   const double *pcal;                  /* the calibration's weights          */
@@ -80,6 +84,14 @@ gboolean skim_callev_preset_parse(const char *s, SkimCallevPreset *out) {
 static Knobs preset_knobs(SkimCallevPreset p) {
   Knobs k = BASE;
   k.pcal = PCAL_W;
+  /* CW off a contest (2026-12-04, a 2.5-h 80/40 m recording against RBN; CQWW
+   * against it): "CQCQCQDE" glued by v4 is a marker, a weak station's QSB keeps
+   * one voice (5 Hz / 15 dB), and a turn spans a 3-s gap — so "CQ CQ DE <call>
+   * <call>" links its call to its CQ. 80/40 m: recall 59.4 → see EXTRACTOR.md */
+  k.cq_glue = 1;
+  k.vf = 5.0;
+  k.vl = 15.0;
+  k.turn_gap = 3.0;
   switch (p) {
   case SKIM_CALLEV_FAST:   k.dom = 3; k.dom_ratio = 3.0; k.scp_tau = 0.85; break;   /* q13 */
   case SKIM_CALLEV_STRICT: k.dom = 3; k.dom_ratio = 3.0; k.scp_tau = 0.95; break;   /* q10 */
@@ -99,6 +111,8 @@ static Knobs preset_knobs_rtty(SkimCallevPreset p) {
   Knobs k = preset_knobs(p);
   k.rtty = TRUE;
   k.pcal = PCAL_W_RTTY;
+  k.cq_glue = 0;                       /* CW's off-contest changes: not RTTY's */
+  k.turn_gap = BASE.turn_gap;
   k.track_hz = 100.0;
   k.vf = 20.0;
   k.vl = 8.0;
@@ -454,8 +468,20 @@ static guint split_text(const char *t, char out[2][SKIM_CALLEV_MAXCH + 1], gbool
   return 1;
 }
 
-/* the piece's tokens (ev.py tokens); a FIX'd whole word is one token */
-static guint tokens(const Piece *p, Token *out) {
+/* t[0..n) = (CQ)+ then DE or nothing, longer than a lone "CQ": the CQ run the
+ * decoder glued into one word ("CQCQCQDE", "CQDE") — a marker */
+static gboolean cq_run(const char *t, gsize n) {
+  gsize i = 0, c = 0;
+  while (i + 2 <= n && t[i] == 'C' && t[i + 1] == 'Q') { i += 2; c++; }
+  if (!c) { return FALSE; }
+  if (i + 2 == n && t[i] == 'D' && t[i + 1] == 'E') { i += 2; }
+  return i == n && n > 2;
+}
+
+/* the piece's tokens (ev.py tokens); a FIX'd whole word is one token;
+ * glue (CW): a glued CQ run is a marker, and one or "DE" before a call is
+ * taken off it ("CQCQDEEA1EYL", "DEEA1EYL") */
+static guint tokens(const Piece *p, Token *out, gboolean glue) {
   const SkimCallevWord *w = p->w->w;
   char raw[SKIM_CALLEV_MAXCH + 1];
   const guint len = p->b + 1 - p->a;
@@ -468,6 +494,33 @@ static guint tokens(const Piece *p, Token *out) {
     out[0].a = p->a;
     out[0].b = p->b;
     return 1;
+  }
+  if (glue) {
+    if (cq_run(raw, len)) {
+      g_strlcpy(out[0].tok, raw, sizeof out[0].tok);
+      g_strlcpy(out[0].raw, raw, sizeof out[0].raw);
+      out[0].k = K_M;
+      out[0].a = p->a;
+      out[0].b = p->b;
+      return 1;
+    }
+    for (guint m = len - 3; m >= 2 && m < len; m--) {
+      const gboolean run = cq_run(raw, m), de = m == 2 && raw[0] == 'D' && raw[1] == 'E';
+      if ((run || de) && kind(raw + m) == K_C) {
+        memcpy(out[0].tok, raw, m);
+        out[0].tok[m] = '\0';
+        g_strlcpy(out[0].raw, out[0].tok, sizeof out[0].raw);
+        out[0].k = run ? K_M : K_X;
+        out[0].a = p->a;
+        out[0].b = p->a + m - 1;
+        g_strlcpy(out[1].tok, raw + m, sizeof out[1].tok);
+        g_strlcpy(out[1].raw, raw + m, sizeof out[1].raw);
+        out[1].k = K_C;
+        out[1].a = p->a + m;
+        out[1].b = p->b;
+        return 2;
+      }
+    }
   }
   char parts[2][SKIM_CALLEV_MAXCH + 1];
   const guint np = split_text(raw, parts, w->nc != NC);
@@ -925,6 +978,14 @@ typedef struct {
 } SeqEnt;
 
 /* the turn ends: its roles, then the decisions (ev.py close_turn) */
+/* SKIM_CALLEV_WHY=1: why a call heard in a turn was not spotted, one line a
+ * decision to stderr (a diagnosis aid; nothing else changes) */
+static int why_on = -1;
+static void why(double now, const char *call, const char *r, guint a, guint b) {
+  if (why_on < 0) { why_on = g_getenv("SKIM_CALLEV_WHY") != NULL; }
+  if (why_on) { fprintf(stderr, "why %.1f %s %s %u %u\n", now, call, r, a, b); }
+}
+
 static void close_turn(SkimCallev *x, Track *t) {
   if (!t->turn_v) { return; }
   const Knobs *K = &x->K;
@@ -938,7 +999,7 @@ static void close_turn(SkimCallev *x, Track *t) {
   for (guint i = 0; i < ws->len; i++) {
     const Piece *p = &g_array_index(ws, Piece, i);
     Token tk[2];
-    const guint nt = tokens(p, tk);
+    const guint nt = tokens(p, tk, K->cq_glue && !K->rtty);
     for (guint j = 0; j < nt; j++) {
       SeqEnt e;
       memset(&e, 0, sizeof e);
@@ -960,6 +1021,12 @@ static void close_turn(SkimCallev *x, Track *t) {
   kinds[nk] = '\0';
   const Piece *lastp = &g_array_index(ws, Piece, ws->len - 1);
   const double t_end = lastp->t1;
+  if (why_on < 0) { why_on = g_getenv("SKIM_CALLEV_WHY") != NULL; }
+  if (why_on) {
+    fprintf(stderr, "turn %.1f %.1f v%d %s |", now, t->f, v->id, kinds);
+    for (guint i = 0; i < seq->len; i++) { fprintf(stderr, " %s", g_array_index(seq, SeqEnt, i).tok); }
+    fprintf(stderr, "\n");
+  }
   const double t_first = g_array_index(ws, Piece, 0).t0;
   const char *first = NULL;
   for (guint i = 0; i < seq->len; i++) {
@@ -1009,7 +1076,7 @@ static void close_turn(SkimCallev *x, Track *t) {
       push_t(v->runner, t_end);
       caller_out(x, t, e->key, now, lastp, v);
     } else if (has_m && first && strcmp(e->tok, first) != 0 && lev(e->tok, first) > 2) {
-      ;                                /* "TEST <runner> <caller>": glued on   */
+      why(now, e->tok, "glued", 0, 0); /* "TEST <runner> <caller>": glued on   */
     } else if (has_m || prv == K_U) {  /* "TEST <call>", "<call> TEST", "TU <call>" */
       push_t(c->own, t_end);
       c->voice_of = v->id;
@@ -1079,7 +1146,7 @@ static void close_turn(SkimCallev *x, Track *t) {
       if (now - tt <= K->caller_window) { nown++; omin = MIN(omin, tt); omax = MAX(omax, tt); }
     }
     ncal = count_within(ki->caller, now, K->caller_window);
-    if ((int)nown < K->own_need || nown < K->own_ratio * ncal) { continue; }
+    if ((int)nown < K->own_need || nown < K->own_ratio * ncal) { why(now, key, "own", nown, ncal); continue; }
     if (K->persist > 0 && omax - omin < K->persist) {
       gboolean busy = FALSE;
       GHashTableIter it;
@@ -1089,7 +1156,7 @@ static void close_turn(SkimCallev *x, Track *t) {
         if (strcmp(hk, key) == 0) { continue; }
         busy = count_within(((CallInfo *)hv)->caller, now, K->busy_s) > 0;
       }
-      if (busy) { continue; }          /* a pileup: one cycle may be a caller */
+      if (busy) { why(now, key, "busy", nown, ncal); continue; }          /* a pileup: one cycle may be a caller */
       if (K->dom) {
         const guint mine = count_within(ki->rtimes, now, K->dom_s);
         gboolean dom = FALSE;
@@ -1098,7 +1165,7 @@ static void close_turn(SkimCallev *x, Track *t) {
           if (strcmp(hk, key) == 0 || !skim_callsign_dict_has(hk) || lev(hk, key) <= 2) { continue; }
           dom = count_within(((CallInfo *)hv)->rtimes, now, K->dom_s) >= MAX((double)K->dom, K->dom_ratio * mine);
         }
-        if (dom) { continue; }         /* another call runs this frequency   */
+        if (dom) { why(now, key, "dom", nown, ncal); continue; }         /* another call runs this frequency   */
       }
     }
     char call[SKIM_CALLEV_MAXCH + 1];
@@ -1110,12 +1177,12 @@ static void close_turn(SkimCallev *x, Track *t) {
         g_strlcpy(call, g->best, sizeof call);   /* its voice keeps sending another */
       } else if (K->scp_tau > 0 && g && ki->reads <= K->scp_n &&
                  !(strcmp(g->best, call) == 0 && pcal(K, g) >= K->scp_tau)) {
-        continue;                      /* read once and not clearly          */
+        why(now, key, "once", ki->reads, 0); continue;                      /* read once and not clearly          */
       }
     } else {
-      if (!g || !known(K, g)) { continue; }
+      if (!g || !known(K, g)) { why(now, key, "unknown", ki->reads, g ? (guint)(100 * pcal(K, g)) : 999); continue; }
       if (strcmp(g->best, call) != 0) {
-        if (!skim_callsign_dict_has(g->best)) { continue; }
+        if (!skim_callsign_dict_has(g->best)) { why(now, key, "best-nodict", ki->reads, 0); continue; }
         g_strlcpy(call, g->best, sizeof call);
       }
     }
@@ -1131,16 +1198,16 @@ static void close_turn(SkimCallev *x, Track *t) {
         near = strcmp(hk, call) != 0 && n2 >= K->near_min && n2 >= K->near_ratio * mine &&
                lev(call, hk) <= 2;
       }
-      if (near) { continue; }
+      if (near) { why(now, call, "near", ki->reads, 0); continue; }
     }
     if (runner && rbest >= 2 && ki->voice_of != runner->id) {
       Voice *kv = ki->voice_of >= 0 ? voice_by_id(t, ki->voice_of) : NULL;
       if (!kv) { kv = runner; }
       const guint r = t_end - kv->last > K->voice_live ? 0 : count_within(kv->runner, t_end, K->runner_window);
-      if (r < rbest) { continue; }     /* not the track's runner             */
+      if (r < rbest) { why(now, call, "runner", r, rbest); continue; }     /* not the track's runner             */
     }
     CallInfo *ci = info_of(t, call);
-    if (ci->superseded) { continue; }  /* corrected on this track            */
+    if (ci->superseded) { why(now, call, "superseded", 0, 0); continue; }  /* corrected on this track            */
     if (ci->spotted >= 0 && now - ci->spotted < K->respot) { continue; }
     ci->spotted = now;
     spot_out(x, t, key, call, g, now, lastp, v);
@@ -1212,7 +1279,7 @@ gboolean skim_callev_set_knob(SkimCallev *x, const char *name, double v) {
   D(link_gap) D(link_df) D(link_dl) D(other_df) D(other_dl) D(respot) D(voice_live)
   D(runner_window) I(own_need) I(near_min) D(near_ratio) D(persist) D(busy_s) I(dom)
   D(dom_ratio) D(dom_s) D(scp_tau) I(scp_n) D(rho) D(prior_nonscp) D(prior_invalid) D(tau)
-  D(cons) D(kws) D(cut_df) D(cut_dl) I(max_occ) I(near_n) I(join_short)
+  D(cons) D(kws) D(cut_df) D(cut_dl) I(max_occ) I(near_n) I(join_short) I(turn_own) I(cq_glue) D(turn_lag)
 #undef D
 #undef I
   if (g_str_has_prefix(name, "pcal") && name[4] >= '0' && name[4] <= '5' && !name[5]) {
@@ -1233,12 +1300,16 @@ void skim_callev_free(SkimCallev *x) {
   g_free(x);
 }
 
+/* see skim_callev_tick */
+#define TICK_LATE_S 12.0
+
 static void feed_piece(SkimCallev *x, const Piece *w) {
   const Knobs *K = &x->K;
   /* turns no word can join any more, tracks gone quiet */
+  const double lag = K->turn_own ? (K->turn_lag > 0 ? K->turn_lag : TICK_LATE_S) : 0.0;
   for (guint i = 0; i < x->tracks->len; i++) {
     Track *t = g_ptr_array_index(x->tracks, i);
-    if (t->turn_v && w->t0 - g_array_index(t->turn, Piece, t->turn->len - 1).t1 > K->turn_gap) {
+    if (t->turn_v && w->t0 - lag - g_array_index(t->turn, Piece, t->turn->len - 1).t1 > K->turn_gap) {
       close_turn(x, t);
     }
   }
@@ -1263,6 +1334,9 @@ static void feed_piece(SkimCallev *x, const Piece *w) {
     g_ptr_array_add(x->tracks, best);
   }
   Track *t = best;
+  if (K->turn_own && t->turn_v && w->t0 - g_array_index(t->turn, Piece, t->turn->len - 1).t1 > K->turn_gap) {
+    close_turn(x, t);                  /* its own track: a gap in its own words */
+  }
   t->f += 0.05 * (w->f - t->f);
   t->last = w->t1;
   Voice *vb = NULL;
@@ -1347,7 +1421,6 @@ void skim_callev_feed(SkimCallev *x, SkimCallevWord **in, guint n) {
  * gap can take no more words. The prototype closed a turn only when the next
  * word came; on a quiet band that waits, so the clock closes it too — at
  * every feed as well, so a live run and a dump's replay close it alike. */
-#define TICK_LATE_S 12.0
 
 void skim_callev_tick(SkimCallev *x, double now) {
   for (guint i = 0; i < x->tracks->len; i++) {

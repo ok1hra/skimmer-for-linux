@@ -164,10 +164,16 @@ here; what was done and why is in git.
   call read once waits), `current` = the text extractor; `SKIM_EXTRACT`
   overrides. CQWW 2026, 160 band-hours: held 1.2 % (W 1.1, text 28.1), recall
   86.8 (W 81.1), bust 0.2 (W 3.0). `ionospotter-callev-replay DIR` = the pipeline's
-  decisions on a word dump (`SKIM_CALLEV_TRACE`); gate `callev`. Live off-contest
-  (skimmer-compare, 0.10.0, 2026-12-02/03) it caught fewer of CW Skimmer's
-  stations than the text extractor before it: 43–63 % vs 63–77 % across the
-  SNR bins under 30 dB, −20 points at the weak end — an A/B is due. Its spot
+  decisions on a word dump (`SKIM_CALLEV_TRACE`); gate `callev`. Off a contest
+  it lost a station calling "CQ CQ DE <call>" (live 0.10.0 vs CW Skimmer
+  12-03, the same hours: balanced 55 %, the text extractor 84 %): v4 glues
+  "CQCQCQDE", QSB split a weak station into two voices — since 2026-12-04
+  (CW presets) a glued CQ run is a marker, voices 5 Hz / 15 dB, a turn
+  spans 3 s: a 2.5-h 80/40 m recording, recall 59.4 → 70.7 (text 86.8, held
+  4.7 vs 9.2, bust 0 vs 7.1); CQWW recall 87.5, held 1.7, bust 0.3. Calls
+  outside MASTER.SCP are what it still misses there (EXTRACTOR.md "Off a
+  contest"); `SKIM_CALLEV_WHY=1` says why a call was not spotted. hra2 runs
+  `extractor=current` since 2026-12-03 until a build with this. Its spot
   SNR is the word window's SNR in 500 Hz (`wsnr`, as the text path) since
   2026-12-03; a bin's level over the floor (`lvl − flo`) read 7–9 dB over CW
   Skimmer on the same stations. `skim_callev_set_callers` adds the callers it

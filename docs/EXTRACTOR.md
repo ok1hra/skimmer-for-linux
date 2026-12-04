@@ -88,6 +88,36 @@ The last row in compare's old referee; the referee fix below brings q12 to 0.9 /
 0.6). Taking the words in the order they reach the extractor, as live (the prototype took them by keying time):
 recall −0.8, held unchanged, earlier than W more often.
 
+## Off a contest (2026-12-04)
+
+Live 0.10.0 (balanced) against CW Skimmer Server, 80/40/20/160 m, Russia left out of both sides (the live
+`[filter] bad=Russia`): of W's CQ stations it caught 72 % over 12-02/03 where the text extractor had caught
+84–86 % (11-24/25, 11-30); an A/B on 12-03, the same hours of the day: current 84 %, balanced 55 %. CQWW never
+showed it. A 2.5-h recording of 80 and 40 m that evening (`[record]`, 18:23Z) replayed through v4 and both
+extractors, RBN the referee:
+
+| 80 + 40 m, 2.5 h | recall L / W | held L / W | bust L / W |
+|---|---|---|---|
+| live (current) | 85.9 / 68.6 | 8.5 / 0.0 | 8.2 / 1.6 |
+| current, replayed | 86.8 / 67.9 | 9.2 / 0.0 | 7.1 / 1.5 |
+| balanced before | 59.4 / 83.2 | 3.1 / 0.0 | 0.0 / 1.5 |
+| **balanced since 2026-12-04** | **70.7 / 78.7** | **4.7 / 0.0** | **0.0 / 1.5** |
+| … and a non-SCP call at P ≥ 0.70 (`tau`) | 77.6 / 75.9 | 3.4 / 0.0 | 3.5 / 1.5 |
+
+Why the calls were lost (`SKIM_CALLEV_WHY=1`: each call not spotted and the rule, each turn's tokens): a
+station calling CQ was never its frequency's owner. v4 glues a quick "CQ CQ CQ DE" into one word —
+"CQCQCQDE", "CQDEEA1EYL" — which was no marker; a weak station's QSB (offset 3–5 Hz, level 10–15 dB from word
+to word) split it into two voices, and a voice change ends a turn; its own 2-s pauses ended turns too. The CQ
+and the call fell into different turns. The fix (CW presets; RTTY unchanged): a glued CQ run is a marker and
+one or "DE" glued before a call is taken off it (`cq_glue`), voices 5 Hz / 15 dB apart (`vf`, `vl`, were
+2.5 / 8), a turn spans 3 s (`turn_gap`, was 1.5). CQWW, the whole contest (as above): recall 86.9 → 87.5 (W
+81.0 → 80.4), held 1.2 → 1.7, bust 0.2 → 0.3, the median spot 2 s → 1 s before W's.
+
+Left: calls outside MASTER.SCP. Off a contest many stations are not in it (DJ1DD, DL8RJ, HA5AEK, OZ1FJB), and
+the calibration fitted on CQWW gives a non-SCP call P 0.75–0.86 after 6–14 clean reads, under `tau` 0.95 —
+30 of the 71 stations balanced still misses on the recording. At 0.70 it catches 6 points more and busts 3.5 %
+there (CQWW: bust 0.3 → 0.7, held 1.7 → 2.2); not taken.
+
 ## Rejected
 
 - **Text rules** (TRAILNAMED, a frequency owner from the text): 24 % held at best, a real station lost for
@@ -98,6 +128,11 @@ recall −0.8, held unchanged, earlier than W more often.
 - **Hopping** (a call read on another track ≥ 400 Hz away lately is hunting, not running; also only when it was
   addressed as a caller there): held −10 to −50 %, recall −5 to −13 points — S&P stations that run later
   lose.
+
+- **A word closes only its own track's turn** (`turn_own`, others by the clock after `turn_lag`; 2026-12-04):
+  words reach the extractor by emission time, up to 8 s late, so another track's later word closed a turn too
+  early. Off a contest +9 stations of 143 on the recording, but on CQWW a quarter of the spots ≥ 9 s later
+  (p90 +24 s) whatever the lag (2–12 s). Kept as a knob, off.
 
 ## The referee fix (skimmer-compare)
 
@@ -158,7 +193,13 @@ balanced 25.9 %; held 22.5 / 27.9 / 2.4 %; busts 1 / 2 / 0 — the same picture 
   (`SKIM_CALLEV_TRACE=1` prints the pipeline's own decisions: identical, 163 of 163 on a full IQ replay);
   `--proto-dedup` drops a word two slots took as the prototype did.
 - `SKIM_EXTRACT=current|fast|balanced|strict` overrides the config (replays, the bench).
-- Gate `callev`: synthetic scenes, and with `/var/tmp/skimmer-iq/callev/<hour>/` a real band-hour byte for byte.
+- Gate `callev`: synthetic scenes, and with `/var/tmp/skimmer-iq/callev/<hour>/` real band-hours byte for byte
+  (CQWW 20 m 2026-11-28 19Z; 40 m off a contest 2026-12-03 18:23Z, 2.5 h).
+- `SKIM_CALLEV_WHY=1` (stderr): every turn (`turn <t> <Hz> v<voice> <kinds> | <tokens>`) and every call heard
+  but not spotted with its rule (`why <t> <call> own|busy|dom|once|unknown|best-nodict|near|runner|glued …`).
+- The off-contest recording and its scripts: `/mnt/sda/skimmer-noncontest-20261203` (IQ),
+  `/var/tmp/extract/nc` on hra2 (`run.sh` replay + extractors, `score_nc.py` against RBN, `proxy.py`),
+  `/var/tmp/extract/evalknobs.sh NAME --knob …` + `scorefull.py full/NAME` for CQWW.
 - RTTY: `SKIM_DRTTY_WTAP=words.wtap` (replays: `SKIM_DRTTY_SYNC=1` is set) dumps DeepRTTY's words;
   `ionospotter-callev-replay --rtty` (or any dump of `"nc":33` words) runs the extractor on them, `--knob
   NAME=V` sets any of its knobs (`pcal0`…`pcal5` the calibration). The JARTS dumps, RBN's raw archive of
