@@ -46,7 +46,9 @@ header { display: flex; align-items: stretch; gap: 22px; padding: 0 18px; min-he
   box-shadow: 0 6px 18px rgba(0,0,0,.45); color: var(--fg); font-size: 14px; line-height: 1.4; letter-spacing: .02em;
   opacity: 0; visibility: hidden; transition: opacity .12s, visibility 0s .12s; pointer-events: none; }
 .brand-tip b { color: var(--hot); }
-.brand:hover .brand-tip, .brand:focus-visible .brand-tip { opacity: 1; visibility: visible; transition-delay: .15s, .15s; }
+.brand-own { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--ln); color: var(--mut); }
+.brand:hover .brand-tip, .brand:focus-within .brand-tip { opacity: 1; visibility: visible; transition-delay: .15s, .15s;
+  pointer-events: auto; }
 .unsaved { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 -18px;
            padding: 6px 18px; background: var(--warn); color: #111; font-size: 14px; letter-spacing: .02em; }
 .unsaved[hidden] { display: none; }

@@ -39,7 +39,9 @@
 <header>
   <span class="brand" tabindex="0" aria-describedby="brand-tip"><img src="logo/ionospotter-icon-dark.svg" alt="IonoSpotter"
     width="30" height="30"><span id="brand-tip" class="brand-tip" role="tooltip"><b>IonoSpotter</b> — multi-mode,
-    multi-band phased SDR spotter with neural decoders and a web receiver, for Linux</span></span>
+    multi-band phased SDR spotter with neural decoders and a web receiver, for Linux<span class="brand-own">Not a
+    cloud service: this spotter runs on its operator's own PC with their own receiver. Free software — anyone can run
+    their own: <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></span></span></span>
   <div class="title" title="IonoSpotter">
     <h1 id="call">IONOSPOTTER</h1><span id="version"></span>
     <a id="feed-address" class="feed-address" hidden title="the spot feed: connect with telnet"></a>
@@ -94,6 +96,9 @@
   <p class="bad" id="signin-err" role="alert" hidden></p>
   <p class="mut small">IonoSpotter keeps a log of its visitors: the callsign, the address, the time and the
     frequencies watched on the waterfall. The browser remembers the callsign for 30 days.</p>
+  <p class="mut small signin-own">This is not a cloud platform: the page comes from one radio amateur's own
+    IonoSpotter, at home, with its own receiver, and the callsign stays with them. You can run your own — it is free
+    software: <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></p>
 </form></div>
 <div id="offline" hidden role="alertdialog" aria-labelledby="offline-head"><div class="offline-card">
   <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
@@ -984,6 +989,9 @@
   <div class="ab-body">
     <p>A CW, RTTY, FT8/FT4, JS8, WSPR and JTTY spotter for the Red Pitaya, without a GUI: it decodes up to sixteen bands at once, from one antenna or two phased
       and sends what it hears to a telnet DX cluster feed, the RBN and this page.</p>
+    <p><b>Not a cloud service.</b> This page comes from one station's own IonoSpotter — its operator's PC and
+      receiver, nothing in between. Anyone can run their own; everything needed is free:
+      <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a>.</p>
     <p>Based on the original <a href="https://github.com/OK1BR/skimmer-for-linux" target="_blank" rel="noopener">Skimmer
       for Linux</a> by <b>Richard Fakenberg, OK1BR</b>, and running on the decoders of many authors:</p>
     <dl class="ab-list">
