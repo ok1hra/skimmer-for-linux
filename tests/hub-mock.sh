@@ -63,7 +63,14 @@ console_s=0
 http_port=$WHTTP
 EOF
 
+# the manager's password, set before the start; its session for every call
+# below (they read the manager's status.json and post as the manager)
+mlogin() {  # port jar
+  curl -s -c "$2" -H "Origin: http://127.0.0.1:$1" -d 'action=login&password=gate-secret' \
+    "http://127.0.0.1:$1/api/manager" > /dev/null
+}
 start() {  # dir — in the background, $! = its pid
+  printf 'gate-secret\n' | XDG_STATE_HOME=$T/$1/state "$HL" --set-password > /dev/null 2>&1
   XDG_CONFIG_HOME=$T/$1/cfg XDG_DATA_HOME=$T/$1/data XDG_STATE_HOME=$T/$1/state \
     "$HL" --config "$T/$1/headless.ini" > "$T/$1/log" 2>&1 &
 }
@@ -104,7 +111,8 @@ fi
 sleep 3
 [[ $(grep -c "14046.5" "$T/feed") == 1 ]]; check "… once: the same spot through the peer feed was a duplicate" $?
 
-sh=$(curl -s "http://127.0.0.1:$HHTTP/status.json")
+mlogin "$HHTTP" "$T/jarh"; mlogin "$WHTTP" "$T/jarw"
+sh=$(curl -s -b "$T/jarh" "http://127.0.0.1:$HHTTP/status.json")
 py() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print($2)" "$1" 2>&1; }
 v=$(py "$sh" 'd["hub"]["workers"][0]["name"], d["hub"]["workers"][0]["bands"]')
 [[ $v == "pc2 [1]" ]]; check "hub status: the worker pc2 with band 20m" $? "$v"
@@ -116,12 +124,12 @@ v=$(py "$sh" '[b.get("worker") for b in d["bands"]], d["bands"][1]["remote_spots
 check "… the worker's feed is a peer, its copy a counted duplicate" $?
 [[ $(py "$sh" 'd["hub"]["workers"][0]["status"]["bands"][0]["band"]') == 20m ]]
 check "… the worker's own status comes with it" $?
-ws=$(curl -s "http://127.0.0.1:$WHTTP/status.json")
+ws=$(curl -s -b "$T/jarw" "http://127.0.0.1:$WHTTP/status.json")
 v=$(py "$ws" '"streaming from the hub" in d["radio"], d["streaming"], [b["band"] for b in d["bands"]]')
 [[ $v == "True True ['20m']" ]]; check "worker status: streaming from the hub, the one band" $? "$v"
 grep -q "hub link: 127.0.0.1:$HUB assigns 1 band to pc2" "$T/w/log"; check "worker log: the band assigned" $?
 
-v=$(py "$(curl -s "http://127.0.0.1:$HHTTP/api/spots")" '[(x["band"], x["src"]) for x in d["spots"] if x["call"] == "OK1MCK"]')
+v=$(py "$(curl -s -b "$T/jarh" "http://127.0.0.1:$HHTTP/api/spots")" '[(x["band"], x["src"]) for x in d["spots"] if x["call"] == "OK1MCK"]')
 # 20m comes from pc2 — over the link or through its feed (the peer), whichever is first
 [[ ( $v == *"('20m', 'pc2')"* || $v == *"('20m', '127.0.0.1:$WFEED')"* ) && $v == *"('40m', '')"* ]]
 check "hub /api/spots: 20m made by pc2 (link or peer), 40m here" $? "$v"
@@ -131,13 +139,13 @@ out=$("$HL" --find-spotters 2>&1)
 check "--find-spotters: the hub and the worker in their roles" $?
 
 # the hub assigns 40m to pc2 too: the hub restarts, the worker follows
-code=$(curl -s -o "$T/post" -w '%{http_code}' --data-urlencode $'bands=40m=7045500 cw @pc2\n20m=14045500 cw @pc2' \
+code=$(curl -s -b "$T/jarh" -o "$T/post" -w '%{http_code}' --data-urlencode $'bands=40m=7045500 cw @pc2\n20m=14045500 cw @pc2' \
        "http://127.0.0.1:$HHTTP/api/config")
 [[ $code == 200 ]]; check "hub: 40m moved to pc2 (saved, restart)" $?
 two=
 for _ in $(seq 40); do
   sleep 1
-  n=$(py "$(curl -s "http://127.0.0.1:$WHTTP/status.json")" 'len(d["bands"])')
+  n=$(py "$(curl -s -b "$T/jarw" "http://127.0.0.1:$WHTTP/status.json")" 'len(d["bands"])')
   [[ $n == 2 ]] && { two=1; break; }
 done
 [[ -n $two ]]; check "the worker restarted by itself and decodes both bands" $?

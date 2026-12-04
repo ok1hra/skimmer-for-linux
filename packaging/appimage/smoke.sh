@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Smoke test of a built AppImage — on this machine, or with --container in a
-# clean debian:12 (nothing installed beyond the base image: the AppImage
-# must bring everything it needs but glibc).
+# clean debian:12 (or --image debian:13): nothing installed beyond the base
+# image, so first AppRun must name the system libraries it lacks (since 0.11
+# GLib, libsoup, curl and OpenSSL come from the system); then the installer
+# puts them in (packaging/install.sh --deps-only) and the AppImage must
+# bring everything else.
 #
-#   packaging/appimage/smoke.sh <AppImage> [--container] [--fetch]
+#   packaging/appimage/smoke.sh <AppImage> [--container [--image debian:13]] [--fetch]
 #
 # --fetch also fetches the DeepCW model from its upstream (network; TLS
 # through the bundled libcurl) and has the BUNDLED ONNX Runtime load it.
@@ -12,16 +15,21 @@
 set -uo pipefail
 
 AI=$(readlink -f "$1"); shift
-CONTAINER= FETCH=
-for a in "$@"; do
-  case $a in --container) CONTAINER=1 ;; --fetch) FETCH=1 ;; esac
+CONTAINER= FETCH= IMAGE=debian:12 INSTALL=
+while (($#)); do
+  case $1 in
+    --container) CONTAINER=1 ;;
+    --fetch) FETCH=1 ;;
+    --image) IMAGE=$2; shift ;;
+    --install) INSTALL=$2; shift ;;           # (inside the container: the installer)
+  esac
+  shift
 done
 if [[ -n $CONTAINER ]]; then
   HERE=$(cd "$(dirname "$0")" && pwd)
   exec "${SKIM_CONTAINER:-podman}" run --rm -v "$AI:/app/$(basename "$AI"):ro" \
-    -v "$HERE/smoke.sh:/smoke.sh:ro" docker.io/library/debian:12 bash -c \
-    "${FETCH:+apt-get update -qq && apt-get install -y -qq ca-certificates >/dev/null && }
-     bash /smoke.sh '/app/$(basename "$AI")' ${FETCH:+--fetch}"
+    -v "$HERE/smoke.sh:/smoke.sh:ro" -v "$HERE/../install.sh:/install.sh:ro" "docker.io/library/$IMAGE" bash -c \
+    "bash /smoke.sh '/app/$(basename "$AI")' --install /install.sh ${FETCH:+--fetch}"
 fi
 
 export APPIMAGE_EXTRACT_AND_RUN=1             # no FUSE needed (containers, CI)
@@ -42,6 +50,17 @@ get() {  # port path → body (HTTP/1.0 over bash's /dev/tcp)
   exec 3>&-
 }
 echo "smoke: $(basename "$AI") on $(. /etc/os-release && echo "$PRETTY_NAME"), glibc $(ldd --version | head -1 | grep -o '[0-9.]*$')"
+
+if [[ -n $INSTALL ]]; then
+  # a clean image: AppRun names what the system lacks, then the installer
+  # puts it in — the libraries only, as `install.sh --deps-only` does
+  out=$("$AI" --version 2>&1); rc=$?
+  [[ $rc == 127 && $out == *"this system lacks"*libsoup-3.0.so.0* && $out == *"apt install"* ]]
+  check "a clean system: AppRun names the missing libraries (exit 127)" $?
+  bash "$INSTALL" --deps-only > "$T/deps.log" 2>&1; rc=$?
+  [[ $rc == 0 ]]; check "install.sh --deps-only (apt)" $?
+  [[ $rc == 0 ]] || tail -5 "$T/deps.log"
+fi
 
 out=$("$AI" --help 2>&1); rc=$?
 [[ $rc == 0 && $out == *--install-service* && $out == *--fetch-deepcw-model* ]]; check "--help" $?

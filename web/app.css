@@ -1124,3 +1124,15 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 .radio-row:hover { border-color: var(--accent); }
 .radio-row .ok { color: var(--ok); } .radio-row .warn { color: var(--warn); }
 small.inline-w { display: block; color: var(--warn); margin: 0 0 6px; font-size: 12px; }
+
+/* the manager's sign-in (manager.c, Dan 2026-12-03) */
+.mgr-open { color: var(--hot) !important; }
+.mgr .ab-body label { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
+.mgr .ab-body input, .mgr-set input { font: inherit; padding: 5px 8px; background: var(--deep); color: var(--fg);
+  border: 1px solid var(--ln2); }
+.mgr-row { display: flex; gap: 8px; margin: 12px 0 4px; flex-wrap: wrap; }
+.mgr .bad { color: var(--bad); }
+.mgr code, .mgr-set code { word-break: break-all; }
+.mgr-row button { font: inherit; padding: 5px 14px; background: var(--deep); color: var(--fg); border: 1px solid var(--ln2);
+  cursor: pointer; }
+.mgr-row button.primary { background: var(--hot); border-color: var(--hot); color: var(--hot-ink); font-weight: 700; }

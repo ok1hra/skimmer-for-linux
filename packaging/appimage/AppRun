@@ -1,0 +1,34 @@
+#!/bin/sh
+# IonoSpotter's AppRun (packaging/appimage/inside.sh puts it in the AppImage).
+#
+# Since 0.11 the libraries that face the network — GLib/GIO, libsoup 3,
+# libcurl, OpenSSL — are not in the AppImage: the system's are used, so their
+# security fixes come with the system's updates (the audit of 2026-12-03).
+# Instead of the loader's bare "error while loading shared libraries" this
+# names what is missing and how to get it, then runs the program in its
+# place (exec: systemd's signals reach it, the PID stays).
+#
+# Part of IonoSpotter. GPL-3.0-or-later.
+HERE=$(dirname "$(readlink -f "$0")")
+NEED="libglib-2.0.so.0 libgobject-2.0.so.0 libgio-2.0.so.0 libsoup-3.0.so.0 libcurl.so.4 libssl.so.3 libcrypto.so.3"
+LDC=
+for c in ldconfig /sbin/ldconfig /usr/sbin/ldconfig; do
+  if command -v "$c" >/dev/null 2>&1; then LDC=$c; break; fi
+done
+if [ -n "$LDC" ]; then
+  HAVE=$("$LDC" -p 2>/dev/null)
+  if [ -n "$HAVE" ]; then
+    MISSING=
+    for l in $NEED; do
+      printf '%s\n' "$HAVE" | grep -q "$l (libc6,x86-64)" || MISSING="$MISSING $l"
+    done
+    if [ -n "$MISSING" ]; then
+      echo "ionospotter: this system lacks$MISSING" >&2
+      echo "  Debian 13, Ubuntu 24.04: sudo apt install libglib2.0-0t64 libsoup-3.0-0 libcurl4t64 libssl3t64" >&2
+      echo "  Debian 12:               sudo apt install libglib2.0-0 libsoup-3.0-0 libcurl4 libssl3" >&2
+      echo "  or the installer: https://github.com/ok1hra/ionospotter#install" >&2
+      exit 127
+    fi
+  fi
+fi
+exec "$HERE/usr/bin/ionospotter" "$@"

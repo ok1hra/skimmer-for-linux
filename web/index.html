@@ -59,6 +59,8 @@
       title="a guided tour of this page: its parts and controls, one by one">?</button>
     <!--admin--><button data-tab="settings">Settings</button>
     <button data-tab="log">Log</button><!--/admin-->
+    <button type="button" id="mgr-open" class="mgr-open" hidden
+      title="sign in as this spotter's manager: Settings, Log and every change need the manager's password">Manager</button>
     <button type="button" id="about-open" title="who made this spotter, and on whose decoders">About</button>
     <a class="navlink" href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener"
        title="the project on GitHub: sources, releases, issues (a new tab)">Git ↗</a>
@@ -718,6 +720,18 @@
       </div>
       <div class="set-pane" data-pane="system" role="tabpanel" hidden>
         <div class="set-grid">
+          <fieldset class="mgr-set">
+            <legend>Manager</legend>
+            <label>Current password <input type="password" id="mgr-old" autocomplete="current-password" maxlength="256"></label>
+            <label>New password <input type="password" id="mgr-chg" autocomplete="new-password" maxlength="256">
+              <small>8 characters at least; every manager signs in again</small></label>
+            <label>Once more <input type="password" id="mgr-chg2" autocomplete="new-password" maxlength="256"></label>
+            <div class="mgr-row"><button type="button" id="mgr-change">Change the password</button>
+              <button type="button" id="mgr-out" title="this browser signs out; Settings and Log need the password again">Sign out</button></div>
+            <p class="small" id="mgr-chg-msg" role="status"></p>
+            <small class="note-s">Not part of Save: the password changes at once. It is kept hashed (scrypt) in the state
+              directory's manager.pw; <code>ionospotter --set-password</code> sets it on the machine.</small>
+          </fieldset>
           <fieldset>
             <legend>CPU</legend>
             <label>Turbo <select name="cpu.turbo"><option value="">left as it is</option><option value="on">on</option>
@@ -907,6 +921,35 @@
   </div>
   <div class="wz-foot"><button type="button" id="wz-back" class="small">Back</button>
     <button type="button" id="wz-next" class="small primary">Next</button></div>
+</dialog>
+<dialog id="mgr" class="about mgr" aria-labelledby="mgr-title">
+  <div class="ab-head"><span id="mgr-title" class="ab-title">Manager</span>
+    <button type="button" class="ab-close" id="mgr-close" title="close" aria-label="close">×</button></div>
+  <div class="ab-body">
+    <form id="mgr-login" hidden>
+      <p>Settings, the log and every change are for this spotter's manager: from an address that may manage
+        (<code>[web] settings_from</code>) and with the manager's password.</p>
+      <label>Password <input type="password" id="mgr-pw" autocomplete="current-password" maxlength="256" required></label>
+      <div class="mgr-row"><button type="submit" class="primary">Sign in</button></div>
+      <p class="bad" id="mgr-login-err" role="alert" hidden></p>
+      <p class="mut small">Forgotten? On the machine: <code>ionospotter --set-password</code> sets a new one (every manager
+        signs in again).</p>
+    </form>
+    <form id="mgr-setup" hidden>
+      <p><b>No manager's password yet.</b> Set one now: without it nobody can change the settings from the page.</p>
+      <p class="mut">The setup code proves you are at this machine: it is in IonoSpotter's log
+        (<code>journalctl --user -u ionospotter | grep "setup code"</code>) and in the file
+        <code id="mgr-setup-file">manager-setup.code</code>. Or set the password on the machine with
+        <code>ionospotter --set-password</code>.</p>
+      <label>Setup code <input id="mgr-code" class="upper" autocomplete="off" spellcheck="false" maxlength="16"
+        placeholder="XXXXX-XXXXX" required></label>
+      <label>New password <input type="password" id="mgr-new" autocomplete="new-password" minlength="8" maxlength="256"
+        required><small>8 characters at least</small></label>
+      <label>Once more <input type="password" id="mgr-new2" autocomplete="new-password" maxlength="256" required></label>
+      <div class="mgr-row"><button type="submit" class="primary">Set the password</button></div>
+      <p class="bad" id="mgr-setup-err" role="alert" hidden></p>
+    </form>
+  </div>
 </dialog>
 <dialog id="about" class="about" aria-labelledby="about-title">
   <div class="ab-head"><span id="about-title" class="ab-title">About IonoSpotter</span>

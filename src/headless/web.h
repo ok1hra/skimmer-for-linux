@@ -66,6 +66,7 @@
 #include <gio/gio.h>
 #include <libsoup/soup.h>
 
+#include "manager.h"
 #include "visitors.h"
 
 G_BEGIN_DECLS
@@ -117,6 +118,9 @@ void       skim_hd_web_set_visitors(SkimHdWeb *w, SkimHdVisitors *v, const char 
 /* The page's picture: kept as <dir>/banner.img (NULL dir: none can be
  * uploaded), its text ([page] banner_text, NULL = none). */
 void       skim_hd_web_set_banner(SkimHdWeb *w, const char *dir, const char *text);
+/* The manager's password (manager.h): without one nobody may manage. The
+ * caller keeps it and frees it after the web. */
+void       skim_hd_web_set_manager(SkimHdWeb *w, SkimHdManager *m);
 
 /* TRUE when addr (a client address) is inside one of nets. */
 gboolean skim_hd_web_addr_allowed(const char *const *nets, GInetAddress *addr);

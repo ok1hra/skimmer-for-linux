@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "headless/update.h"
+#include "minisign_testkit.h"
 
 static int fails, checks;
 static void check(const char *what, int ok) {
@@ -68,6 +69,13 @@ static void write_file(const char *path, const char *text, int mode) {
 
 typedef enum { DIG_GOOD, DIG_WRONG, DIG_NONE } Digest;
 
+/* the release's .minisig (minisign.h): the gate's key, none, another key,
+ * or a trusted comment that names another file */
+typedef enum { SIG_GOOD, SIG_NONE, SIG_OTHER, SIG_NONAME } Sig;
+static Sig sig_mode = SIG_GOOD;
+static SkimMsKey *gate_key, *stranger_key;
+static const char *gate_keys[2];
+
 /* The mirror's latest release: tag v<version>, its asset = `program`. */
 static void publish(const char *version, const char *program, Digest dig, gint64 size_delta) {
   char *name = g_strdup_printf("ionospotter-%s-x86_64.AppImage", version);
@@ -76,14 +84,29 @@ static void publish(const char *version, const char *program, Digest dig, gint64
   char *sha = g_compute_checksum_for_string(G_CHECKSUM_SHA256, program, -1);
   if (dig == DIG_WRONG) { sha[0] = sha[0] == '0' ? '1' : '0'; }
   char *digest = dig == DIG_NONE ? g_strdup("null") : g_strdup_printf("\"sha256:%s\"", sha);
+  char *sig_asset = g_strconcat(asset, ".minisig", NULL);
+  char *sig_entry = g_strdup("");
+  if (sig_mode != SIG_NONE) {
+    char *tc = g_strdup_printf("timestamp:1700000000\tfile:%s\thashed",
+                               sig_mode == SIG_NONAME ? "ionospotter-0.0.1-x86_64.AppImage" : name);
+    char *ms = skim_ms_sign(sig_mode == SIG_OTHER ? stranger_key : gate_key, asset, tc, TRUE);
+    write_file(sig_asset, ms, 0644);
+    g_free(sig_entry);
+    sig_entry = g_strdup_printf(",{\"name\":\"%s.minisig\",\"size\":%" G_GSIZE_FORMAT ",\"digest\":null,"
+                                "\"browser_download_url\":\"file://%s\"}", name, strlen(ms), sig_asset);
+    g_free(ms);
+    g_free(tc);
+  }
   char *json = g_strdup_printf(
       "{\"url\":\"x\",\"html_url\":\"https://github.com/ok1hra/ionospotter/releases/tag/v%s\","
       "\"tag_name\":\"v%s\",\"draft\":false,\"prerelease\":false,\"author\":{\"login\":\"a\",\"id\":1},"
       "\"assets\":[{\"name\":\"other.txt\",\"size\":3,\"digest\":null,\"browser_download_url\":\"file:///nonexistent\"},"
       "{\"url\":\"y\",\"name\":\"%s\",\"uploader\":{\"login\":\"a\"},\"size\":%" G_GINT64_FORMAT ",\"digest\":%s,"
-      "\"browser_download_url\":\"file://%s\"}],"
+      "\"browser_download_url\":\"file://%s\"}%s],"
       "\"published_at\":\"2027-01-01T00:00:00Z\",\"body\":\"notes \\\"quoted\\\" \\\\ and \\u00e9\\n\"}",
-      version, version, name, (gint64)strlen(program) + size_delta, digest, asset);
+      version, version, name, (gint64)strlen(program) + size_delta, digest, asset, sig_entry);
+  g_free(sig_entry);
+  g_free(sig_asset);
   char *api = g_build_filename(mirror, "repos", "ok1hra", "ionospotter", "releases", "latest", NULL);
   write_file(api, json, 0644);
   g_free(api);
@@ -97,9 +120,14 @@ static void publish(const char *version, const char *program, Digest dig, gint64
 static SkimHdUpdateEnv env_of(const char *version, const char *build, const char *appimage) {
   static char *base;
   if (!base) { base = g_strconcat("file://", mirror, NULL); }
+  if (!gate_key) {
+    gate_key = skim_ms_key_new();
+    stranger_key = skim_ms_key_new();
+    gate_keys[0] = skim_ms_key_pub(gate_key);
+  }
   return (SkimHdUpdateEnv){
     .appimage = appimage, .version = version, .build = build, .config_path = cfg,
-    .state_path = state, .base_url = base, .now_s = now_cb,
+    .state_path = state, .base_url = base, .now_s = now_cb, .release_keys = gate_keys,
   };
 }
 
@@ -254,6 +282,24 @@ int main(int argc, char **argv) {
     o = run(&e, TRUE, TRUE);
     check("shorter than the release says", o.result == SKIM_HD_UPDATE_FAILED && !exists(stg) &&
           app_is("0.9.0"));
+    /* the author's signature: none, another key's, one naming another file —
+     * refused before the program is ever run */
+    sig_mode = SIG_NONE;
+    publish("0.9.1", p91, DIG_GOOD, 0);
+    o = run(&e, TRUE, TRUE);
+    check("not signed", o.result == SKIM_HD_UPDATE_FAILED && strstr(o.detail, "no signature") &&
+          !exists(stg) && app_is("0.9.0"));
+    sig_mode = SIG_OTHER;
+    publish("0.9.1", p91, DIG_GOOD, 0);
+    o = run(&e, TRUE, TRUE);
+    check("signed with another key", o.result == SKIM_HD_UPDATE_FAILED && strstr(o.detail, "does not know") &&
+          !exists(stg) && app_is("0.9.0"));
+    sig_mode = SIG_NONAME;
+    publish("0.9.1", p91, DIG_GOOD, 0);
+    o = run(&e, TRUE, TRUE);
+    check("a signature whose comment names another file", o.result == SKIM_HD_UPDATE_FAILED &&
+          strstr(o.detail, "does not name it") && !exists(stg) && app_is("0.9.0"));
+    sig_mode = SIG_GOOD;
     char *liar = fake_program("0.9.2", FALSE);
     publish("0.9.1", liar, DIG_GOOD, 0);
     o = run(&e, TRUE, TRUE);

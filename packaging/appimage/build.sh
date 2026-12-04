@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # ionospotter AppImage — built in a Debian 12 container (glibc 2.36:
-# the oldest base it runs on), x86_64.
+# the oldest base it runs on), x86_64. GLib, libsoup 3, libcurl and OpenSSL
+# are not bundled since 0.11 — the system's are used (packaging/install.sh
+# --deps-only installs them; AppRun names what is missing).
 #
 #   packaging/appimage/build.sh [OUTDIR]          (default dist/)
 #

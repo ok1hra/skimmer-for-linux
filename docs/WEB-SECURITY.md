@@ -1,21 +1,47 @@
 # The web page on a public address
 
 Can the skimmer's page (`[status] http_port`, default 8073) be reachable
-from the internet? Yes — for watching. Managing it stays on the machine.
-This file is the rule set and why; it comes from an audit of 2026-11-19.
+from the internet? Yes — for watching. Managing it stays on the machine,
+behind the manager's password. This file is the rule set and why; it
+comes from the audits of 2026-11-19 and 2026-12-03. What the system around
+it should do (its own user, a sandbox, a firewall, a proxy) is in README.md,
+"Running it on a public address".
 
 ## Who is a manager
 
-A request may manage the skimmer only when all three hold:
+A request may manage the skimmer only when all four hold:
 
 1. its address is in `[web] settings_from` (default `127.0.0.1,::1`);
 2. no proxy forwarded it — it carries none of `X-Forwarded-For`,
    `Forwarded`, `X-Real-IP`, `Via`;
 3. its `Host` is this machine: an IP address, `localhost`, the host name,
    or the host name with `.local`, `.lan`, `.home`, `.localdomain`,
-   `.home.arpa` (`src/headless/web.c`, `host_ok`).
+   `.home.arpa` (`src/headless/web.c`, `host_ok`);
+4. it carries the manager's session cookie (`skm`, HttpOnly,
+   SameSite=Strict, 14 days, HMAC-SHA256 with `<state>/manager.key`) — it
+   signed in with the manager's password (`src/headless/manager.c`; Dan,
+   2026-12-03).
 
-Everyone else is a viewer.
+Everyone else is a viewer. A manager's request another site's page made
+(`Sec-Fetch-Site` other than `same-origin`/`none`) is refused — every POST
+and the managers' GETs (the LAN search held the main loop 0.8 s for an
+`<img>` on any page opened on this machine).
+
+**Why the password** (2026-12-03): rules 1–3 judge the connection, and a
+TCP tunnel (`ssh -R`, frp, ngrok's TCP, socat, Docker's userland proxy)
+brings every visitor from 127.0.0.1 without a header to tell — the whole
+internet was a manager. The password is kept as scrypt (N=2^15, r=8, p=1)
+in `<state>/manager.pw` (0600), never in the config. Until one is set, a
+setup code (10 characters, in the log and in `manager-setup.code`, 0600)
+must come with the first: whoever reads the machine's log or state may set
+it, a stranger who found the page first may not. `--set-password` sets it
+on the console; a new password makes a new session key (everyone signs in
+again), and a running process takes a changed file at once. Wrong
+passwords and codes: 5 a minute from one address, 30 in all, then 429.
+`POST /api/manager` (login, logout, set) needs rules 1–3 and this page's
+Origin; `GET /api/manager` says whether this client may sign in, whether a
+password is set and whether it is signed in (the setup code's file only to
+one that may).
 
 ## Who must sign in
 
@@ -55,8 +81,11 @@ of who watched.
 
 `POST /api/visitor` is the one POST open to viewers — it must be, a visitor
 is not a manager. It still refuses a page from another origin (the Origin
-check every POST has), reads at most 256 bytes, and changes nothing but the
-caller's own cookie. A refused sign-in is logged at most 30 times a minute,
+check every POST has), takes a body of at most 256 bytes (judged by its
+length before it is read), 10 sign-ins a minute from one address (through
+a proxy: one address and what the proxy says it forwarded for), 300 in
+all, and changes nothing but the caller's own cookie. At most 5000 visits
+are kept open at once, 200 frequencies each. A refused sign-in is logged at most 30 times a minute,
 the rest only counted, so a script cannot fill the disk.
 
 The logs (state directory, rolled to `.1` at 5 MB each): `visitors.tsv` — a
@@ -101,10 +130,33 @@ and the LAN, from outside the centre of its cell of 3 × 3 subsquares
 a few pixels, and neither the page nor its data say the subsquare.
 
 Each answer carries a Content-Security-Policy (the page's own scripts,
-styles, fonts and sockets only; no framing), `X-Frame-Options: DENY`,
-`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
-The waterfall's WebSocket refuses a page from another origin. At most
-8 waterfall viewers and 4 listeners at once.
+styles, fonts; sockets to the `Host` asked for only; no framing),
+`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
+`Referrer-Policy: no-referrer`. The waterfall's WebSocket refuses a page
+from another origin. At most 8 waterfall viewers and 4 listeners at once,
+3 sockets from one address outside free_from.
+
+## What one client may hold
+
+(2026-12-03; `web.c`, `rbn_feed.c`, `discovery.c`)
+
+- **Bodies** are judged by their length before they are read (libsoup's
+  early handler): `/api/visitor` 256 B, `/api/manager` 1 kB, `/api/banner`
+  4 MB, a manager's other POSTs 1 MB, everything else none; a body without
+  a length (chunked) is refused (411); a POST other than these two from a
+  client that is not the signed-in manager is refused before its body. The
+  audit sent 1.5 GB to `/api/visitor` and the process grew by 2.5 GB.
+- **Connections** are accepted by `web.c`, not libsoup's listener: 1024 at
+  once, 24 from one address (loopback has no limit: a proxy on this
+  machine limits its own); a request must be read whole within 15 s and
+  answered within 120 s — the waterfall's socket excepted (half-open
+  connections were kept for ever). The listen backlog is 128.
+- **The telnet feed**: 64 clients, 8 from one address (loopback: no
+  limit — the RBN Aggregator), a line of 512 B at most, a call within
+  60 s (500 MB without a line break grew the process by 500 MB).
+- **Discovery** (UDP 8075) answers the private networks only (10/8,
+  172.16/12, 192.168/16, loopback, link-local, 100.64/10): 14 bytes asked, up to 8 kB answered — a reflector for anyone's
+  flood, with the radio's address and the host's name.
 
 The Red Pitaya's root password (`POST /api/redpitaya` action=connect) is
 the one secret a form carries: it is typed once, used for one ssh run that
@@ -134,8 +186,47 @@ reaches the board.
 - Never put a public network in `settings_from`.
 - There is no TLS in the skimmer: for `https://`, a proxy does it (with the
   headers above), and the page's socket follows (`wss:`).
+- **Never a TCP tunnel** (`ssh -R`, frp, ngrok's TCP, socat, Docker's
+  userland proxy on 127.0.0.1): every visitor comes from 127.0.0.1, an
+  address that may manage — only the password stands then.
 
-## What the audit found (all fixed)
+## What the audit of 2026-12-03 found (all fixed)
+
+Tested on a mock instance from an address outside free_from:
+
+- **Bodies read whole before any check**: 1.5 GB to `/api/visitor` →
+  +2.5 GB resident. Now refused from their length (above).
+- **The telnet feed kept a line without end**: 500 MB → +510 MB, no client
+  limit, no login timeout.
+- **Discovery answered the internet** (amplification ~43×, the radio's
+  address).
+- **Half-open connections kept for ever** (1100 held over 70 s).
+- **A manager by address only**: a TCP tunnel made everyone one; any page
+  open on this machine could make the costly managers' GETs. Now the
+  password and `Sec-Fetch-Site`.
+- **Anyone who typed a call could take every waterfall seat**, sign in
+  without limit and grow the visits table without bound.
+- **`status.json`'s rules named the keys of their day**: a new key with an
+  address, an IPv6 address or a LAN name (`.local`) would have gone out.
+  Now any key ending in host/addr/dir, IPv6 and LAN names too.
+- **The error answers were not JSON** with a non-ASCII reason
+  (`g_strescape` → octal escapes).
+- **The updater ran a downloaded AppImage (`--version`) on the strength of
+  the digest GitHub publishes** — whoever could publish a release could run
+  anything on every IonoSpotter. Now a minisign signature with a key built
+  in, checked before the file is ever run.
+- **The libraries facing the network were frozen in the AppImage** (GLib,
+  libsoup, curl, OpenSSL from the build's Debian 12): now the system's.
+- **The ssh host** could have been read as an option (`--` now; a
+  leading `-` refused).
+- **The service ran as the user** (with its SSH/GPG keys and GitHub
+  token): README.md now describes its own user, a sandbox and a firewall.
+
+Not changed, on purpose: the Red Pitaya's root key stays with the program
+(Settings → Red Pitaya needs it); the spots, the statistics and the
+waterfall stay public by nature.
+
+## What the audit of 2026-11-19 found (all fixed)
 
 - **DNS rebinding.** A site whose name resolves to 127.0.0.1, open in a
   browser on the skimmer's machine, was "this page" to the Origin check

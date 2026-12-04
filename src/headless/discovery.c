@@ -1,6 +1,8 @@
 /* discovery.c — see discovery.h. Part of IonoSpotter. GPL-3.0-or-later. */
 #include "discovery.h"
 
+#include "web.h"
+
 #include <arpa/inet.h>
 #include <errno.h>
 #include <glib-unix.h>
@@ -20,6 +22,7 @@ struct _SkimHdDiscovery {
   guint               watch;
   SkimHdDiscoveryInfo info;
   gpointer            user;
+  char              **allow;         /* who gets an answer ([hub] allow)       */
 };
 
 guint16 skim_hd_discovery_port(void) {
@@ -52,6 +55,14 @@ static gboolean on_request(gint fd, GIOCondition cond, gpointer data) {
   if (n <= 0) { return G_SOURCE_CONTINUE; }
   buf[n] = '\0';
   if (!g_str_has_prefix(buf, REQUEST)) { return G_SOURCE_CONTINUE; }
+  /* the LAN only (the audit of 2026-12-03): a 14-byte question from the
+   * internet got up to 8 kB back — a reflector for anyone's flood, and the
+   * radio's address, the host's name and ports with it (100.64/10: CGNAT,
+   * Tailscale — another customer of the same ISP at worst) */
+  GInetAddress *ia = g_inet_address_new_from_bytes((const guint8 *)&from.sin_addr, G_SOCKET_FAMILY_IPV4);
+  const gboolean ok = skim_hd_web_addr_allowed((const char *const *)d->allow, ia);
+  g_object_unref(ia);
+  if (!ok) { return G_SOURCE_CONTINUE; }
   char *json = d->info(d->user);
   char *ans = g_strconcat(ANSWER, json, NULL);
   if (strlen(ans) <= MAX_JSON) {
@@ -63,6 +74,7 @@ static gboolean on_request(gint fd, GIOCondition cond, gpointer data) {
 }
 
 SkimHdDiscovery *skim_hd_discovery_new(SkimHdDiscoveryInfo info, gpointer user,
+                                       const char *const *allow,
                                        GError **error) {
   int fd = udp_socket(error);
   if (fd < 0) { return NULL; }
@@ -78,6 +90,11 @@ SkimHdDiscovery *skim_hd_discovery_new(SkimHdDiscoveryInfo info, gpointer user,
   d->fd = fd;
   d->info = info;
   d->user = user;
+  /* the private networks unless told otherwise — not [hub] allow: a hub
+   * that takes two workers is still found by the LAN's other spotters */
+  static const char *const LAN[] = { "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
+                                     "169.254.0.0/16", "100.64.0.0/10", NULL };
+  d->allow = g_strdupv((char **)(allow ? allow : LAN));
   d->watch = g_unix_fd_add(fd, G_IO_IN, on_request, d);
   return d;
 }
@@ -86,6 +103,7 @@ void skim_hd_discovery_free(SkimHdDiscovery *d) {
   if (!d) { return; }
   g_source_remove(d->watch);
   close(d->fd);
+  g_strfreev(d->allow);
   g_free(d);
 }
 

@@ -77,6 +77,7 @@ static const char fake_ssh[] =
     "    -i) key=$2; shift 2;;\n"
     "    -l|-F) shift 2;;\n"
     "    -T) shift;;\n"
+    "    --) shift; host=$1; shift; break;;\n"
     "    *) host=$1; shift; break;;\n"
     "  esac\n"
     "done\n"

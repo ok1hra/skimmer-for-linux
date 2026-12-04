@@ -55,21 +55,30 @@ grown far from it:*
   Pitaya's streams, and a short hiccup of the PC loses IQ. Set it once as
   root — `--install-service` offers to, and the web page reminds you while
   it is too small ([Install](#install)).
-- **An x86_64 Linux machine** with glibc 2.36 or newer. Debian 12 and 13 are
-  tested.
+- **An x86_64 Linux machine** with glibc 2.36 or newer and the system's
+  GLib, libsoup 3, libcurl and OpenSSL (the installer puts them in). Debian
+  12 and 13 are tested; Debian 13 is the reference.
 
 **Steps**
 
-1. Download `ionospotter-*-x86_64.AppImage` from the
-   [latest release](https://github.com/ok1hra/ionospotter/releases/latest).
-2. `chmod +x ionospotter-*-x86_64.AppImage`, then
-   `./ionospotter-*-x86_64.AppImage --find-radios`. It should list your
-   Red Pitaya as idle.
-3. `./ionospotter-*-x86_64.AppImage` — the first run writes
+1. Install it with the [installer](#install) (Debian, Ubuntu): the system's
+   libraries, the AppImage in `~/ionospotter/`, the manager's password, the
+   service if you want it. Or by hand: the libraries (`sudo apt install
+   libglib2.0-0t64 libsoup-3.0-0 libcurl4t64 libssl3t64`; on Debian 12
+   without `t64`), then `ionospotter-*-x86_64.AppImage` from the
+   [latest release](https://github.com/ok1hra/ionospotter/releases/latest),
+   `chmod +x`.
+2. `~/ionospotter/ionospotter-x86_64.AppImage --find-radios`. It should
+   list your Red Pitaya as idle.
+3. `~/ionospotter/ionospotter-x86_64.AppImage` — the first run writes
    `~/.config/ionospotter/headless.ini` and starts skimming eight bands
    (160–10 m), CW and RTTY.
-4. Open `http://localhost:8073/` → **Settings** and set your call. The telnet
-   feed stays off without it. Then click *Save and restart*.
+4. Open `http://localhost:8073/`. Without a manager's password the page
+   asks for one first, with the setup code from the program's log (or
+   `--set-password` on the console) — Settings, the log and every change
+   need it ([how](#settings-and-the-managers-password)). Then **Settings**:
+   set your call. The telnet feed stays off
+   without it. Then click *Save and restart*.
 5. Point a logger or cluster client at `telnet localhost 7300`.
 6. After a while, correct the Red Pitaya's clock (`clock_ppm`). See
    [First start](#first-start).
@@ -97,12 +106,14 @@ grown far from it:*
 
 **Limits — software**
 
-- **The AppImage is x86_64 only** (glibc ≥ 2.36, FUSE or
-  `APPIMAGE_EXTRACT_AND_RUN=1`). Other architectures, such as a Raspberry
-  Pi, can only build from source, untested.
-- **No GUI.** It has a web page and a console table. By default, settings can
-  be changed only from the machine itself (`[web] settings_from`); from
-  elsewhere, use an SSH tunnel.
+- **The AppImage is x86_64 only** (glibc ≥ 2.36, the system's GLib,
+  libsoup 3, libcurl and OpenSSL, FUSE or `APPIMAGE_EXTRACT_AND_RUN=1`).
+  Other architectures, such as a Raspberry Pi, can only build from source,
+  untested.
+- **No GUI.** It has a web page and a console table. Settings can be
+  changed only by the manager: from an address in `[web] settings_from`
+  (default the machine itself; from elsewhere, an SSH tunnel) and with the
+  manager's password.
 - **Modes: CW and RTTY** (45.45 Bd, 170 Hz) only — no PSK and no other RTTY
   speeds.
 - **CPU:** six 96 kHz CW bands used 70–85 % of one core on an i5-10210U.
@@ -337,18 +348,56 @@ the frequencies where RTTY copies a station.
 
 ## Install
 
-The release is one file, an AppImage for x86_64 Linux with glibc 2.36 or
-newer — tested on Debian 12 and 13 — attached to each
-[GitHub release](https://github.com/ok1hra/ionospotter/releases). It
-brings its libraries and the ONNX Runtime for DeepCW; the DeepCW model is
-fetched on request ([DeepCW](#deepcw)).
+The release is an AppImage for x86_64 Linux with glibc 2.36 or newer —
+tested on Debian 12 and 13 — attached to each
+[GitHub release](https://github.com/ok1hra/ionospotter/releases) with its
+minisign signature (`.minisig`). It brings the decoders' libraries and the
+ONNX Runtime for DeepCW; the libraries that face the network — GLib/GIO,
+libsoup 3, libcurl, OpenSSL — it takes from the system since 0.11, so their
+security fixes come with the system's updates. The DeepCW model is fetched
+on request ([DeepCW](#deepcw)).
+
+**The installer** (Debian, Ubuntu; read it first — it is short):
 
 ```sh
+curl -fsSLO https://raw.githubusercontent.com/ok1hra/ionospotter/main/packaging/install.sh
+less install.sh
+bash install.sh
+```
+
+It installs those libraries with apt (and `fuse3`, `minisign`, `curl`,
+`ca-certificates`), downloads the latest AppImage to
+`~/ionospotter/ionospotter-x86_64.AppImage`, checks its sha256 and its
+signature, asks for the manager's password and offers the service
+(`--install-service`). Nothing else on the system changes; hardening it for
+a public address is [yours](#running-it-on-a-public-address).
+`--deps-only` installs only the libraries.
+
+**By hand:**
+
+```sh
+sudo apt install libglib2.0-0t64 libsoup-3.0-0 libcurl4t64 libssl3t64 fuse3   # Debian 12: libglib2.0-0 libcurl4 libssl3
 chmod +x ionospotter-*-x86_64.AppImage
+minisign -Vm ionospotter-*-x86_64.AppImage -P RWS8yfIV19p1zE5cWwa+Meoww5wy2LT9GzJqMwauyhByQYmUGysY7bE2   # its author (packaging/ionospotter.pub)
 ./ionospotter-*-x86_64.AppImage --find-radios      # the Red Pitayas on the LAN
+./ionospotter-*-x86_64.AppImage --set-password     # the web page's manager password
 ./ionospotter-*-x86_64.AppImage                    # first run writes the config and starts
 ./ionospotter-*-x86_64.AppImage --install-service  # optional: run it as a service (see As a service)
 ```
+
+A system without those libraries gets their names from the AppImage
+(exit 127) instead of the loader's bare error.
+
+**The manager's password.** Settings, the log and every change need the
+manager: a client from an address in `[web] settings_from` (default the
+machine itself) that signed in with the manager's password. Until one is
+set, the program prints a setup code in its log (and keeps it in
+`~/.local/state/ionospotter/manager-setup.code`); the page asks for it with
+the new password — whoever can read the machine's log may set it, a
+stranger who reached the page first may not. `--set-password` sets or
+resets it on the console (every manager signs in again); Settings → System
+→ Manager changes it. It is kept as scrypt in `manager.pw`, never in the
+config. Step by step: [Settings and the manager's password](#settings-and-the-managers-password).
 
 **The UDP receive buffer.** The Red Pitaya sends up to ~7.6 MB/s of IQ
 (13 streams of its own bitstream) to one socket. Linux lets a program
@@ -389,15 +438,21 @@ it [updates itself](#updates) in place and keeps its name.
 Once a day the skimmer looks at its latest release on GitHub
 (`[update]`, Settings → Updates). With `mode=auto` (the default) a newer
 version is downloaded beside the running AppImage, checked against the
-sha256 GitHub publishes for it, and run once on this config (`--version`,
-`--check-config`) — a release without the digest, a wrong file or a new
-version that refuses the config is not installed. At `hour_utc` (default
+sha256 GitHub publishes for it and against its minisign signature (a key
+built into the program — the release's author, not only its download),
+and only then run once on this config (`--version`, `--check-config`) — a
+release without the digest or the signature, a wrong file, a signature of
+another key or a new version that refuses the config (or needs a system
+library this machine lacks) is not installed. At `hour_utc` (default
 03 UTC) the new file is renamed over the running one and the skimmer
 restarts into it; the old file stays as `<file>.prev` (Settings → Updates →
 *Back to*). A version that crashes three times right after an update goes
 back to the one before it by itself — where something starts it again
 after a crash: the service, or a supervisor. `mode=notify` only shows a
-newer release (and *Install now*); `mode=off` never asks.
+newer release (and *Install now*); `mode=off` never asks. Coming from 0.10 or older, the
+first version with the manager's password updates by itself like any
+other; only Settings and Log wait until the password is set once
+([how](#settings-and-the-managers-password)).
 
 Only a release AppImage in a directory it may write updates itself. A
 development build (an AppImage built from a commit without its tag) or a
@@ -406,7 +461,7 @@ program from a build tree only reports a newer release. The state is in
 
 ## Build
 
-Requirements: GLib/GIO ≥ 2.74, libsoup 3, libwebsockets, libcurl ≥ 7.85,
+Requirements: GLib/GIO ≥ 2.74, libsoup 3, libwebsockets, libcurl ≥ 7.85, OpenSSL ≥ 3 (libcrypto),
 FFTW (single and double precision), `meson` and `ninja`; `gfortran` for FT8/FT4
 (WSJT-X's decoders are Fortran — without it the build leaves FT8 out,
 `-Dft8=enabled` makes it required); a C++20 compiler and Boost's headers
@@ -416,7 +471,7 @@ makes it required). On Debian 12/13:
 
 ```sh
 sudo apt install meson ninja-build gfortran g++ libboost1.81-dev libglib2.0-dev libsoup-3.0-dev \
-                 libwebsockets-dev libfftw3-dev libcurl4-openssl-dev
+                 libwebsockets-dev libfftw3-dev libcurl4-openssl-dev libssl-dev
 git clone https://github.com/ok1hra/ionospotter.git
 cd ionospotter
 meson setup build
@@ -448,6 +503,39 @@ that are not in git; without them it reports SKIP
    testing by hand.
    CI (`.github/workflows/build.yml`) builds and smoke-tests the AppImage on
    the tag as well and attaches its own build to the release.
+5. Sign the file the release finally holds (after CI, which replaces the
+   asset with its own build) — with the release key: minisign's password on
+   it, never on GitHub or CI, never readable by the user an IonoSpotter
+   runs as:
+
+   ```sh
+   gh release download vX.Y.Z -p 'ionospotter-X.Y.Z-x86_64.AppImage' -D /tmp/rel
+   minisign -Sm /tmp/rel/ionospotter-X.Y.Z-x86_64.AppImage -s ~/.minisign/ionospotter.key
+   gh release upload vX.Y.Z /tmp/rel/ionospotter-X.Y.Z-x86_64.AppImage.minisig
+   ```
+
+   The secret key need not be on this machine's disk: minisign reads it
+   from a pipe as well as from a file. From the clipboard (Wayland:
+   `wl-paste`, wl-clipboard; X11: `xclip -o -selection clipboard`):
+
+   ```sh
+   minisign -Sm /tmp/rel/ionospotter-X.Y.Z-x86_64.AppImage -s <(wl-paste)
+   ```
+
+   or pasted into the terminal — `-s <(cat)`, paste both lines of the key,
+   Enter, Ctrl+D; then minisign asks for its password. Never put the key
+   into the command line itself (`printf '…' | …`): it would stay in the
+   shell's history. Clear the clipboard afterwards (`wl-copy --clear`) — a
+   clipboard manager keeps a history. The key file is encrypted with its
+   password (scrypt), so the password is what guards it: a strong one,
+   never written next to the key.
+
+   minisign's own trusted comment names the file — the updater requires
+   that. Until the `.minisig` is there the running skimmers refuse the
+   release and try again the next day. The public key (CC75DAD715F2C9BC) is
+   in `src/headless/release_keys.h`, `packaging/install.sh` and
+   `packaging/ionospotter.pub`; a new key goes into all three, beside the
+   old one until every installation has it.
 
 ## Run
 
@@ -587,6 +675,181 @@ web page (in red) and `--check-config` say why, and a restart picks DeepCW
 up once both are in place. DeepCW uses far more CPU than v2 or v3: about 3 % of a
 core for every channel it is decoding.
 
+## Running it on a public address
+
+The page is built to be watched from the internet; managing it stays on the
+machine (and its LAN, `settings_from`) behind the manager's password. What
+the program does by itself, and what is yours to set up, is below; the
+rules and the audits behind them are in
+[docs/WEB-SECURITY.md](docs/WEB-SECURITY.md).
+
+**What IonoSpotter does by itself.** A request's body is judged by its
+length before it is read (a visitor's sign-in 256 B, a manager's form 1 MB,
+the page's picture 4 MB, nothing else takes one); 24 connections from one
+address, 1024 in all; a request must arrive whole within 15 s and its
+answer go within 120 s (the waterfall's socket excepted); 3 waterfall
+sockets an address from outside; 10 sign-ins a minute an address; 5 wrong
+passwords a minute an address, 30 in all; the telnet feed takes 64
+clients, 8 an address, lines of 512 B and a call within 60 s; the LAN
+discovery (UDP 8075) answers the private networks only; a
+request another site's page makes (`Sec-Fetch-Site`) never manages.
+
+**Forward only what visitors need.** 8073/tcp (the page) — better 443
+through a proxy, below — and 7373/tcp (the telnet feed) if you publish it.
+Never 7380 (the hub's IQ), 8075/udp (discovery) or the Red Pitaya.
+
+**Never put a TCP tunnel in front of it** (`ssh -R`, frp, ngrok's TCP,
+socat, Docker's userland proxy on 127.0.0.1): they bring every visitor from
+127.0.0.1, an address that may manage — only the password stands then. An
+HTTP proxy that sends `X-Forwarded-For` is fine (below).
+
+The rest belongs to the system, and so to you. Each step stands alone; the
+first gains the most.
+
+### 1. Its own user and a sandbox
+
+The service the installer offers runs as you — with your SSH and GPG keys,
+your browser's profile and your GitHub token in reach of the program. A
+system service under a user of its own, in systemd's sandbox, reaches only
+its own directory:
+
+```sh
+sudo useradd --system --home-dir /var/lib/ionospotter --create-home --shell /usr/sbin/nologin ionospotter
+sudo install -d -o ionospotter -g ionospotter -m 0750 /opt/ionospotter
+sudo install -o ionospotter -g ionospotter -m 0755 ~/ionospotter/ionospotter-x86_64.AppImage /opt/ionospotter/
+# your config and state, if you ran it before (stop the user service first)
+systemctl --user disable --now ionospotter
+sudo cp -a ~/.config/ionospotter      /var/lib/ionospotter/.config/
+sudo cp -a ~/.local/state/ionospotter /var/lib/ionospotter/.local/state/
+sudo cp -a ~/.local/share/ionospotter /var/lib/ionospotter/.local/share/
+sudo chown -R ionospotter:ionospotter /var/lib/ionospotter
+```
+
+`/etc/systemd/system/ionospotter.service`:
+
+```ini
+[Unit]
+Description=IonoSpotter
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=ionospotter
+Group=ionospotter
+ExecStart=/opt/ionospotter/ionospotter-x86_64.AppImage
+# setuid fusermount does not work under NoNewPrivileges: unpacked instead
+Environment=APPIMAGE_EXTRACT_AND_RUN=1
+RuntimeDirectory=ionospotter
+Environment=XDG_RUNTIME_DIR=/run/ionospotter
+Restart=on-failure
+RestartSec=60
+RestartPreventExitStatus=2
+RestartForceExitStatus=75
+TimeoutStopSec=20
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+# its home, and the AppImage's directory (it updates itself there); add the
+# [record] and [archive] directories when they are elsewhere
+ReadWritePaths=/var/lib/ionospotter /opt/ionospotter
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+LimitNOFILE=65536
+MemoryHigh=3G
+MemoryMax=4G
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+sudo systemctl daemon-reload && sudo systemctl enable --now ionospotter
+journalctl -u ionospotter -f
+sudo -u ionospotter /opt/ionospotter/ionospotter-x86_64.AppImage --set-password   # if it has none yet
+```
+
+What it costs: Settings → System → CPU (`[cpu]`) cannot write the kernel's
+switches from the sandbox — set them at boot as root instead, or leave
+them; *From CW Skimmer* cannot read your Wine prefix; the memory limits are
+for 8 bands of CW v4 (about 0.9 GB resident, the page cache counted on
+top) — raise them with more. `MemoryDenyWriteExecute=yes` is left out: the
+FT8/JTTY decoders (Fortran) and ONNX Runtime are not tested under it.
+`systemd-analyze security ionospotter` rates the unit.
+
+### 2. A firewall for what it may reach
+
+A program taken over could still reach your router, NAS and every service
+on the machine. nftables, by the service's user — the Red Pitaya, the
+internet, itself; nothing else on the LAN (your Red Pitaya's addresses):
+
+```
+table inet ionospotter {
+  chain out {
+    type filter hook output priority 0; policy accept;
+    meta skuid "ionospotter" ct state established,related accept
+    meta skuid "ionospotter" ip daddr { 192.168.1.21, 192.168.1.71 } accept
+    meta skuid "ionospotter" ip daddr { 192.168.1.255, 255.255.255.255 } udp dport { 1024, 8075 } accept
+    meta skuid "ionospotter" oifname "lo" tcp dport { 8073, 7373, 7380 } accept
+    meta skuid "ionospotter" oifname "lo" drop
+    meta skuid "ionospotter" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop
+    meta skuid "ionospotter" ip6 daddr { fc00::/7, fe80::/10 } drop
+  }
+}
+```
+
+(`/etc/nftables.conf` or a file it includes; add `[peers]` and workers on
+the LAN when you use them.)
+
+### 3. A proxy for HTTPS and limits of its own
+
+IonoSpotter has no TLS. Caddy (`apt install caddy`) gives the page a
+certificate, limits of its own and `X-Forwarded-For`, so every visitor
+through it is a viewer — the manager's own requests too: manage on the
+machine, from the LAN or through `ssh -L 8073:127.0.0.1:8073 <host>`.
+
+```
+spotter.example.org {
+  request_body { max_size 4MB }
+  reverse_proxy 127.0.0.1:8073
+}
+```
+
+Then forward 443 (and 80, for the certificate) instead of 8073. nginx needs
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`,
+`proxy_set_header Host $host;` and, for the waterfall's socket,
+`proxy_http_version 1.1;` with the `Upgrade` and `Connection` headers.
+
+### What stays
+
+- The Red Pitaya: IonoSpotter keeps an SSH key that is root on the board
+  (Settings → Red Pitaya). Whoever takes the program over has the board too.
+- The release key: an update is installed only if signed with the key
+  built into the program, so a stolen GitHub account cannot ship one — keep
+  that key off this machine.
+- The libraries' fixes: GLib, libsoup, curl and OpenSSL come from the system
+  — keep it updated (`unattended-upgrades`).
+
 ## The web page
 
 `http://<host>:8073/` shows the skimmer: **Status** (radio, CPU, loss, the
@@ -599,6 +862,50 @@ skimmer runs on; every credit and licence is under [Credits](#credits)). A
 newly opened page starts on Status. It needs no internet; the JSON behind it is `/status.json`,
 `/stats.json`, `/api/log` and `/api/config` (and `POST /api/deepcw`, the
 model fetch).
+
+### Settings and the manager's password
+
+Settings and Log are for the manager only: until you sign in they are not
+in the page at all — not hidden, left out by the server. Two things make
+the manager: the address (`[web] settings_from`, default the machine
+itself) and the password.
+
+**The first time — no password yet:**
+
+1. Open the page from the machine itself: `http://localhost:8073/`. From
+   another computer, through an SSH tunnel to it:
+   `ssh -L 8073:127.0.0.1:8073 user@spotter-pc`, then
+   `http://localhost:8073/` in that computer's browser. (Or add your LAN
+   to `[web] settings_from` — never a public network.)
+2. The *Manager* dialog opens by itself (else: **Manager** in the menu).
+3. Type the setup code. It is in the program's log —
+   `journalctl --user -u ionospotter | grep "setup code"` for the service,
+   the terminal for a run by hand — and in the file
+   `~/.local/state/ionospotter/manager-setup.code`. A new start makes a new
+   code until a password is set.
+4. The new password twice (8 characters at least) → *Set the password*.
+   The page reloads with **Settings** and **Log**.
+
+Or on the console, no code needed — as the user the service runs as:
+
+```sh
+~/ionospotter/ionospotter-x86_64.AppImage --set-password
+```
+
+A running IonoSpotter takes it at once; then **Manager** in the menu, the
+password, *Sign in*.
+
+**Afterwards:** **Manager** in the menu → the password → *Sign in*; the
+browser stays signed in for 14 days. Settings → System → Manager changes
+the password or signs this browser out. Five wrong passwords a minute
+from one address, then that address waits a minute.
+
+**Forgotten:** `--set-password` on the console sets a new one; every
+browser signs in again.
+
+**After an update from 0.10 or older:** the update itself needs nothing —
+it is installed by itself as before and the spotter decodes on. Only
+Settings and Log stay closed until the password is set once, as above.
 
 **Waterfall** shows one received band, live, the height of the page: the
 whole band (96 kHz) or zoomed in (the span, the mouse wheel around the
@@ -793,6 +1100,8 @@ written with the help of Claude Code.
 [libsoup 3](https://gitlab.gnome.org/GNOME/libsoup) (LGPL-2.1-or-later),
 [FFTW 3](https://www.fftw.org) (GPL-2.0-or-later),
 [libcurl](https://curl.se) (curl licence, MIT-like),
+[OpenSSL's libcrypto](https://www.openssl.org) (Apache-2.0; the manager's
+password, the releases' signatures),
 [libwebsockets](https://libwebsockets.org) (MIT), libgfortran for
 `ionospotter-ft8d` and libstdc++ for `ionospotter-js8d` (GPL-3.0-or-later with the
 GCC runtime library exception); Boost's headers at build time (BSL-1.0).

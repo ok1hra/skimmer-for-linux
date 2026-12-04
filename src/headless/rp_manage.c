@@ -263,6 +263,7 @@ static GPtrArray *ssh_argv(SkimHdRp *rp, const char *host, gboolean password) {
   }
   g_ptr_array_add(a, g_strdup("-l"));
   g_ptr_array_add(a, g_strdup("root"));
+  g_ptr_array_add(a, g_strdup("--"));            /* the host never read as an option */
   g_ptr_array_add(a, g_strdup(host));
   return a;
 }
@@ -1226,9 +1227,10 @@ gboolean skim_hd_rp_start(SkimHdRp *rp, SkimHdRpJob job, const SkimHdRpArgs *arg
     return FALSE;
   }
   if (job == SKIM_HD_RP_CONNECT && args->host && *args->host) {
-    if (!g_hostname_is_ip_address(args->host) &&
-        strspn(args->host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") !=
-            strlen(args->host)) {
+    if (args->host[0] == '-' ||
+        (!g_hostname_is_ip_address(args->host) &&
+         strspn(args->host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") !=
+             strlen(args->host))) {
       g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "not a host: %s", args->host);
       g_mutex_unlock(&rp->mu);
       return FALSE;
@@ -1376,7 +1378,7 @@ SkimHdRp *skim_hd_rp_new(const char *state_dir, const char *agent, const char *h
   rp->acc = (SkimHdRpMinute){ NAN, { NAN, NAN }, { NAN, NAN }, NAN };
   const char *port = g_getenv("SKIM_RP_P1_PORT");
   rp->p1_port = port && atoi(port) > 0 ? (guint16)atoi(port) : 1024;
-  rp->host = host && *host ? g_strdup(host) : NULL;
+  rp->host = host && *host && *host != '-' ? g_strdup(host) : NULL;
   rp->cancel = g_cancellable_new();
   rp->ip[0].state = rp->ip[1].state = IP_UNKNOWN;
   return rp;

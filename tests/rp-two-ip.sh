@@ -52,6 +52,13 @@ INI
 export XDG_CONFIG_HOME=$T/cfg XDG_DATA_HOME=$T/data XDG_STATE_HOME=$T/state
 export SKIM_SCP_URL=http://127.0.0.1:9/ SKIM_HPSDR_DISCOVER=127.0.0.6:$P
 export SKIM_DISCOVERY_PORT=$((40000 + RANDOM % 5000))
+# the manager's password, set before the start; its session for every call
+# below (they read the manager's status.json and post as the manager)
+mlogin() {  # port jar
+  curl -s -c "$2" -H "Origin: http://127.0.0.1:$1" -d 'action=login&password=gate-secret' \
+    "http://127.0.0.1:$1/api/manager" > /dev/null
+}
+printf 'gate-secret\n' | "$HL" --set-password > /dev/null 2>&1
 "$HL" --config "$T/headless.ini" > "$T/log" 2>&1 &
 PID=$!
 for _ in $(seq 100); do grep -q "IP B streaming" "$T/log" && break; sleep 0.1; done
@@ -63,7 +70,8 @@ sleep 1
 s=$(st)
 [[ $(py '[(i["streaming"], i["rate"], i["receivers"], i["sel"]) for i in d["inst"]]' "$s") == "[(True, 48000, 1, 0), (True, 96000, 1, 1)]" ]]
 check "the agent: both streams, B's RX1 on IN2 (in=2 through Protocol 1)" $?
-sj=$(curl -s "http://127.0.0.1:$HTTP/status.json")
+mlogin "$HTTP" "$T/jar"
+sj=$(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json")
 [[ $sj == *"IP B streaming"* ]]
 check "status.json: the radio's state names IP B" $?
 kill "$PID"; wait "$PID" 2>/dev/null; PID=
@@ -103,9 +111,9 @@ s=$(st)
 [[ $(py '[(i["streaming"], i["receivers"], i["sel"], i["paired"]) for i in d["inst"]]' "$s") == "[(True, 2, 0, True), (True, 1, 1, True)]" ]] &&
   [[ $(py 'd["inst"][0]["epoch"] == d["inst"][1]["epoch"]' "$s") == True ]]
 check "phased: both IPs stream paired, one epoch; 20m on IN1 at A and on IN2 at B" $?
-ph() { curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); b=[x for x in d['bands'] if x['band']=='20m'][0]['phase']; print($1)"; }
+ph() { curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); b=[x for x in d['bands'] if x['band']=='20m'][0]['phase']; print($1)"; }
 [[ $(ph 'b is not None and b["mode"] == "mvdr" and not b["b_missing"] and b["updates"] >= 2') == True ]] &&
-  [[ $(curl -s "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); print([x['phase'] for x in d['bands'] if x['band']=='40m'][0])") == None ]]
+  [[ $(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json" | python3 -c "import json,sys; d=json.load(sys.stdin); print([x['phase'] for x in d['bands'] if x['band']=='40m'][0])") == None ]]
 check "status.json: 20m phased (mvdr, B there, the combiner updating), 40m not" $?
 # the sim's noise is the same function of the sample number on both inputs:
 # only blocks paired at the same instants keep it coherent, and can null it
@@ -114,31 +122,31 @@ read -r coh drop <<< "$v"
 python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) > 0.9 and float(sys.argv[2]) > 10 else 1)" "$coh" "$drop"
 check "A and B paired at the same instants: the common noise coherent (|γ|² $coh), nulled ($drop dB)" $?
 # the waterfall's Φ: POST /api/phase switches the band live; GET gives its line
-code=$(curl -s -o "$T/pa.json" -w '%{http_code}' -d 'band=20m&mode=a' "http://127.0.0.1:$HTTP/api/phase")
+code=$(curl -s -b "$T/jar" -o "$T/pa.json" -w '%{http_code}' -d 'band=20m&mode=a' "http://127.0.0.1:$HTTP/api/phase")
 ok=1
 for _ in $(seq 40); do [[ $(ph 'b["mode"] == "a" and b["est"]') == True ]] && { ok=0; break; }; sleep 0.1; done
 [[ $code == 200 && $ok == 0 ]]
 check "POST /api/phase mode=a: 20m runs on antenna A, the line shows what phasing would give" $?
-c1=$(curl -s -o /dev/null -w '%{http_code}' -d 'band=40m&mode=a' "http://127.0.0.1:$HTTP/api/phase")
-c2=$(curl -s -o /dev/null -w '%{http_code}' -d 'band=20m&mode=best' "http://127.0.0.1:$HTTP/api/phase")
-c3=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: http://evil.example' -d 'band=20m&mode=a' "http://127.0.0.1:$HTTP/api/phase")
+c1=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' -d 'band=40m&mode=a' "http://127.0.0.1:$HTTP/api/phase")
+c2=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' -d 'band=20m&mode=best' "http://127.0.0.1:$HTTP/api/phase")
+c3=$(curl -s -b "$T/jar" -o /dev/null -w '%{http_code}' -H 'Origin: http://evil.example' -d 'band=20m&mode=a' "http://127.0.0.1:$HTTP/api/phase")
 [[ $c1 == 400 && $c2 == 400 && $c3 == 403 ]]
 check "… refused for a band not phased (400), an unknown mode (400), another origin (403)" $?
-curl -s -d 'band=20m&mode=mvdr' "http://127.0.0.1:$HTTP/api/phase" > /dev/null
+curl -s -b "$T/jar" -d 'band=20m&mode=mvdr' "http://127.0.0.1:$HTTP/api/phase" > /dev/null
 ok=1
 for _ in $(seq 40); do [[ $(ph 'b["mode"] == "mvdr" and not b["est"]') == True ]] && { ok=0; break; }; sleep 0.1; done
-n=$(curl -s "http://127.0.0.1:$HTTP/api/phase?band=20m" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['drop']) if d.get('phased') else 0)")
+n=$(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/api/phase?band=20m" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['drop']) if d.get('phased') else 0)")
 [[ $ok == 0 && $n == 384 ]]
 check "… back to mvdr; GET /api/phase: the line, one value a channel ($n)" $?
 # the phasing panel: a fixed weight, a memory, Save into the config (no restart)
-curl -s -d 'band=20m&mode=fixed&gain_db=6&phase_deg=180&m2=6,180' "http://127.0.0.1:$HTTP/api/phase" > /dev/null
-code=$(curl -s -o "$T/save.json" -w '%{http_code}' -d 'band=20m&mode=fixed&gain_db=6&phase_deg=180&action=save' "http://127.0.0.1:$HTTP/api/phase")
-pj=$(curl -s "http://127.0.0.1:$HTTP/api/phase?band=20m")
+curl -s -b "$T/jar" -d 'band=20m&mode=fixed&gain_db=6&phase_deg=180&m2=6,180' "http://127.0.0.1:$HTTP/api/phase" > /dev/null
+code=$(curl -s -b "$T/jar" -o "$T/save.json" -w '%{http_code}' -d 'band=20m&mode=fixed&gain_db=6&phase_deg=180&action=save' "http://127.0.0.1:$HTTP/api/phase")
+pj=$(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/api/phase?band=20m")
 [[ $code == 200 && $(cat "$T/save.json") == *'"saved":true'* ]] && grep -q '^20m=14045500 ip=ab phase=fixed$' "$T/phased.ini" &&
   grep -q '^fixed_gain_db=6.00$' "$T/phased.ini" && grep -q '^m2=6.00,180.0$' "$T/phased.ini" &&
   [[ $pj == *'"fixed_gain_db":6.00'* && $pj == *'"mem":[null,[6.00,180.0],null]'* ]] && pgrep -f "$T/phased.ini" > /dev/null
 check "the panel: a fixed weight and M2, Save → phase=fixed and [phase.20m] in the config, no restart" $?
-curl -s -d 'band=20m&mode=mvdr' "http://127.0.0.1:$HTTP/api/phase" > /dev/null
+curl -s -b "$T/jar" -d 'band=20m&mode=mvdr' "http://127.0.0.1:$HTTP/api/phase" > /dev/null
 for _ in $(seq 40); do [[ $(ph 'b["mode"] == "mvdr"') == True ]] && break; sleep 0.1; done
 # another client takes IP B: its start from a socket that closes (the agent stops it as an orphan)
 python3 -c "import socket,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.sendto(bytes([0xef,0xfe,4,1])+bytes(60),('127.0.0.7',int(sys.argv[1])))" $P
@@ -147,7 +155,7 @@ for _ in $(seq 60); do
   [[ $(ph 'b["b_missing"]') == True ]] && { lost=0; break; }
   sleep 0.1
 done
-sj=$(curl -s "http://127.0.0.1:$HTTP/status.json")
+sj=$(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/status.json")
 [[ $lost == 0 && $sj == *"20m phased: IN1 alone (IP B missing)"* ]]
 check "IP B taken: 20m goes on from IN1 alone, and the radio's state says so" $?
 back=1

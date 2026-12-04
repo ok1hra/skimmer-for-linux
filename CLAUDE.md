@@ -594,6 +594,24 @@ here; what was done and why is in git.
   is offline", the reason by `why` (or "down" after 6 s without an answer),
   an apology, since when; "show the page anyway" hides it until the
   receiver is back; a start's first search (< 20 s) shows nothing.
+- **Security for a public address** (2026-12-03, Dan's audit; `docs/WEB-SECURITY.md`,
+  README "Running it on a public address"): a manager = an address in
+  `settings_from` (no proxy, Host this machine) AND the manager's password
+  (`src/headless/manager.c`: scrypt in `<state>/manager.pw`, a setup code in
+  the log until one is set, `--set-password`, cookie `skm`, 5 wrong a minute
+  an address) — mandatory, a TCP tunnel made everyone a manager. `web.c`
+  accepts its own connections (24 an address, 1024 in all, a request whole
+  in 15 s, answered in 120 s, WS excepted, 3 WS an address outside), judges
+  bodies by their length in libsoup's early handler, refuses a manager's
+  request another site made (`Sec-Fetch-Site`); the telnet feed 64 clients,
+  8 an address, 512-B lines, a call in 60 s; discovery answers the private
+  networks only. The updater installs only a release signed with minisign
+  (`src/headless/minisign.c`, keys in `release_keys.h` + `packaging/install.sh`,
+  checked before the file is ever run). The AppImage no longer bundles GLib,
+  libsoup, curl, OpenSSL (+ their deps): the system's, `packaging/install.sh`
+  installs them, `packaging/appimage/AppRun` names what is missing (exit 127);
+  libwebsockets stays bundled (soname 17 vs 19). The sandbox, own user,
+  nftables and Caddy are README only — the system's, not the program's.
 - **GLib 2.74 is the floor** (Debian 12, the AppImage's base):
   `GLIB_VERSION_MAX_ALLOWED` makes newer API a compile error. It does NOT relink
   every binary — `ninja -C builddir` first.
@@ -822,7 +840,11 @@ the AppImage in debian:12, smoke-tests it in a clean debian:12 and attaches
 it to the curated release instead of an empty one. Release titles carry no
 epithet: "IonoSpotter 0.7.0", tag message "release: v0.7.0". A new
 pinned download (linuxdeploy, ONNX Runtime) = new URL + sha256 in
-`packaging/appimage/build.sh`.
+`packaging/appimage/build.sh`. After CI attached the AppImage, Dan signs the
+attached file with the release key (minisign, its own password on it; never
+on GitHub or CI, never readable by a user that runs IonoSpotter) and
+uploads the `.minisig` (README "Making a release"); without it every
+IonoSpotter refuses the release.
 
 A version tagged anywhere — a worktree on hra2 included — goes into main
 and to GitHub (main + the tag) the same day, even when it is only built and
