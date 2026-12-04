@@ -108,7 +108,7 @@ watched); not signed in, 401.
 |---|---|---|
 | Status (map, DX cluster, bands), Statistics, Waterfall with audio | yes | yes |
 | Settings and Log — in the menu and in the page's HTML | no (cut out on the server) | yes |
-| `GET /api/config`, `/api/log`, `/api/spotters`, `/api/skimsrv` (CW Skimmer's band keys from its SkimSrv.ini on this PC — never its [User]), `/api/update` (the running AppImage's path, the update state), `/api/redpitaya` (the managed board: its addresses, what it runs, the agent's status), `/api/goodcalls` (how many good calls the list and the file add, the database's size) | 403 | yes |
+| `GET /api/config`, `/api/log`, `/api/spotters`, `/api/skimsrv` (CW Skimmer's band keys from its SkimSrv.ini on this PC — never its [User]), `/api/update` (the running AppImage's path, the update state), `/api/redpitaya` (the managed board: its addresses, what it runs, the agent's status), `/api/goodcalls` (how many good calls the list and the file add, the database's size; `?text=1` the file itself, for the setup's export) | 403 | yes |
 | every `POST` (config, import, restart, rollback, DeepCW fetch, `/api/update`: check, install, back to the kept version; `/api/redpitaya`: connect, install, uninstall, inputs; `/api/phase`: a phased band's combiner mode, live — the waterfall's Φ, for decoding too; `/api/goodcalls`: the good-calls file's text, 8 MB at most, callsigns only taken, or remove=1) | 403 | yes |
 | `POST /api/visitor` (sign in with a call, sign out) | yes (same origin) | yes |
 | `POST /api/seat` (`leave=<id>`: a window closed, its seat given back — the page's beacon; only a seat of the same address and id, never one holding a waterfall socket) | yes (same origin, 256 B) | yes |

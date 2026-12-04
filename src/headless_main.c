@@ -2640,10 +2640,21 @@ static char *good_json(Hd *h) {
 }
 
 /* GET /api/goodcalls (managers): how many from the list, the file, and the
- * dictionary's size with them */
+ * dictionary's size with them; ?text=1 the file itself (the setup's export:
+ * {"text": "…"}, "" when there is none) */
 static char *web_goodcalls(GHashTable *q, SkimHdWebWho who, guint *st, const char **type,
                            gpointer user) {
-  (void)q; (void)who; (void)st; (void)type;
+  (void)who; (void)st; (void)type;
+  if (q && g_hash_table_lookup(q, "text")) {
+    char *p = good_file(), *text = NULL;
+    g_file_get_contents(p, &text, NULL, NULL);
+    char *j = skim_json_str(text && g_utf8_validate(text, -1, NULL) ? text : "");
+    char *b = g_strdup_printf("{\"text\":\"%s\"}", j);
+    g_free(j);
+    g_free(text);
+    g_free(p);
+    return b;
+  }
   return good_json(user);
 }
 
@@ -2681,7 +2692,7 @@ static char *web_goodcalls_post(GHashTable *form, guint *st, gpointer user) {
   g_free(p);
   if (err) {
     *st = SOUP_STATUS_BAD_REQUEST;
-    char *j = skim_json_str(err), *b = g_strdup_printf("{\"error\":%s}", j);
+    char *j = skim_json_str(err), *b = g_strdup_printf("{\"error\":\"%s\"}", j);
     g_free(j);
     g_free(err);
     return b;

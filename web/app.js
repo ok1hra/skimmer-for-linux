@@ -3205,19 +3205,73 @@ on('#set-restart', 'click', async () => {
   try { await post('api/restart', new URLSearchParams()); await waitRestart('Restart'); }
   catch (err) { $('#set-msg').textContent = err.message; }
 });
-// Export: the file on disk as it is (what a restart would run), named after
-// the day. Import: an exported file as the config — the skimmer keeps its own
-// [web] settings_from, checks the file with the start's parser and restarts.
+// Export (Dan, 2026-12-04: the whole setup): a tar of the config file on
+// disk as it is (what a restart would run), the page's picture (one
+// uploaded, not the block diagram) and the good-calls file, named after the
+// day. Import: such a tar, or a bare .ini as before — the picture and the
+// good calls first (each at once, as their own buttons), then the config:
+// the skimmer keeps its own [web] settings_from, checks the file with the
+// start's parser and restarts. What the tar lacks is left as it is here.
+const TAR_INI = 'headless.ini', TAR_PIC = 'banner.img', TAR_GOOD = 'good-calls.txt';
+function tarBuild(files) {                       // [{ name, data: Uint8Array }] → a ustar Blob
+  const enc = new TextEncoder(), parts = [];
+  const put = (h, off, len, s) => { const b = enc.encode(s); h.set(b.subarray(0, len), off); };
+  const oct = (n, len) => n.toString(8).padStart(len - 1, '0') + '\0';
+  for (const f of files) {
+    const h = new Uint8Array(512);
+    put(h, 0, 100, f.name);
+    put(h, 100, 8, '0000644\0');
+    put(h, 108, 8, oct(0, 8)); put(h, 116, 8, oct(0, 8));
+    put(h, 124, 12, oct(f.data.length, 12));
+    put(h, 136, 12, oct(Math.floor(Date.now() / 1000), 12));
+    h.fill(32, 148, 156);                        // the checksum counts its own field as spaces
+    h[156] = 48;                                 // '0': a file
+    put(h, 257, 6, 'ustar\0'); put(h, 263, 2, '00');
+    let sum = 0;
+    for (const x of h) sum += x;
+    put(h, 148, 8, sum.toString(8).padStart(6, '0') + '\0 ');
+    parts.push(h, f.data);
+    const pad = (512 - (f.data.length % 512)) % 512;
+    if (pad) parts.push(new Uint8Array(pad));
+  }
+  parts.push(new Uint8Array(1024));
+  return new Blob(parts, { type: 'application/x-tar' });
+}
+function tarRead(buf) {                          // ArrayBuffer → { name: Uint8Array }, null when no tar
+  const u = new Uint8Array(buf), dec = new TextDecoder(), out = {};
+  if (u.length < 512 || dec.decode(u.subarray(257, 262)) !== 'ustar') return null;
+  for (let o = 0; o + 512 <= u.length;) {
+    const h = u.subarray(o, o + 512);
+    if (h.every((x) => x === 0)) break;
+    const name = dec.decode(h.subarray(0, 100)).replace(/\0.*$/s, '').replace(/^.*\//, '');
+    const size = parseInt(dec.decode(h.subarray(124, 136)).replace(/\0.*$/s, '').trim() || '0', 8);
+    if (!(size >= 0) || o + 512 + size > u.length) throw new Error('a broken tar');
+    if (h[156] === 48 || h[156] === 0) out[name] = u.slice(o + 512, o + 512 + size);
+    o += 512 + Math.ceil(size / 512) * 512;
+  }
+  return out;
+}
 on('#set-export', 'click', async () => {
   try {
-    const c = await getJSON('api/config');
+    const enc = new TextEncoder(), c = await getJSON('api/config');
+    const files = [{ name: TAR_INI, data: enc.encode(c.ini) }];
+    const what = ['the config'];
+    if (banner.d && banner.d.own) {              // the uploaded picture (the diagram is built in)
+      const r = await fetch(`banner.img?v=${Number(banner.d.v) || 0}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`the picture: HTTP ${r.status}`);
+      files.push({ name: TAR_PIC, data: new Uint8Array(await r.arrayBuffer()) });
+      what.push('the picture');
+    }
+    const g = await getJSON('api/goodcalls?text=1');
+    if (g.text) { files.push({ name: TAR_GOOD, data: enc.encode(g.text) }); what.push('the good calls'); }
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([c.ini], { type: 'text/plain' }));
-    a.download = `headless-${new Date().toISOString().slice(0, 10)}.ini`;
+    a.href = URL.createObjectURL(tarBuild(files));
+    a.download = `ionospotter-setup-${new Date().toISOString().slice(0, 10)}.tar`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    $('#set-msg').textContent = `Exported: ${what.join(', ')}`;
   } catch (err) { $('#set-msg').textContent = `Not exported: ${err.message}`; }
 });
 on('#set-import', 'click', () => $('#set-import-file').click());
@@ -3226,12 +3280,30 @@ on('#set-import-file', 'change', async (e) => {
   e.target.value = '';
   if (!file || !cfg.data || !cfg.data.may_change) return;
   if (cfg.dirty && !confirm('Discard the unsaved changes in the form?')) return;
-  if (!confirm(`Use ${file.name} as the config and restart? The current file is kept as a backup ` +
-               '(Earlier configs), and [web] settings_from stays as it is on this machine.')) return;
+  let tar = null;
+  try { tar = tarRead(await file.arrayBuffer()); } catch (err) { $('#set-msg').textContent = `Not imported: ${err.message}`; return; }
+  if (tar && !tar[TAR_INI]) { $('#set-msg').textContent = `Not imported: no ${TAR_INI} in ${file.name}`; return; }
+  const also = tar ? [tar[TAR_PIC] && 'the page\'s picture', tar[TAR_GOOD] && 'the good-calls file'].filter(Boolean) : [];
+  if (!confirm(`Use ${file.name} as the config${also.length ? ` (and ${also.join(' and ')}, at once)` : ''} and restart? ` +
+               'The current file is kept as a backup (Earlier configs), and [web] settings_from stays as it is on this machine.')) return;
   try {
-    const text = await file.text();
+    if (tar && tar[TAR_GOOD]) {
+      try { goodShow(await post('api/goodcalls', new URLSearchParams({ text: new TextDecoder().decode(tar[TAR_GOOD]) }))); }
+      catch (err) { throw new Error(`the good calls: ${err.message}`); }
+    }
+    if (tar && tar[TAR_PIC]) {
+      const r = await fetch('api/banner', { method: 'POST', body: new Blob([tar[TAR_PIC]]) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(`the picture: ${j.error || `HTTP ${r.status}`}`);
+      banner.d = j;
+      bannerShow();
+    }
+    const text = tar ? new TextDecoder().decode(tar[TAR_INI]) : await file.text();
     const j = await post('api/config/import', new URLSearchParams({ ini: text }));
-    if (!j.changed) { $('#set-msg').textContent = 'the imported file is the config already'; return; }
+    if (!j.changed) {
+      $('#set-msg').textContent = `the imported file is the config already${also.length ? ` — ${also.join(' and ')} taken` : ''}`;
+      return;
+    }
     const port = /^\s*http_port\s*=\s*(\d+)/m.exec(text);   // the page may move with it
     await waitRestart('Imported', port && port[1] !== '0' ? port[1] : '8073');
   } catch (err) {
