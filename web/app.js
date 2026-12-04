@@ -4000,7 +4000,11 @@ function rpRender() {
       : d.connected ? 'connected' : '');
   stEl.classList.toggle('warn', mismatch && !d.error);
   const may = cfg.data && cfg.data.may_change;
-  $('#rp-pw').hidden = !d.need_password;
+  // Pavel Demin's image comes with root / changeme: filled in while asked for
+  // and empty, typed over when the board has another (Dan, 2026-12-04)
+  const pwEl = $('#rp-pw');
+  if (d.need_password && pwEl.hidden && !pwEl.value) pwEl.value = RP_PW_DEFAULT;
+  pwEl.hidden = !d.need_password;
   $('#rp-connect').disabled = !may || busy || !d.ssh;
   const supported = (b.hw || '').startsWith('STEM_122-16SDR') && b.pavel && b.xdevcfg;
   $('#rp-install').disabled = !may || busy || !d.connected || !supported || !d.agent_file;
@@ -4047,6 +4051,8 @@ async function rpAction(fields) {
   }
   rpRefresh();
 }
+const RP_PW_DEFAULT = 'changeme';             /* Pavel Demin's Alpine image's root password */
+on('#rp-pw', 'focus', (e) => { if (e.target.value === RP_PW_DEFAULT) e.target.select(); });
 on('#rp-connect', 'click', () => {
   const host = (($('[name="radio.host"]').value.split(',')[0] || '').split('@')[0] || '').trim();
   if (!host || host === 'auto') {

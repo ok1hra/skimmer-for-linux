@@ -214,7 +214,9 @@ library:
   the board does not know the key, the root password is asked for once:
   ssh's askpass is the skimmer itself, fed over a unix socket — never in
   argv, the environment or a file, never stored — and that one run appends
-  the key to `/root/.ssh/authorized_keys`.
+  the key to `/root/.ssh/authorized_keys`. The page fills the field with `changeme`
+  (Pavel Demin's image's default; Dan, 2026-12-04) — typed over when the
+  board has another; it is still sent once and never kept.
 - **Why no `lbu commit`.** The board runs from RAM; `lbu commit` would save
   the key, but also every other change pending in its /etc (rp-f08908 had
   some, `lbu status` 2026-11-25). Instead the install keeps the key on the
