@@ -171,9 +171,14 @@ here; what was done and why is in git.
   "CQCQCQDE", QSB split a weak station into two voices — since 2026-12-04
   (CW presets) a glued CQ run is a marker, voices 5 Hz / 15 dB, a turn
   spans 3 s: a 2.5-h 80/40 m recording, recall 59.4 → 70.7 (text 86.8, held
-  4.7 vs 9.2, bust 0 vs 7.1); CQWW recall 87.5, held 1.7, bust 0.3. Calls
-  outside MASTER.SCP are what it still misses there (EXTRACTOR.md "Off a
-  contest"); `SKIM_CALLEV_WHY=1` says why a call was not spotted. hra2 runs
+  4.7 vs 9.2, bust 0 vs 7.1); CQWW recall 87.5, held 1.7, bust 0.3. A quiet
+  band (2026-12-04, Dan; `qso` bits, CW only): under 25 of its spots in
+  5 min (CQWW ~70, off a contest 2–5) "CQSKCC" is a CQ, "<whom> DE <who>"
+  says who calls whom (who runs the frequency, else the one heard first),
+  and a non-SCP call needs P down to 0.60 (three clean reads, not four) in
+  two turns or named by its partner — the recording 70.7 → 79.9 (W 74.1),
+  held 5.1, bust 1.3; CQWW unchanged (EXTRACTOR.md "A quiet band");
+  `SKIM_CALLEV_WHY=1` says why a call was not spotted. hra2 runs
   `extractor=current` since 2026-12-03 until a build with this (which reads
   it as balanced). Its spot
   SNR is the word window's SNR in 500 Hz (`wsnr`, as the text path) since

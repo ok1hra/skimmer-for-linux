@@ -105,6 +105,7 @@ extractors, RBN the referee:
 | balanced before | 59.4 / 83.2 | 3.1 / 0.0 | 0.0 / 1.5 |
 | **balanced since 2026-12-04** | **70.7 / 78.7** | **4.7 / 0.0** | **0.0 / 1.5** |
 | … and a non-SCP call at P ≥ 0.70 (`tau`) | 77.6 / 75.9 | 3.4 / 0.0 | 3.5 / 1.5 |
+| **+ a quiet band's rules (`qso`, below)** | **79.9 / 74.1** | **5.1 / 0.0** | **1.3 / 1.5** |
 
 Why the calls were lost (`SKIM_CALLEV_WHY=1`: each call not spotted and the rule, each turn's tokens): a
 station calling CQ was never its frequency's owner. v4 glues a quick "CQ CQ CQ DE" into one word —
@@ -115,12 +116,45 @@ one or "DE" glued before a call is taken off it (`cq_glue`), voices 5 Hz / 15 dB
 2.5 / 8), a turn spans 3 s (`turn_gap`, was 1.5). CQWW, the whole contest (as above): recall 86.9 → 87.5 (W
 81.0 → 80.4), held 1.2 → 1.7, bust 0.2 → 0.3, the median spot 2 s → 1 s before W's.
 
-Left: calls outside MASTER.SCP. Off a contest many stations are not in it (DJ1DD, DL8RJ, HA5AEK, OZ1FJB), and
-the calibration fitted on CQWW gives a non-SCP call P 0.75–0.86 after 6–14 clean reads, under `tau` 0.95 —
-30 of the 71 stations balanced still misses on the recording. At 0.70 it catches 6 points more and busts 3.5 %
-there (CQWW: bust 0.3 → 0.7, held 1.7 → 2.2); not taken.
+What was still lost after that (45 stations, `SKIM_CALLEV_WHY`): 21 read but under `tau` — calls MASTER.SCP
+does not know (it is made of contest logs; a ragchewer is seldom in it); 18 never the frequency's owner —
+stations in a QSO ("DE ON7DQ GE DR MATS UR", "SQ6JAN SQ6JAN SQ6 AN K" after "CQ CQ CQ DE"); 6 never read by v4.
+A non-SCP call simply at P ≥ 0.70 caught 6 points and busted 3.5 % (CQWW: bust 0.3 → 0.7, held 1.7 → 2.2).
+
+### A quiet band (2026-12-04, Dan)
+
+"The lower proof tied to the band's spots of the last five minutes; who calls whom in a QSO; a delay is
+better than a call thrown away." The band's activity is the extractor's own spots in the last `q_win` (300 s):
+the recording's two bands had 2–5 (at most 13), CQWW 70 (10 % under 26). At `q_lo` (10) or fewer the band is
+quiet, at `q_hi` (25) or more it is a contest's and every rule is as it was; in between the proof slides; the
+first 300 s after a start count as busy (no count yet). On a quiet band (CW presets, `qso` bits; RTTY off):
+
+- `QSO_CQX`: a word starting with CQ is a marker — "CQSKCC", "CQDX", "CQCQPOTA" (v4 glues them).
+- `QSO_ONLY`: a turn of calls and the words that say nothing about who sends (K, KN, BK, AR, SK, PSE, DE, a
+  fragment of ≤ 3 characters — "SQ6 AN") counts as calls only, so it links to its voice's CQ before it.
+- `QSO_DE`, `QSO_PDE`: "<whom> DE <who>" (or "<whom> DE" closing the turn before) — who sends, whom it works.
+  Who runs this frequency of late: its own. Whom runs it: who called it — a caller, as "<call> 5NN". Neither
+  has: the one heard on the frequency 30 s earlier holds it ("ON5UK DE OZ7AEI" after ON5UK's CQs). No whom
+  named ("DE YO8DOH", "… ON5UK ON5UK" | "DE OZ7AEI K": the turn before names it) and another call ran the
+  track in the last 90 s: not its own. Undecided: the rules of before. Whom is "named by its partner".
+- `QSO_TAU`: a non-SCP call needs P ≥ `tau` − quiet × (`tau` − `tau_q` 0.60) — and was read in `q_turns` (2)
+  turns of its own or named by its partner. A clean non-SCP call has P 0.18 / 0.50 / 0.82 / 0.95 after 1 / 2 /
+  3 / 4 reads (its prior −3 against "each read its own string"): three reads instead of four. A call starting
+  with DE is not taken on it (rare on the air — Germany gives DE numbers to listeners; "DE03T" was "DE 03T").
+
+The recording: recall 70.7 → 79.9 (W 74.1 on the same stations), held 4.7 → 5.1, bust 0.0 → 1.3 — one station
+(H3GU for HA3GU: v4 lost the A, three turns alike) and EA3I, which RBN has and the referee does not pair. Of
+the 67 calls the lower proof let out, 65 are in RBN or W's CQ spots. CQWW, the whole contest: recall 87.5,
+held 1.7 (331 spots of 19949, was 330), bust 0.3, the median spot 1 s before W's — the contest bands stay
+busy. The `callev` gate's fixtures were regenerated (20 m CQWW: two calls a turn earlier, 177 → 181 spots;
+40 m: 70 → 89).
+
+Still missed there (40): v4 never read the call (EC1EE, HA3GU, T5ZZ…), calls read once or twice only, and a
+QSO's stations that never called CQ while we listened.
 
 ## Rejected
+- A quiet band's "DE <call>" as the sender's own, whoever it worked (2026-12-04): a station answering a CQ
+  says "ON5UK DE OZ7AEI" — held 3.5 → 11.4 % on the recording. Who calls whom (above) decides it.
 
 - **Text rules** (TRAILNAMED, a frequency owner from the text): 24 % held at best, a real station lost for
   every 3.6 callers.
@@ -198,10 +232,13 @@ balanced 25.9 %; held 22.5 / 27.9 / 2.4 %; busts 1 / 2 / 0 — the same picture 
 - Gate `callev`: synthetic scenes, and with `/var/tmp/skimmer-iq/callev/<hour>/` real band-hours byte for byte
   (CQWW 20 m 2026-11-28 19Z; 40 m off a contest 2026-12-03 18:23Z, 2.5 h).
 - `SKIM_CALLEV_WHY=1` (stderr): every turn (`turn <t> <Hz> v<voice> <kinds> | <tokens>`) and every call heard
-  but not spotted with its rule (`why <t> <call> own|busy|dom|once|unknown|best-nodict|near|runner|glued …`).
+  but not spotted with its rule (`why <t> <call> own|busy|dom|once|unknown|best-nodict|near|runner|glued …`;
+  `unknown <reads> <P×100>`); `qtau <turns> <named×1000 + P×100>` = let out on a quiet band's lower proof.
 - The off-contest recording and its scripts: `/mnt/sda/skimmer-noncontest-20261203` (IQ),
   `/var/tmp/extract/nc` on hra2 (`run.sh` replay + extractors, `score_nc.py` against RBN, `proxy.py`),
-  `/var/tmp/extract/evalknobs.sh NAME --knob …` + `scorefull.py full/NAME` for CQWW.
+  `qv.sh NAME --knob …` (both bands, with WHY), `bad.py NAME` (its held and busts);
+  `/var/tmp/extract/evalknobs.sh NAME --knob …` (or `BIN=… PRESET=… evalbin.sh NAME`) + `scorefull.py
+  full/NAME` for CQWW.
 - RTTY: `SKIM_DRTTY_WTAP=words.wtap` (replays: `SKIM_DRTTY_SYNC=1` is set) dumps DeepRTTY's words;
   `ionospotter-callev-replay --rtty` (or any dump of `"nc":33` words) runs the extractor on them, `--knob
   NAME=V` sets any of its knobs (`pcal0`…`pcal5` the calibration). The JARTS dumps, RBN's raw archive of

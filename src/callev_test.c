@@ -272,6 +272,62 @@ static void synthetic(const char *dir) {
   say(x, "OK1BR", t + 30, 400, -70);
   check(count(&got, "PA6Y") == 1, "CQ PA6Y read once, clearly: spotted at once");
   skim_callev_free(x);
+
+  /* a quiet band (no spots in the last 5 min, after the first 5): a QSO */
+  printf("=== a quiet band: \"OK1BR DE VE7AP\" after OK1BR's CQ — VE7AP called it\n");
+  g_ptr_array_set_size(got.calls, 0);
+  x = skim_callev_new(SKIM_CALLEV_BALANCED, on_spot, &got);
+  t = 5000.0;
+  say(x, "OK1BR", t, 400, -70);                /* the band's first word: the clock starts */
+  t += 400.0;
+  say(x, "CQ", t, 0, -60);
+  say(x, "CQ", t + 0.4, 0, -60);
+  say(x, "DE", t + 0.8, 0, -60);
+  say(x, "OK1BR", t + 1.2, 0, -60);
+  say(x, "OK1BR", t + 1.8, 0, -60);
+  say(x, "K", t + 2.4, 0, -60);
+  /* the caller nearly zero beat: another voice (3.9 Hz, 10 dB), yet one a
+   * CQ's own bare calls could come from (link_df 4, link_dl 12) */
+  say(x, "OK1BR", t + 5.0, 3.9, -50);
+  say(x, "DE", t + 5.5, 3.9, -50);
+  say(x, "VE7AP", t + 6.0, 3.9, -50);
+  say(x, "VE7AP", t + 6.6, 3.9, -50);
+  say(x, "K", t + 7.2, 3.9, -50);
+  say(x, "K5GN", t + 40, 400, -70);
+  check(count(&got, "OK1BR") == 1, "OK1BR, who called CQ: spotted");
+  check(count(&got, "VE7AP") == 0, "VE7AP, who answered it: never spotted");
+  skim_callev_free(x);
+
+  printf("=== a quiet band: \"CQ SKCC DE S59XYZ\", a call MASTER.SCP does not know\n");
+  g_ptr_array_set_size(got.calls, 0);
+  x = skim_callev_new(SKIM_CALLEV_BALANCED, on_spot, &got);
+  say(x, "OK1BR", 5000.0, 400, -70);
+  t = 5400.0;
+  for (int cyc = 0; cyc < 3; cyc++) {
+    const double c0 = t + 30.0 * cyc;
+    say(x, "CQSKCC", c0, 0, -60);
+    say(x, "DE", c0 + 0.6, 0, -60);
+    say(x, "S59XYZ", c0 + 1.0, 0, -60);
+    say(x, "K", c0 + 2.6, 0, -60);
+  }
+  say(x, "K5GN", t + 100, 400, -70);
+  check(count(&got, "S59XYZ") == 1, "S59XYZ, read clearly in three of its turns (P 0.82): spotted");
+  skim_callev_free(x);
+  /* the control: qso off (a contest's rules), the same words */
+  g_ptr_array_set_size(got.calls, 0);
+  x = skim_callev_new(SKIM_CALLEV_BALANCED, on_spot, &got);
+  skim_callev_set_knob(x, "qso", 0);
+  say(x, "OK1BR", 5000.0, 400, -70);
+  for (int cyc = 0; cyc < 3; cyc++) {
+    const double c0 = t + 30.0 * cyc;
+    say(x, "CQSKCC", c0, 0, -60);
+    say(x, "DE", c0 + 0.6, 0, -60);
+    say(x, "S59XYZ", c0 + 1.0, 0, -60);
+    say(x, "K", c0 + 2.6, 0, -60);
+  }
+  say(x, "K5GN", t + 100, 400, -70);
+  check(count(&got, "S59XYZ") == 0, "… with qso off (a contest band): not yet, P under 0.95");
+  skim_callev_free(x);
   g_ptr_array_unref(got.calls);
 }
 
