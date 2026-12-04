@@ -1174,7 +1174,8 @@ const Wf = (() => {
   }
   function connect() {
     if (!active || ws) return;
-    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${location.pathname.replace(/[^/]*$/, '')}ws/waterfall`;
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${location.pathname.replace(/[^/]*$/, '')}ws/waterfall` +
+      (typeof seat !== 'undefined' ? `?seat=${seat.id}` : '');
     ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
     netStatus('connecting…');
@@ -1222,6 +1223,13 @@ const Wf = (() => {
       ws = null;
       lat.sent.clear(); lat.rtt = null;
       if (!active) { netStatus(''); return; }
+      // no seat for this window ([access]): the page says why, and comes back
+      if (/^seat:/.test(e.reason || '') && typeof access !== 'undefined') {
+        netStatus('');
+        if (typeof status !== 'undefined' && status && status.access) accessShow({ ...status.access, why: e.reason.slice(5) });
+        else accessShow({ why: e.reason.slice(5) });
+        return;
+      }
       netStatus(e.reason ? `closed: ${e.reason}` : 'reconnecting…', true);
       retry = Math.min(retry + 1, 6);
       setTimeout(connect, 1000 * retry);

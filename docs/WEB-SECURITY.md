@@ -111,6 +111,7 @@ watched); not signed in, 401.
 | `GET /api/config`, `/api/log`, `/api/spotters`, `/api/skimsrv` (CW Skimmer's band keys from its SkimSrv.ini on this PC — never its [User]), `/api/update` (the running AppImage's path, the update state), `/api/redpitaya` (the managed board: its addresses, what it runs, the agent's status), `/api/goodcalls` (how many good calls the list and the file add, the database's size) | 403 | yes |
 | every `POST` (config, import, restart, rollback, DeepCW fetch, `/api/update`: check, install, back to the kept version; `/api/redpitaya`: connect, install, uninstall, inputs; `/api/phase`: a phased band's combiner mode, live — the waterfall's Φ, for decoding too; `/api/goodcalls`: the good-calls file's text, 8 MB at most, callsigns only taken, or remove=1) | 403 | yes |
 | `POST /api/visitor` (sign in with a call, sign out) | yes (same origin) | yes |
+| `POST /api/seat` (`leave=<id>`: a window closed, its seat given back — the page's beacon; only a seat of the same address and id, never one holding a waterfall socket) | yes (same origin, 256 B) | yes |
 | `GET /api/banner` (the page's words, `[page] banner_text`, and whether a picture is uploaded), `GET /banner.img` (that picture, else the built-in block diagram) | yes — before signing in too: the sign-in shows them | yes |
 | `POST /api/banner` (upload the page's picture: PNG, JPEG, WebP or GIF by its first bytes, never SVG — it could carry a script on this origin —, 4 MB at most; `?remove=1`) | 403 | yes |
 | `/api/visitors` (the visitors' log) | from outside: the last 24 h's calls, start and length only (signed in); from the LAN (free_from): whole | yes |
@@ -139,6 +140,22 @@ from another origin. At most 8 waterfall viewers and 4 listeners at once,
 ## What one client may hold
 
 (2026-12-03; `web.c`, `rbn_feed.c`, `discovery.c`)
+
+- **Seats** (`[access]`, 2026-12-04, Dan): a window of the page from
+  outside free_from (the manager and the LAN are never counted) holds a
+  seat — its id from the page (`X-Sk-Seat`, `?seat=` on the waterfall's
+  socket; letters, digits, `-`, `_`, 40 at most; none = one for the
+  address), counted under the address and a proxy's word. `per_ip` (1)
+  windows an address, `users` (20) in all, `max_min` (0 = no limit)
+  minutes each, `busy_min` (5) while every seat is taken and someone was
+  refused in the last 30 s — the oldest seat first, one at a time. A seat
+  not asked for 30 s is free; a socket keeps it. A refused window gets
+  429 `{"error":"seat","why":"ip"|"full"|"time",…}` (a socket closes with
+  `seat:<why>`) and the page explains why, with the project's link; a
+  seat whose time ran out is told so for an hour, the page comes back as
+  a new window on a click. 4096 seats at most. An id is the page's word
+  only: a client that makes up ids gets no more than per_ip from its
+  address — a proxy's word splits that, as for the waterfall's sockets.
 
 - **Bodies** are judged by their length before they are read (libsoup's
   early handler): `/api/visitor` 256 B, `/api/manager` 1 kB, `/api/banner`

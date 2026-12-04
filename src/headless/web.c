@@ -23,6 +23,16 @@
 #define BODY_MANAGER    1024
 #define BANNER_MAX      (4u << 20)
 
+/* The page's seats ([access], Dan 2026-12-04): a seat is one window of the
+ * page (its id from the page, X-Sk-Seat or ?seat=) of a client from
+ * outside; it lives while the page asks (every 2 s) or a waterfall socket
+ * of it is open. */
+#define SEAT_IDLE_S     30        /* not asked for this long: the seat is free  */
+#define SEAT_ID_MAX     40
+#define SEAT_WANT_S     30        /* refused as full this recently: someone waits */
+#define SEAT_CUT_KEEP_S 3600      /* a seat whose time ran out is told so this long */
+#define SEAT_MAX        4096
+
 typedef struct {
   GSocketConnection *c;
   char              *ip;
@@ -44,7 +54,18 @@ struct _SkimHdWeb {
   GPtrArray     *free_nets;            /* [visitors] free_from               */
   char          *banner_dir;           /* the page's picture: <dir>/banner.img */
   char          *banner_text;          /* [page] banner_text                 */
+  SkimHdWebAccess acc;                 /* [access]; all 0 = no seats kept     */
+  GHashTable    *seats;                /* "ipkey#id" → Seat                  */
+  GHashTable    *seat_cut;             /* "ipkey#id" → gint64 when its time ran out */
+  gint64         want_at;              /* the last refusal as full (seat clock) */
+  gint64         skew;                 /* the gate's hand on the seats' clock */
 };
+
+typedef struct {
+  char      *ipkey;
+  gint64     first, last;              /* seat clock, s                       */
+  GPtrArray *ws;                       /* its waterfall sockets (refs)        */
+} Seat;
 
 /* An IPv4 client on a dual-stack socket shows as ::ffff:a.b.c.d. */
 static GInetAddress *unmapped(GInetAddress *a) {
@@ -300,6 +321,178 @@ static gboolean may_see(SkimHdWeb *w, SoupServerMessage *msg, gboolean admin) {
 static void reply(SoupServerMessage *msg, guint status, const char *type, char *body);
 static void reply_error(SoupServerMessage *msg, guint status, const char *what);
 static const char *origin_refused(SoupServerMessage *msg);
+
+/* ---- the seats ([access]) ----------------------------------------------------------
+ * Who from outside may watch at once: per_ip windows from one address (a
+ * proxy's visitors by its word, as the waterfall's sockets), users in all,
+ * each at most max_min minutes (0 = no limit) — busy_min while the page is
+ * full and someone waits, the oldest seat first. A manager and a client at
+ * home (free_from) take no seat. A refused window gets 429
+ * {"error":"seat","why":"ip"|"full"|"time",…} and the page explains. */
+
+static gboolean seats_on(const SkimHdWeb *w) {
+  return w->acc.per_ip || w->acc.users || w->acc.max_min;
+}
+static gint64 seat_now(const SkimHdWeb *w) { return g_get_monotonic_time() / G_USEC_PER_SEC + w->skew; }
+
+static void seat_free(gpointer data) {
+  Seat *s = data;
+  g_free(s->ipkey);
+  g_ptr_array_unref(s->ws);
+  g_free(s);
+}
+
+/* the address a seat counts under: the client's, and a proxy's word */
+static char *seat_ipkey(SoupServerMessage *msg) {
+  char *a = remote_text(msg), *f = forwarded_for(msg);
+  char *k = g_strdup_printf("%s|%s", a, f ? f : "");
+  g_free(a);
+  g_free(f);
+  return k;
+}
+
+/* the window's id: letters, digits, - and _ only; none = one for the address */
+static char *seat_key(SoupServerMessage *msg, GHashTable *query, const char *ipkey) {
+  const char *id = soup_message_headers_get_one(soup_server_message_get_request_headers(msg), "X-Sk-Seat");
+  if (!id && query) { id = g_hash_table_lookup(query, "seat"); }
+  gboolean ok = id && id[0] && strlen(id) <= SEAT_ID_MAX;
+  for (const char *c = id; ok && *c; c++) { ok = g_ascii_isalnum(*c) || *c == '-' || *c == '_'; }
+  return g_strdup_printf("%s#%s", ipkey, ok ? id : "-");
+}
+
+/* its time is up: told so from now on, its sockets closed */
+static void seat_cut(SkimHdWeb *w, const char *key, gint64 now) {
+  Seat *s = g_hash_table_lookup(w->seats, key);
+  if (!s) { return; }
+  if (g_hash_table_size(w->seat_cut) > SEAT_MAX) { g_hash_table_remove_all(w->seat_cut); }
+  gint64 *t = g_new(gint64, 1);
+  *t = now;
+  g_hash_table_replace(w->seat_cut, g_strdup(key), t);
+  GPtrArray *ws = g_ptr_array_ref(s->ws);
+  g_hash_table_remove(w->seats, key);
+  for (guint i = 0; i < ws->len; i++) {
+    if (soup_websocket_connection_get_state(ws->pdata[i]) == SOUP_WEBSOCKET_STATE_OPEN) {
+      soup_websocket_connection_close(ws->pdata[i], SOUP_WEBSOCKET_CLOSE_POLICY_VIOLATION, "seat:time");
+    }
+  }
+  g_ptr_array_unref(ws);
+}
+
+static gint64 seat_limit_s(const SkimHdWeb *w, gboolean busy) {
+  const gint64 all = (gint64)w->acc.max_min * 60, b = (gint64)w->acc.busy_min * 60;
+  if (busy && b && (!all || b < all)) { return b; }
+  return all;
+}
+
+/* full, and someone was turned away a moment ago */
+static gboolean seats_busy(const SkimHdWeb *w, gint64 now) {
+  return w->acc.users && g_hash_table_size(w->seats) >= w->acc.users && w->want_at &&
+         now - w->want_at < SEAT_WANT_S;
+}
+
+/* Every second: idle seats go, a seat over its time is cut; full with
+ * someone waiting, the oldest seat over busy_min makes room. */
+static void seats_sweep(SkimHdWeb *w) {
+  if (!w->seats) { return; }
+  const gint64 now = seat_now(w);
+  const gint64 all = seat_limit_s(w, FALSE);
+  GPtrArray *cut = g_ptr_array_new_with_free_func(g_free);
+  const char *oldest = NULL;
+  gint64 oldest_t = G_MAXINT64;
+  GHashTableIter it;
+  gpointer k, v;
+  g_hash_table_iter_init(&it, w->seats);
+  while (g_hash_table_iter_next(&it, &k, &v)) {
+    Seat *s = v;
+    if (s->ws->len) { s->last = now; }
+    if (now - s->last >= SEAT_IDLE_S) {
+      g_hash_table_iter_remove(&it);
+    } else if (all && now - s->first >= all) {
+      g_ptr_array_add(cut, g_strdup(k));
+    } else if (s->first < oldest_t) {
+      oldest_t = s->first;
+      oldest = k;
+    }
+  }
+  const gint64 busy = seat_limit_s(w, TRUE);
+  if (oldest && busy && busy != all && seats_busy(w, now) && now - oldest_t >= busy) {
+    g_ptr_array_add(cut, g_strdup(oldest));
+  }
+  for (guint i = 0; i < cut->len; i++) { seat_cut(w, cut->pdata[i], now); }
+  g_ptr_array_unref(cut);
+  g_hash_table_iter_init(&it, w->seat_cut);
+  while (g_hash_table_iter_next(&it, &k, &v)) {
+    if (now - *(gint64 *)v >= SEAT_CUT_KEEP_S) { g_hash_table_iter_remove(&it); }
+  }
+}
+
+/* The window's seat, taken or kept: its key (free it), or NULL and *why. A
+ * client that takes none (a manager, at home, no limits) gets "" back. */
+static char *seat_take(SkimHdWeb *w, SoupServerMessage *msg, GHashTable *query, gboolean admin,
+                       const char **why) {
+  *why = NULL;
+  if (!seats_on(w) || client_local(w, msg, admin)) { return g_strdup(""); }
+  const gint64 now = seat_now(w);
+  char *ipkey = seat_ipkey(msg);
+  char *key = seat_key(msg, query, ipkey);
+  Seat *s = g_hash_table_lookup(w->seats, key);
+  if (!s && g_hash_table_contains(w->seat_cut, key)) {
+    *why = "time";
+  } else if (!s) {
+    guint mine = 0;
+    GHashTableIter it;
+    gpointer v;
+    g_hash_table_iter_init(&it, w->seats);
+    while (g_hash_table_iter_next(&it, NULL, &v)) { mine += strcmp(((Seat *)v)->ipkey, ipkey) == 0; }
+    const guint all = g_hash_table_size(w->seats);
+    if (w->acc.per_ip && mine >= w->acc.per_ip) {
+      *why = "ip";
+    } else if ((w->acc.users && all >= w->acc.users) || all >= SEAT_MAX) {
+      *why = "full";
+      w->want_at = now;
+    } else {
+      s = g_new0(Seat, 1);
+      s->ipkey = g_strdup(ipkey);
+      s->first = now;
+      s->ws = g_ptr_array_new_with_free_func(g_object_unref);
+      g_hash_table_replace(w->seats, g_strdup(key), s);
+    }
+  }
+  if (s) { s->last = now; }
+  g_free(ipkey);
+  if (*why) { g_clear_pointer(&key, g_free); }
+  return key;
+}
+
+/* 429 and what the page needs to explain it */
+static void seat_refuse(SkimHdWeb *w, SoupServerMessage *msg, const char *why) {
+  reply(msg, 429, "application/json",
+        g_strdup_printf("{\"error\":\"seat\",\"why\":\"%s\",\"per_ip\":%u,\"users\":%u,"
+                        "\"max_min\":%u,\"busy_min\":%u}", why, w->acc.per_ip, w->acc.users,
+                        w->acc.max_min, w->acc.busy_min));
+}
+
+/* POST /api/seat leave=<id>: the window closed (the page's beacon) */
+static void seat_leave(SkimHdWeb *w, SoupServerMessage *msg) {
+  GBytes *bytes = soup_message_body_flatten(soup_server_message_get_request_body(msg));
+  char *text = g_strndup(g_bytes_get_data(bytes, NULL), MIN(g_bytes_get_size(bytes), BODY_VISITOR));
+  g_bytes_unref(bytes);
+  GHashTable *form = text[0] ? soup_form_decode(text) : g_hash_table_new(g_str_hash, g_str_equal);
+  g_free(text);
+  const char *id = g_hash_table_lookup(form, "leave");
+  if (id && w->seats) {
+    GHashTable *q = g_hash_table_new(g_str_hash, g_str_equal);
+    g_hash_table_insert(q, (gpointer)"seat", (gpointer)id);
+    char *ipkey = seat_ipkey(msg), *key = seat_key(msg, q, ipkey);
+    Seat *s = g_hash_table_lookup(w->seats, key);
+    if (s && !s->ws->len) { g_hash_table_remove(w->seats, key); }
+    g_free(ipkey);
+    g_free(key);
+    g_hash_table_unref(q);
+  }
+  g_hash_table_unref(form);
+  reply(msg, SOUP_STATUS_OK, "application/json", g_strdup("{}"));
+}
 static gboolean rate_ok(GHashTable *t, const char *ip, guint limit);
 static GHashTable *signin_rate;          /* sign-ins a minute an address (10)  */
 
@@ -644,8 +837,9 @@ static void early(SoupServer *srv, SoupServerMessage *msg, const char *path, GHa
   } else if (enc != SOUP_ENCODING_CONTENT_LENGTH && enc != SOUP_ENCODING_NONE) {
     st = SOUP_STATUS_LENGTH_REQUIRED; why = "a body with its length only";
   } else {
-    const gboolean open = strcmp(path, "/api/visitor") == 0 || strcmp(path, "/api/manager") == 0;
-    const goffset max = strcmp(path, "/api/visitor") == 0 ? BODY_VISITOR
+    const gboolean open = strcmp(path, "/api/visitor") == 0 || strcmp(path, "/api/manager") == 0 ||
+                          strcmp(path, "/api/seat") == 0;
+    const goffset max = strcmp(path, "/api/visitor") == 0 || strcmp(path, "/api/seat") == 0 ? BODY_VISITOR
                       : strcmp(path, "/api/manager") == 0 ? BODY_MANAGER
                       : strcmp(path, "/api/banner") == 0  ? BANNER_MAX
                                                           : BODY_MAX;
@@ -734,6 +928,20 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
       reply_error(msg, SOUP_STATUS_UNAUTHORIZED, "login");
       return;
     }
+    /* the data and the visitors' list take a seat ([access]) */
+    if (strcmp(path, "/status.json") == 0 || strcmp(path, "/stats.json") == 0 ||
+        strcmp(path, "/api/spots") == 0 || strcmp(path, "/api/wspr") == 0 ||
+        strcmp(path, "/api/ft8") == 0 || strcmp(path, "/api/js8") == 0 || strcmp(path, "/api/jtty") == 0 ||
+        strcmp(path, "/api/voacap") == 0 || strcmp(path, "/api/phase") == 0 ||
+        strcmp(path, "/api/phase_hist") == 0) {
+      const char *why = NULL;
+      char *seat = seat_take(w, msg, query, admin, &why);
+      if (!seat) {
+        seat_refuse(w, msg, why);
+        return;
+      }
+      g_free(seat);
+    }
     SkimHdWebGet hook = strcmp(path, "/status.json") == 0 ? k->status
                       : strcmp(path, "/stats.json") == 0  ? k->stats
                       : strcmp(path, "/api/log") == 0     ? k->log
@@ -774,6 +982,14 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
   if (post && strcmp(path, "/api/banner") == 0) {
     const char *why = post_refused(w, msg);
     if (why) { reply_error(msg, SOUP_STATUS_FORBIDDEN, why); } else { banner_post(w, msg, query); }
+    return;
+  }
+  if (post && strcmp(path, "/api/seat") == 0) {
+    if (fetch_foreign(msg) || origin_refused(msg)) {
+      reply_error(msg, SOUP_STATUS_FORBIDDEN, "not for another site's page");
+    } else {
+      seat_leave(w, msg);
+    }
     return;
   }
   if (post && strcmp(path, "/api/visitor") == 0) {
@@ -881,6 +1097,7 @@ static gboolean conn_sweep(gpointer user) {
       g_socket_close(sock, NULL);
     }
   }
+  seats_sweep(w);
   return G_SOURCE_CONTINUE;
 }
 
@@ -957,6 +1174,27 @@ typedef struct {
   char      *ip;
 } WsSeat;
 
+/* a waterfall socket of a seat's window closed: the seat no longer holds it */
+typedef struct {
+  SkimHdWeb *w;
+  char      *key;
+} WsHold;
+static void ws_hold_closed(SoupWebsocketConnection *conn, gpointer data) {
+  WsHold *h = data;
+  Seat *s = h->key ? g_hash_table_lookup(h->w->seats, h->key) : NULL;
+  if (s) {
+    s->last = seat_now(h->w);
+    g_ptr_array_remove(s->ws, conn);
+  }
+  g_clear_pointer(&h->key, g_free);
+}
+static void ws_hold_destroy(gpointer data, GClosure *closure) {
+  (void)closure;
+  WsHold *h = data;
+  g_free(h->key);
+  g_free(h);
+}
+
 static void ws_seat_free(SoupWebsocketConnection *conn, gpointer data) {
   (void)conn;
   WsSeat *s = data;
@@ -1002,6 +1240,31 @@ static void ws_waterfall(SoupServer *srv, SoupServerMessage *msg, const char *pa
     char call[SKIM_VIS_CALL_MAX + 1];
     token = visitor_token(w, msg, call);
   }
+  /* its window's seat ([access]): held while the socket is open */
+  {
+    const char *why = NULL;
+    GUri *u = soup_server_message_get_uri(msg);
+    const char *qs = u ? g_uri_get_query(u) : NULL;
+    GHashTable *q = qs ? soup_form_decode(qs) : NULL;
+    char *seat = seat_take(w, msg, q, admin, &why);
+    if (q) { g_hash_table_unref(q); }
+    if (!seat) {
+      char *r = g_strdup_printf("seat:%s", why);
+      soup_websocket_connection_close(conn, SOUP_WEBSOCKET_CLOSE_POLICY_VIOLATION, r);
+      g_free(r);
+      g_free(token);
+      return;
+    }
+    Seat *s = seat[0] ? g_hash_table_lookup(w->seats, seat) : NULL;
+    if (s) {
+      g_ptr_array_add(s->ws, g_object_ref(conn));
+      WsHold *h = g_new0(WsHold, 1);
+      h->w = w;
+      h->key = g_strdup(seat);
+      g_signal_connect_data(conn, "closed", G_CALLBACK(ws_hold_closed), h, ws_hold_destroy, 0);
+    }
+    g_free(seat);
+  }
   /* the socket lives on: no longer cut at CONN_LIFE_S */
   char *key = conn_key(soup_server_message_get_remote_address(msg));
   Conn *cn = key ? g_hash_table_lookup(w->conns, key) : NULL;
@@ -1045,6 +1308,8 @@ SkimHdWeb *skim_hd_web_new(guint16 port, const char *const *settings_from,
   w->conns = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, conn_free);
   w->per_ip = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
   w->ws_ip = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  w->seats = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, seat_free);
+  w->seat_cut = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
   w->srv = soup_server_new("server-header", "ionospotter", NULL);
   soup_server_add_early_handler(w->srv, NULL, early, w, NULL);
   soup_server_add_handler(w->srv, NULL, handler, w, NULL);
@@ -1068,6 +1333,25 @@ SkimHdWeb *skim_hd_web_new(guint16 port, const char *const *settings_from,
 }
 
 void skim_hd_web_set_manager(SkimHdWeb *w, SkimHdManager *m) { w->mgr = m; }
+
+void skim_hd_web_set_access(SkimHdWeb *w, const SkimHdWebAccess *a) {
+  w->acc = *a;
+  if (!seats_on(w)) {
+    g_hash_table_remove_all(w->seats);
+    g_hash_table_remove_all(w->seat_cut);
+  }
+}
+
+void skim_hd_web_access_skew(SkimHdWeb *w, gint64 s) {
+  w->skew += s;
+  seats_sweep(w);
+}
+
+char *skim_hd_web_access_json(SkimHdWeb *w) {
+  return g_strdup_printf("{\"used\":%u,\"per_ip\":%u,\"users\":%u,\"max_min\":%u,\"busy_min\":%u,"
+                         "\"busy\":%s}", g_hash_table_size(w->seats), w->acc.per_ip, w->acc.users,
+                         w->acc.max_min, w->acc.busy_min, seats_busy(w, seat_now(w)) ? "true" : "false");
+}
 
 void skim_hd_web_set_visitors(SkimHdWeb *w, SkimHdVisitors *v, const char *const *free_from) {
   w->vis = v;
@@ -1101,5 +1385,7 @@ void skim_hd_web_free(SkimHdWeb *w) {
   g_hash_table_unref(w->conns);
   g_hash_table_unref(w->per_ip);
   g_hash_table_unref(w->ws_ip);
+  g_hash_table_unref(w->seats);
+  g_hash_table_unref(w->seat_cut);
   g_free(w);
 }

@@ -107,7 +107,20 @@
   <p>We are sorry — IonoSpotter cannot hear the bands right now, so there are no new spots. It keeps trying by
     itself, and this page comes back as soon as the receiver does.</p>
   <p class="mut small" id="offline-since"></p>
+  <p class="mut small own-link">IonoSpotter is free software — build your own: <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></p>
   <button type="button" id="offline-dismiss">show the page anyway</button>
+</div></div>
+<!-- a window refused ([access], Dan 2026-12-04): why, when it comes back, and how to have one's own -->
+<div id="access" hidden role="alertdialog" aria-labelledby="access-head"><div class="offline-card">
+  <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
+  <h2 id="access-head"></h2>
+  <p id="access-why"></p>
+  <p>IonoSpotter is not a cloud service: this page comes from one radio amateur's own PC and receiver, so it can
+    serve only a few visitors at a time.</p>
+  <p class="mut small" id="access-retry"></p>
+  <p class="own-link"><b>Build your own</b> — it is free software, a Red Pitaya and a Linux PC are all it needs:
+    <a href="https://github.com/ok1hra/ionospotter" target="_blank" rel="noopener">github.com/ok1hra/ionospotter</a></p>
+  <button type="button" id="access-back" hidden>Back to the page</button>
 </div></div>
 <div id="overlay" hidden><div><b id="overlay-text">Restarting…</b><p class="mut" id="overlay-sub"></p></div></div>
 <main>
@@ -716,6 +729,20 @@
             <label class="check"><input type="checkbox" name="visitors.login" data-default="true"> visitors from outside sign in with their callsign</label>
             <label class="wide">Free from <input name="visitors.free_from" placeholder="the private networks" spellcheck="false">
               <small>the addresses or networks (a.b.c.d/n, comma separated) that see the page without signing in; empty = the private networks (10/8, 172.16/12, 192.168/16, loopback, link-local). Through a proxy everyone signs in. The visits are in the Log tab.</small></label>
+          </fieldset>
+          <fieldset>
+            <legend>Access</legend>
+            <small>How many windows of this page visitors from outside may hold at once — the manager and the addresses
+              in Free from are never counted. A visitor turned away sees why, and the page tries again by itself.</small>
+            <label>From one address <input name="access.per_ip" inputmode="numeric" placeholder="1">
+              <small>windows (web page and waterfall stream) from one address; 0 = no limit</small></label>
+            <label>Visitors in all <input name="access.users" inputmode="numeric" placeholder="20">
+              <small>0 = no limit</small></label>
+            <label>A visit lasts <input name="access.max_min" inputmode="numeric" placeholder="0">
+              <small>minutes, 0 = as long as the visitor likes; then the window asks to be opened again</small></label>
+            <label>… while full <input name="access.busy_min" inputmode="numeric" placeholder="5">
+              <small>minutes a visit lasts while every place is taken and someone waits — the oldest visit goes first;
+                0 = no such limit</small></label>
           </fieldset>
         </div>
         <details class="adv more" id="lan">

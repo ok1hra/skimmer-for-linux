@@ -669,6 +669,17 @@ here; what was done and why is in git.
   PUBLIC / LOCAL / MANAGER in the GET hooks). `[feed] address` (host:port or
   a telnet/http(s) URL) is the feed's address in the header, for everyone.
   Rules: `docs/WEB-SECURITY.md`.
+- **Seats** (`[access]`, 2026-12-04, Dan; `web.c` seat_*, Settings → Network
+  → Access): a window of the page from outside free_from (never a manager
+  or the LAN) holds a seat — its id sent by app.js's wrapped `fetch`
+  (`X-Sk-Seat`, sessionStorage `skseat`) and `?seat=` on the waterfall's
+  socket; `per_ip` 1, `users` 20, `max_min` 0 (= no limit), `busy_min` 5
+  while full and someone was refused (the oldest first); idle 30 s = free,
+  `POST /api/seat leave=` (pagehide beacon). Refused: 429 `seat` + why
+  (ip/full/time) → the `#access` card (why, the GitHub link, retry every
+  15 s; "time" comes back as a new window on a click); status.json
+  `access`. Gate `visitors` (its seats part, the clock moved by
+  `skim_hd_web_access_skew`).
 - **Adaptive RTTY** (`[decode] rtty_adaptive`, default off;
   `src/headless/governor.c`): the RTTY decoders are on at each full UTC
   hour and at start for `rtty_adaptive_minutes` (2); more than

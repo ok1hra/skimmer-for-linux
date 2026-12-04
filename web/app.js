@@ -10,6 +10,34 @@ const $ = (sel) => document.querySelector(sel);
 const on = (sel, ev, fn, o) => { const e = document.querySelector(sel); if (e) e.addEventListener(ev, fn, o); };
 const esc = (s) => String(s).replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// ---- this window's seat ([access], Dan 2026-12-04) -------------------------------
+// Each window of the page has its own id (kept over a reload, sessionStorage)
+// and sends it with every request to this server: a visitor from outside
+// holds a seat with it, the waterfall's socket too (?seat=). Closing the
+// window gives the seat back at once (a beacon).
+const seat = { id: '' };
+seat.fresh = () => {
+  const b = new Uint8Array(12);
+  try { crypto.getRandomValues(b); } catch (e) { for (let i = 0; i < b.length; i++) b[i] = Math.random() * 256; }
+  seat.id = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  try { sessionStorage.setItem('skseat', seat.id); } catch (e) { /* private */ }
+};
+try { seat.id = sessionStorage.getItem('skseat') || ''; } catch (e) { /* private */ }
+if (!/^[0-9a-f]{24}$/.test(seat.id)) seat.fresh();
+{
+  const f0 = window.fetch.bind(window);
+  window.fetch = (url, o = {}) => {
+    if (typeof url === 'string' && !/^[a-z]+:/i.test(url)) {
+      const h = new Headers(o.headers || {});
+      h.set('X-Sk-Seat', seat.id);
+      o = { ...o, headers: h };
+    }
+    return f0(url, o);
+  };
+}
+window.addEventListener('pagehide', () => {
+  try { navigator.sendBeacon('api/seat', new URLSearchParams({ leave: seat.id })); } catch (e) { /* none */ }
+});
 const fmt = (v, d = 0) => (v === undefined || v === null || Number.isNaN(v)) ? '–'
   : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -29,6 +57,11 @@ async function getJSON(url) {
     visitor.call = null;
     showVisitor();
     throw new Error('sign in first');
+  }
+  if (r.status === 429) {                                     // no seat for this window ([access])
+    let j = {};
+    try { j = await r.json(); } catch (e) { /* none */ }
+    if (j.error === 'seat') { accessShow(j); throw new Error('no seat'); }
   }
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return r.json();
@@ -3357,18 +3390,64 @@ function renderVisitors(v) {
   }
 })();
 
+// ---- a window refused ([access], Dan 2026-12-04) ---------------------------------
+// One window an address, so many visitors in all, so long a visit: a window
+// turned away sees why over the page's picture, with the way to an
+// IonoSpotter of one's own. Refused as full or as a second window it tries
+// again every 15 s by itself; a visit whose time is up comes back on a click
+// (as a new window). Once it has its seat again, the card goes.
+const access = { on: false, why: '', next: 0 };
+function accessShow(j) {
+  const was = access.on;
+  access.on = true;
+  access.why = j.why;
+  access.next = j.why === 'time' ? Infinity : Date.now() + 15000;
+  const mins = (m) => `${m} minute${m === 1 ? '' : 's'}`;
+  const head = { ip: 'This page is already open from your address',
+    full: 'All places are taken', time: 'Your visit has ended' }[j.why] || 'Not now';
+  const why = {
+    ip: `Each address may have ${j.per_ip === 1 ? 'one window' : `${j.per_ip} windows`} of this page open at a time —
+      the web page or its waterfall stream. Close the other window or tab, and this one comes in by itself.`,
+    full: `${j.users} visitors are watching right now, as many as this spotter takes.` +
+      (j.busy_min ? ` While every place is taken, a visit lasts at most ${mins(j.busy_min)} — the oldest goes first,
+      so a place frees soon.` : ''),
+    time: (j.max_min ? `A visit here lasts at most ${mins(j.max_min)}` : 'A visit here is short while the spotter is full') +
+      (j.busy_min && j.users ? ` (${mins(j.busy_min)} while every place is taken and someone waits)` : '') +
+      ', so that others get their turn too.',
+  }[j.why] || '';
+  $('#access-head').textContent = head;
+  $('#access-why').textContent = why;
+  $('#access-retry').textContent = j.why === 'time' ? '' : 'This page tries again every 15 seconds.';
+  $('#access-back').hidden = j.why !== 'time';
+  $('#access').hidden = false;
+  if (!was && typeof Wf !== 'undefined' && tab === 'waterfall') Wf.leave();
+}
+function accessHide() {
+  if (!access.on) return;
+  access.on = false;
+  $('#access').hidden = true;
+  if (tab === 'waterfall' && typeof Wf !== 'undefined') Wf.enter();
+}
+on('#access-back', 'click', () => {             // a new window: a new seat, if one is free
+  seat.fresh();
+  access.next = 0;
+  poll();
+});
+
 // ---- the loop --------------------------------------------------------------------
 async function poll() {
   if (visitor.need) return;                     // nothing until the visitor signs in
+  if (access.on && Date.now() < access.next) return;
   try {
     await tabs.status.refresh();
+    accessHide();
     offline.fails = 0;
     offlineShow(status.offline || null);
     checkRollback(status);
     hintsMaybe();
     if (tab !== 'status' && tabs[tab] && tabs[tab].refresh) await tabs[tab].refresh();
   } catch (e) {
-    if (visitor.need) return;
+    if (visitor.need || access.on) return;
     $('#radio .dot').className = 'dot bad';
     $('#radio-text').textContent = `no answer from IonoSpotter (${e.message})`;
     // three polls (6 s) without an answer, and no restart the page asked for

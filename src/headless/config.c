@@ -140,6 +140,11 @@ static const char DEFAULT_CONFIG[] =
   "# waterfall) in ~/.local/state/ionospotter/visitors.tsv, the refused\n"
   "# sign-ins in visitors-failed.tsv. free_from empty = the private networks\n"
   "login=true\nfree_from=\n"
+  "\n[access]\n# how many windows of the page visitors from outside free_from may\n"
+  "# hold (a manager and the LAN are not counted): per_ip from one address,\n"
+  "# users in all, each for max_min minutes (0 = no limit) — busy_min while\n"
+  "# all are taken and someone waits (the oldest goes first). 0 = no limit\n"
+  "per_ip=1\nusers=20\nmax_min=0\nbusy_min=5\n"
   "\n[cpu]\n# the CPU's turbo (on / off) and its top frequency (max_mhz; 0 = the CPU's\n"
   "# own) — set at each start, left so; empty = left as they are. A hot PC\n"
   "# decodes as well a little slower. The switches are root's: once, as root,\n"
@@ -1678,6 +1683,20 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     h->visitors_free = (char **)g_ptr_array_free(fl, FALSE);
     if (!fok) { return FALSE; }
   }
+  {
+    /* [access]: windows of the page from outside (web.h) */
+    double pi = 1, us = 20, mm = 0, bm = 5;
+    if (!opt_num(kf, "access", "per_ip", 1, 0, 100, TRUE, &pi, path, error) ||
+        !opt_num(kf, "access", "users", 20, 0, 1000, TRUE, &us, path, error) ||
+        !opt_num(kf, "access", "max_min", 0, 0, 10080, TRUE, &mm, path, error) ||
+        !opt_num(kf, "access", "busy_min", 5, 0, 10080, TRUE, &bm, path, error)) {
+      return FALSE;
+    }
+    h->access_per_ip = (guint)pi;
+    h->access_users = (guint)us;
+    h->access_max_min = (guint)mm;
+    h->access_busy_min = (guint)bm;
+  }
 
   /* [record]: on with enabled=true (2026-12-02, Dan: "jak se zapíná? není
    * to zřejmé"); a config without the key records while bands names any */
@@ -2076,7 +2095,8 @@ const char *const SKIM_HD_EDITABLE[] = {
   "peers.hosts", "hub.name", "hub.port", "station.locator",
   "status.console_s", "status.http_port",
   "record.enabled", "record.bands", "record.minutes", "record.dir", "record.start_utc",
-  "archive.dir", "visitors.login", "visitors.free_from", "cpu.turbo", "cpu.max_mhz",
+  "archive.dir", "visitors.login", "visitors.free_from",
+  "access.per_ip", "access.users", "access.max_min", "access.busy_min", "cpu.turbo", "cpu.max_mhz",
   "voacap.enabled", "voacap.power_w", "voacap.gain_dbi", "voacap.noise", "voacap.min_angle", "voacap.req_snr",
   "voacap.ssn",
   "thermal.enabled", "thermal.limit_c", "thermal.average_min",

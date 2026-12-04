@@ -10,6 +10,10 @@
  * from elsewhere refused, a good call's cookie opens the data, a forged
  * one does not; free_from with loopback opens it again — but not through a
  * proxy.
+ * The seats ([access]): one window an address, a second refused (ip), the
+ * page full (full), the oldest window over busy_min cut while someone
+ * waits (time) and the waiting one let in, a window given back (leave),
+ * max_min for everyone, the LAN never counted.
  *
  * Part of IonoSpotter. GPL-3.0-or-later.
  */
@@ -297,6 +301,148 @@ static gpointer client(gpointer data) {
   return NULL;
 }
 
+/* ---- the seats ([access]) ------------------------------------------------------ */
+
+/* the seats' clock moved on, on the main loop (the server's thread) */
+typedef struct { gint64 s; gboolean done; GMutex m; GCond c; } Skew;
+static gboolean skew_idle(gpointer data) {
+  Skew *k = data;
+  skim_hd_web_access_skew(web, k->s);
+  g_mutex_lock(&k->m);
+  k->done = TRUE;
+  g_cond_signal(&k->c);
+  g_mutex_unlock(&k->m);
+  return G_SOURCE_REMOVE;
+}
+static void skew(gint64 s) {
+  Skew k = { .s = s };
+  g_mutex_init(&k.m);
+  g_cond_init(&k.c);
+  g_idle_add(skew_idle, &k);
+  g_mutex_lock(&k.m);
+  while (!k.done) { g_cond_wait(&k.c, &k.m); }
+  g_mutex_unlock(&k.m);
+  g_mutex_clear(&k.m);
+  g_cond_clear(&k.c);
+}
+typedef struct { SkimHdWebAccess a; gboolean done; GMutex m; GCond c; } SetAcc;
+static gboolean setacc_idle(gpointer data) {
+  SetAcc *k = data;
+  skim_hd_web_set_access(web, &k->a);
+  g_mutex_lock(&k->m);
+  k->done = TRUE;
+  g_cond_signal(&k->c);
+  g_mutex_unlock(&k->m);
+  return G_SOURCE_REMOVE;
+}
+static void set_access(guint per_ip, guint users, guint max_min, guint busy_min) {
+  SetAcc k = { .a = { per_ip, users, max_min, busy_min } };
+  g_mutex_init(&k.m);
+  g_cond_init(&k.c);
+  g_idle_add(setacc_idle, &k);
+  g_mutex_lock(&k.m);
+  while (!k.done) { g_cond_wait(&k.c, &k.m); }
+  g_mutex_unlock(&k.m);
+  g_mutex_clear(&k.m);
+  g_cond_clear(&k.c);
+}
+
+/* /status.json as window `seat` from address `ip` (a proxy's word): the code, and why if 429 */
+static int as(const char *seat, const char *ip, char *why, gsize n) {
+  char *h = g_strdup_printf("X-Sk-Seat: %s\r\nX-Forwarded-For: %s\r\n", seat, ip);
+  char *body = NULL;
+  const int code = http("GET", "/status.json", h, NULL, &body, NULL);
+  g_free(h);
+  if (why) {
+    why[0] = '\0';
+    const char *w = body ? strstr(body, "\"why\":\"") : NULL;
+    if (w) { g_strlcpy(why, w + 7, MIN(n, strcspn(w + 7, "\"") + 1)); }
+  }
+  g_free(body);
+  return code;
+}
+
+static gpointer seat_client(gpointer data) {
+  (void)data;
+  char why[16];
+  set_access(1, 2, 0, 5);
+  check("[access] 1 an address, 2 in all: window a from .1 gets the data",
+        as("a", "198.51.100.1", NULL, 0) == 200);
+  check("… window b from the same address: 429 ip",
+        as("b", "198.51.100.1", why, sizeof why) == 429 && strcmp(why, "ip") == 0);
+  check("… window a again: 200", as("a", "198.51.100.1", NULL, 0) == 200);
+  check("… window c from .2: 200 (two in all)", as("c", "198.51.100.2", NULL, 0) == 200);
+  check("… window d from .3: 429 full",
+        as("d", "198.51.100.3", why, sizeof why) == 429 && strcmp(why, "full") == 0);
+  /* 20 s steps, every window asking: after 5 min the oldest makes room */
+  int d_in = -1, a_cut = 0, c_cut = 0;
+  for (int step = 1; step <= 18 && d_in < 0; step++) {
+    skew(20);
+    a_cut |= as("a", "198.51.100.1", why, sizeof why) == 429 && strcmp(why, "time") == 0;
+    c_cut |= as("c", "198.51.100.2", why, sizeof why) == 429 && strcmp(why, "time") == 0;
+    if (as("d", "198.51.100.3", NULL, 0) == 200) { d_in = step * 20; }
+  }
+  check("full and d waiting: after busy_min (5 min) one window's time is up, d gets in",
+        d_in >= 300 && d_in <= 340 && (a_cut ^ c_cut));
+  check("… the other window stays", a_cut ? as("c", "198.51.100.2", NULL, 0) == 200
+                                          : as("a", "198.51.100.1", NULL, 0) == 200);
+  char *orig = g_strdup_printf("Origin: http://127.0.0.1:%u\r\nX-Forwarded-For: %s\r\n", srv.port,
+                               a_cut ? "198.51.100.2" : "198.51.100.1");
+  check("POST /api/seat leave=: the window given back",
+        http("POST", "/api/seat", orig, a_cut ? "leave=c" : "leave=a", NULL, NULL) == 200);
+  g_free(orig);
+  check("… window e from .4 gets its place", as("e", "198.51.100.4", NULL, 0) == 200);
+  check("… a window from another site may not give one back",
+        http("POST", "/api/seat", "Origin: http://evil.example\r\nX-Forwarded-For: 198.51.100.4\r\n",
+             "leave=e", NULL, NULL) == 403);
+  check("… a window not asking for 30 s is free again",
+        (skew(31), as("f", "198.51.100.5", NULL, 0) == 200));
+  set_access(0, 0, 1, 0);
+  check("max_min 1: window g gets in", as("g", "198.51.100.6", NULL, 0) == 200);
+  skew(25); as("g", "198.51.100.6", NULL, 0);
+  skew(25); as("g", "198.51.100.6", NULL, 0);
+  skew(15);
+  check("… a minute later its time is up",
+        as("g", "198.51.100.6", why, sizeof why) == 429 && strcmp(why, "time") == 0);
+  check("… a new window of it may come back", as("g2", "198.51.100.6", NULL, 0) == 200);
+  set_access(1, 1, 0, 5);
+  check("the LAN takes no seat (free_from)", (skim_hd_web_set_visitors(web, NULL, LO),
+        as("h", "198.51.100.7", why, sizeof why) == 429) &&
+        http("GET", "/status.json", "X-Sk-Seat: x\r\n", NULL, NULL, NULL) == 200 &&
+        http("GET", "/status.json", "X-Sk-Seat: y\r\n", NULL, NULL, NULL) == 200);
+  set_access(0, 0, 0, 0);
+  check("[access] all 0: no limit", as("i", "198.51.100.7", NULL, 0) == 200 &&
+        as("j", "198.51.100.7", NULL, 0) == 200);
+  g_main_loop_quit(srv.loop);
+  return NULL;
+}
+
+static void seats(void) {
+  printf("the seats ([access])\n");
+  const SkimHdWebHooks hooks = { .status = hook_status };
+  static const char *const MGR[] = { "10.98.0.1", NULL };
+  web = NULL;
+  for (int tries = 0; tries < 20 && !web; tries++) {
+    srv.port = (guint16)(30000 + g_random_int_range(0, 20000));
+    web = skim_hd_web_new(srv.port, MGR, &hooks, NULL);
+  }
+  if (!web) {
+    check("a port for the server", FALSE);
+    return;
+  }
+  skim_hd_web_set_visitors(web, NULL, NOT_LO);     /* no sign-in; loopback from outside */
+  srv.loop = g_main_loop_new(NULL, FALSE);
+  GThread *t = g_thread_new("client", seat_client, NULL);
+  g_main_loop_run(srv.loop);
+  g_thread_join(t);
+  g_main_loop_unref(srv.loop);
+  char *aj = skim_hd_web_access_json(web);
+  check("status.json's access: the limits", strstr(aj, "\"per_ip\":0") && strstr(aj, "\"used\":"));
+  g_free(aj);
+  skim_hd_web_free(web);
+  web = NULL;
+}
+
 static void gate(const char *dir) {
   printf("the sign-in gate\n");
   gvis = skim_hd_visitors_new(dir, NULL);
@@ -331,6 +477,7 @@ int main(void) {
   tokens(d1, d2);
   visits(d3);
   gate(d4);
+  seats();
   char *rm = g_strdup_printf("rm -rf '%s' '%s' '%s' '%s'", d1, d2, d3, d4);
   if (system(rm) != 0) { /* left in /tmp */ }
   g_free(rm);

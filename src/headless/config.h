@@ -85,6 +85,10 @@
  *            free_from (default the private networks, loopback, link-local)
  *            or through a proxy sign in with their callsign; the visits and
  *            the refused sign-ins are logged (visitors.h)
+ *   [access] per_ip (1), users (20), max_min (0 = no limit), busy_min (5):
+ *            windows of the page from outside free_from (a manager and the
+ *            LAN are not counted) — from one address, in all, minutes each,
+ *            minutes each while it is full and someone waits (web.h)
  *   [thermal] enabled (default false), limit_c (40–110 °C; empty = the CPU
  *            sensor's critical temperature − 15 °C, else 80), average_min
  *            (5), restore_margin_c (3), probe_every_min (30; 0 = never),
@@ -356,6 +360,11 @@ typedef struct {
   /* [visitors] (visitors.h) */
   gboolean         visitors_login;    /* outside free_from: sign in first    */
   char           **visitors_free;     /* NULL-terminated, never empty        */
+  /* [access] (web.h SkimHdWebAccess): windows of the page from outside */
+  guint            access_per_ip;     /* from one address (1; 0 = no limit)  */
+  guint            access_users;      /* in all (20; 0 = no limit)           */
+  guint            access_max_min;    /* minutes a window lasts (0 = always) */
+  guint            access_busy_min;   /* … while full and someone waits (5)  */
   /* [cpu] (cpu_ctl.h): set at the start, nothing put back */
   int              cpu_turbo;         /* -1 leave as it is, 0 off, 1 on       */
   int              cpu_max_mhz;       /* -1 leave, 0 the CPU's own top, MHz   */

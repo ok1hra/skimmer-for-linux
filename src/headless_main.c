@@ -260,6 +260,7 @@ typedef struct {
   SkimHdGovernor *gov_fpga;    /* [thermal] fpga_limit_c: the same guard on the
                                 * Red Pitaya's FPGA °C (its own instance)     */
   SkimHdVisitors *vis;         /* [visitors]: sign-in and the visitors' log   */
+  SkimHdWeb      *web;         /* the page (its seats: [access])               */
   SkimHdManager  *mgr;         /* the manager's password (manager.h)          */
   SkimHdArchive *archive;      /* [archive]: every spot, a file a day; NULL   */
   SkimHdWaterfall *wf;         /* the page's waterfall (idle while unwatched) */
@@ -2108,6 +2109,15 @@ static char *web_status(GHashTable *q, SkimHdWebWho who, guint *st, const char *
     char *ja = skim_json_str(h->cfg.feed_address);
     char *with = g_strdup_printf("{\"feed_address\":\"%s\",%s", ja, body + 1);
     g_free(ja);
+    g_free(body);
+    body = with;
+  }
+  /* [access]: the seats taken and the limits, for everyone (the page says
+   * how full it is, and why a window was refused) */
+  if (h->web && body[0] == '{') {
+    char *aj = skim_hd_web_access_json(h->web);
+    char *with = g_strdup_printf("{\"access\":%s%s%s", aj, body[1] == '}' ? "" : ",", body + 1);
+    g_free(aj);
     g_free(body);
     body = with;
   }
@@ -4628,6 +4638,13 @@ int main(int argc, char **argv) {
       }
       /* free_from also says who is at home (sees CPU, temperature, lost) */
       skim_hd_web_set_visitors(web, h->vis, (const char *const *)c->visitors_free);
+      /* [access]: windows of the page from outside */
+      const SkimHdWebAccess acc = { c->access_per_ip, c->access_users, c->access_max_min,
+                                    c->access_busy_min };
+      skim_hd_web_set_access(web, &acc);
+      h->web = web;
+      g_message("access: from outside %u window(s) an address, %u in all, %u min each%s (%u min while full)",
+                acc.per_ip, acc.users, acc.max_min, acc.max_min ? "" : " = no limit", acc.busy_min);
       /* the manager: an address in settings_from AND the password */
       char *mdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
       h->mgr = skim_hd_manager_new(mdir, &err);
@@ -4711,6 +4728,7 @@ int main(int argc, char **argv) {
 
   /* Teardown: the radio first (stop — only if the stream is still ours),
    * then the engines, then the feed they spot into. */
+  h->web = NULL;
   g_clear_pointer(&web, skim_hd_web_free);
   g_clear_pointer(&h->rp, skim_hd_rp_free);     /* a job in flight is cancelled */
   g_clear_pointer(&h->ppm, skim_ppm_rbn_free);

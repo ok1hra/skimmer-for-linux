@@ -889,6 +889,14 @@ newly opened page starts on Status. It needs no internet; the JSON behind it is 
 `/stats.json`, `/api/log` and `/api/config` (and `POST /api/deepcw`, the
 model fetch).
 
+**Access** (Settings → Network → Access, `[access]`): how many windows of
+the page visitors from outside may hold — one an address and twenty in all
+by default, a visit as long as the visitor likes, but five minutes once
+every place is taken and someone waits (the oldest visit goes first). The
+manager and the LAN (`[visitors] free_from`) are never counted. A window
+turned away says why, and that anyone can run their own IonoSpotter, and
+tries again by itself; status.json `access` says how many places are taken.
+
 ### Settings and the manager's password
 
 Settings and Log are for the manager only: until you sign in they are not
