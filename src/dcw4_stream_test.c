@@ -18,6 +18,7 @@
 #include "engine/dcw4_callread.h"
 #include "engine/dcw4_kernel.h"
 #include "engine/dcw4_stitch.h"
+#include "engine/callev.h"
 #include "engine/decode_cw_v4.h"
 
 #include <glib/gstdio.h>
@@ -255,6 +256,50 @@ static float *baseband(const gboolean *key, guint n, double rate, double off_hz,
 }
 
 typedef struct { GString *text, *aux; guint events, ops; double off_worst, wpm; } Out;
+
+/* The words' own speed (the evidence extractor's, callev.h): text keyed at
+ * wpm with a slow fade down to `fade` of its level, decoded with the words
+ * on — every word's dit of the call, as WPM: the worst, and how many. */
+static guint word_speeds(const SkimDecodeBackend *be, double wpm, double fade, const char *text,
+                         const char *call, double *lo, double *hi) {
+  const double rate = 250.0;
+  const guint n = (guint)(60 * rate);
+  gboolean *key = g_new(gboolean, n);
+  keying(key, n, rate, wpm, 2.0, text);
+  float *iq = baseband(key, n, rate, 30.0, 6.0);
+  /* the station's level swings with a 0.7 s period: the keying crosses any
+   * one threshold in pieces, as a fading station's does */
+  double env = 0;
+  for (guint i = 0; i < n; i++) {
+    env += ((key[i] ? 1.0 : 0.0) - env) * 0.35;
+    const double g = 1.0 - (1.0 - fade) * (0.5 + 0.5 * sin(2.0 * G_PI * i / rate / 0.7));
+    const double ph = 2.0 * G_PI * 30.0 * i / rate, a = 6.0 * env * (g - 1.0);
+    iq[2 * i] += (float)(a * cos(ph));
+    iq[2 * i + 1] += (float)(a * sin(ph));
+  }
+  gpointer ch = be->channel_new(rate);
+  guint got = 0;
+  *lo = 1e9;
+  *hi = 0;
+  for (guint i = 0; i < n + 50 * 64; i += 64) {
+    SkimDecode d;
+    const gboolean tail = i >= n;
+    if (!be->process(ch, tail ? NULL : iq + 2 * (gsize)i, tail ? 0 : MIN(64u, n - i), &d) || !d.word_id) { continue; }
+    SkimCallevWord *w = skim_decode_cw_v4_take_word(d.word_id);
+    if (!w) { continue; }
+    if (strcmp(w->text, call) == 0 && isfinite(w->dit) && w->dit > 0) {
+      const double v = 1200.0 / w->dit;
+      *lo = MIN(*lo, v);
+      *hi = MAX(*hi, v);
+      got++;
+    }
+    skim_callev_word_free(w);
+  }
+  be->channel_free(ch);
+  g_free(iq);
+  g_free(key);
+  return got;
+}
 
 static void feed(const SkimDecodeBackend *be, gpointer ch, const float *iq, guint n, Out *o) {
   for (guint i = 0; i < n; i += 64) {
@@ -531,6 +576,27 @@ int main(void) {
     g_string_free(o.text, TRUE); g_string_free(o.aux, TRUE);
     g_string_free(o2.text, TRUE); g_string_free(o2.aux, TRUE);
     g_string_free(o3.text, TRUE); g_string_free(o3.aux, TRUE);
+  }
+
+  /* ---- the words' speed */
+  printf("[C] a word's speed, from its text over its length\n");
+  {
+    const SkimDecodeBackend *be = skim_decode_cw_v4();
+    skim_decode_cw_v4_words(TRUE);
+    static const double WPM[] = { 18, 28, 38 };
+    for (guint k = 0; k < G_N_ELEMENTS(WPM); k++) {
+      for (guint f = 0; f < 2; f++) {
+        double lo, hi;
+        g_rng = 21 + k;
+        const guint got = word_speeds(be, WPM[k], f ? 0.3 : 1.0, "CQ TEST OK1HRA OK1HRA CQ TEST OK1HRA OK1HRA TEST",
+                                      "OK1HRA", &lo, &hi);
+        char what[160];
+        g_snprintf(what, sizeof what, "OK1HRA keyed at %.0f WPM%s: %u readings, %.1f to %.1f WPM (± 6 %%)", WPM[k],
+                   f ? ", fading to 30 %" : "", got, lo, hi);
+        check(what, got >= 3 && lo >= WPM[k] * 0.94 && hi <= WPM[k] * 1.06);
+      }
+    }
+    skim_decode_cw_v4_words(FALSE);
   }
 
   printf("dcw4-stream: %s\n", g_fail ? "FAIL" : "PASS");

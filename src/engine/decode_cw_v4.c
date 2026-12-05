@@ -33,6 +33,11 @@
 #define NC       SKIM_DCW4_CLASSES
 #define BREAK_MARK "\xC2\xB7 "          /* "· " the over break (v1, v3)  */
 #define CALL_MARGIN_F 4                 /* output frames around a word    */
+/* a word's dit from its text: the channel's last words of the same speed
+ * are pooled (word_dit_text) */
+#define DIT_POOL_N 6
+#define DIT_POOL_S 20.0
+typedef struct { double span, units; gint64 end; } DitWord;   /* input frames, dits, output frame */
 #define JOIN_GAP_S    1.0               /* a torn call's pieces at most   */
 
 /* ---- switches --------------------------------------------------------------- */
@@ -391,6 +396,8 @@ typedef struct {
    * end frame (the gap before the next) */
   float    word_cp[32];
   gint64   word_cs[32], word_ce[32];
+  DitWord  dw[DIT_POOL_N];             /* the last words' dits (word_dit_text) */
+  guint    dw_n, dw_at;
   gint64   last_word_end;
   /* the word before it, for a torn call */
   char     prev[16];
@@ -765,6 +772,83 @@ static guint64 frame_sample(const V4 *c, gint64 f) {
   return (guint64)MAX(s, 0);
 }
 
+/* A character's length in dits: its elements (a dah is 3) and the dits
+ * between them; 0 = not one of the network's characters. */
+static guint morse_units(char ch) {
+  static const char *const M[] = {      /* in SKIM_DCW4_ALPHABET's order */
+    "--..--", ".-.-.-", "-..-.", "-----", ".----", "..---", "...--", "....-", ".....", "-....",
+    "--...", "---..", "----.", "..--..", ".-", "-...", "-.-.", "-..", ".", "..-.", "--.", "....",
+    "..", ".---", "-.-", ".-..", "--", "-.", "---", ".--.", "--.-", ".-.", "...", "-", "..-",
+    "...-", ".--", "-..-", "-.--", "--..",
+  };
+  G_STATIC_ASSERT(G_N_ELEMENTS(M) == sizeof(SKIM_DCW4_ALPHABET) - 1);
+  const char *at = ch ? strchr(SKIM_DCW4_ALPHABET, ch) : NULL;
+  if (!at) { return 0; }
+  guint u = 0;
+  for (const char *e = M[at - SKIM_DCW4_ALPHABET]; *e; e++) { u += (*e == '-' ? 3 : 1) + (e[1] ? 1 : 0); }
+  return u;
+}
+
+/* The word's dit from its own text, in input frames (NAN: none). The
+ * network's character spikes mark each character's END (CTC), so from the
+ * first character's spike to the last one's the station sent what the text
+ * says: every further character and the three dits before it. Nothing here
+ * reads the keying's level — the runs of the line over half its peak, the
+ * dit before 2026-12-05, fall apart on a fading or weak station (a 17-dB
+ * call keyed 26 % of its time where its text says 56 %), and the spots
+ * read 46 to 75 WPM for stations sending 30 to 37 (Dan: "wpm often shows
+ * nonsense"; one call's ten readings 35–75, now 37–37).
+ *
+ * A spike sits a frame or two off its character's end, more for some
+ * characters than others: over a call that is 2 %, over "CQ" 10 %. So the
+ * channel's last words of the same speed (within 20 %, DIT_POOL_S) are
+ * pooled — their frames over their dits — and a word of one character,
+ * which has no span of its own, takes theirs. A wide-spaced fist reads
+ * slower than its dits: the words a minute it does send. */
+static double word_dit_text(V4 *c, guint n) {
+  double span = 0, units = 0;
+  if (n >= 2) {
+    for (guint i = 1; i < n; i++) {
+      const guint m = morse_units(c->word->str[i]);
+      if (!m) {
+        units = 0;
+        break;
+      }
+      units += 3 + m;
+    }
+    span = (0.5 * (double)(c->word_cs[n - 1] + c->word_ce[n - 1]) -
+            0.5 * (double)(c->word_cs[0] + c->word_ce[0])) * STRIDE;
+  }
+  const double frame_s = (double)c->hop / c->rate;
+  gboolean own = units > 0 && span > 0;
+  if (own) {
+    const double wpm = 1.2 / (span / units * frame_s);
+    own = wpm >= 5.0 && wpm <= 60.0;
+  }
+  const gint64 now = c->word_last, keep = (gint64)llround(DIT_POOL_S * c->ofps);
+  double ref = own ? span / units : NAN;
+  for (guint k = 0; !own && k < c->dw_n; k++) {          /* none of its own: the newest one's */
+    const DitWord *e = &c->dw[(c->dw_at + DIT_POOL_N - 1 - k) % DIT_POOL_N];
+    if (now < e->end || now - e->end > keep) { break; }   /* too old, or of before a restart */
+    ref = e->span / e->units;
+    break;
+  }
+  if (!isfinite(ref)) { return NAN; }
+  double ss = own ? span : 0, su = own ? units : 0;
+  for (guint k = 0; k < c->dw_n; k++) {
+    const DitWord *e = &c->dw[k];
+    if (now - e->end > keep || now < e->end || fabs(e->span / e->units / ref - 1.0) > 0.2) { continue; }
+    ss += e->span;
+    su += e->units;
+  }
+  if (own) {
+    c->dw[c->dw_at] = (DitWord){ span, units, now };
+    c->dw_at = (c->dw_at + 1) % DIT_POOL_N;
+    c->dw_n = MIN(c->dw_n + 1, (guint)DIT_POOL_N);
+  }
+  return su > 0 ? ss / su : NAN;
+}
+
 /* SKIM_DCW4_WTAP: the closed word's record (decode_cw_v4.c top). */
 static void wtap_word(V4 *c, Unit *u, const char *fix) {
   const gint64 first = c->word_first, last = c->word_last;
@@ -796,7 +880,13 @@ static void wtap_word(V4 *c, Unit *u, const char *fix) {
   const guint64 lead = n > 1 && ce[1] > ce[0] ? ce[1] - ce[0] : 12;
   const guint64 w1 = (guint64)(last + 1) * STRIDE;
   const guint64 w0 = ce[0] > lead ? ce[0] - lead : 0;
-  if (w1 > w0 && w1 <= c->frames_abs && c->frames_abs - w0 < c->ring_frames) {
+  const double dit_text = word_dit_text(c, n);
+  if (!(w1 > w0 && w1 <= c->frames_abs && c->frames_abs - w0 < c->ring_frames)) {
+    if (isfinite(dit_text)) {              /* the line is gone from the ring: the text's still */
+      g_string_append_printf(r, ",\"dit\":%s",
+                             g_ascii_formatd(b1, sizeof b1, "%.2f", dit_text * c->hop / c->rate * 1e3));
+    }
+  } else {
     double prof[KEEP] = { 0 };
     for (guint64 f = w0; f < w1; f++) {
       const float *row = ring_row(c, f);
@@ -878,10 +968,12 @@ static void wtap_word(V4 *c, Unit *u, const char *fix) {
     g_string_append_printf(r, ",\"cl\":[%s],\"co\":[%s]", cl->str, co->str);
     g_string_free(cl, TRUE);
     g_string_free(co, TRUE);
-    /* the dit: the mean of the runs no longer than 1.5 × the shortest
-     * third's median (input frames of 16 ms) */
-    double dit = NAN;
-    if (nr >= 2) {
+    /* the dit: the word's text over its length (word_dit_text); a single
+     * character has only its runs — the mean of those no longer than
+     * 1.5 × the shortest third's median (input frames of 16 ms), where
+     * that is a speed a station sends */
+    double dit = dit_text;
+    if (n < 2 && nr >= 2) {
       guint s[64];
       memcpy(s, runs, nr * sizeof *s);
       for (guint i = 1; i < nr; i++) {
@@ -895,6 +987,8 @@ static void wtap_word(V4 *c, Unit *u, const char *fix) {
       guint k = 0;
       for (guint i = 0; i < nr; i++) { if (s[i] <= 1.5 * ref + 0.5) { sum += s[i]; k++; } }
       dit = k ? sum / k : NAN;
+      const double wpm = isfinite(dit) && dit > 0 ? 1.2 / (dit * c->hop / c->rate) : 0.0;
+      if (wpm < 5.0 || wpm > 60.0) { dit = NAN; }
     }
     const double lvl = on ? 20.0 * log10(MAX(on_sum / on, 1e-12)) : NAN;
     const double flo = 20.0 * log10(MAX(floorv, 1e-12));
