@@ -1910,6 +1910,57 @@ async function renderPhase(force) {
   }
   drawPhase();
   phaseVerdict();
+  phaseDigi();
+}
+// FT8 / FT4 on a band on both antennas (Settings → Bands & modes, [phase]
+// digital): what the window measures on B against A and the antenna it
+// picked, and — merged decoding — what each way decoded, counted over the
+// cycles all three decoded since the start (status.ft8, docs/PHASING.md).
+function phaseDigi() {
+  const el = $('#phase-digi');
+  if (!el) return;
+  const f = status && status.ft8, rx = f && f.on ? (f.rx || []).filter((r) => r.div) : [];
+  if (!rx.length) { el.innerHTML = ''; return; }
+  const sg = (x) => (x == null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`);
+  const merged = rx.some((r) => r.div.mode === 'merged');
+  const rows = ladderOrder(rx).map((r) => {
+    const d = r.div, band = (status.bands || []).find((b) => b.band === r.band);
+    const wins = (band && band.phase && band.phase.win) || [];
+    // each dial: the window on B against A, and the antenna the decoders get there
+    const dials = (f.dials || []).filter((x) => x.rx_band === r.band).map((x) => {
+      const w = wins.find((y) => Math.abs(y.lo_khz * 1000 - x.lo_hz) < 2);
+      const ref = w && w.ref ? ` → ${esc(antIn(w.ref === 'b' ? 1 : 0))}` : '';
+      const dec = merged && x.snr_ba_db != null ? ` (the decoder ${sg(x.snr_ba_db)})` : '';
+      return `${esc(x.mode)} ${x.win_ba_db == null ? '—' : `${sg(x.win_ba_db)} dB`}${dec}${ref}`;
+    }).join(' · ');
+    if (d.mode !== 'merged') {
+      return `<tr><td class="l"><b>${esc(r.band)}</b></td>${merged ? '<td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="l flat">measured only</td>' : ''}`
+        + `<td class="l">${dials}</td></tr>`;
+    }
+    if (!d.cycles || !d.all) {
+      return `<tr><td class="l"><b>${esc(r.band)}</b></td><td>${fmt(d.cycles)}</td><td>—</td><td>—</td><td>—</td><td>—</td>`
+        + `<td class="l flat">nothing decoded yet</td><td class="l">${dials}</td></tr>`;
+    }
+    const add = d.all - d.sum, pct = d.sum ? 100 * add / d.sum : null;
+    const cls = add > 0 && (pct == null || pct >= 2) ? 'good' : 'flat';
+    const say = add > 0 ? `+${fmt(add)} messages${pct == null ? '' : ` (+${pct.toFixed(pct < 10 ? 1 : 0)} %)`} over the combination alone`
+      : 'nothing over the combination alone';
+    return `<tr><td class="l"><b>${esc(r.band)}</b></td><td>${fmt(d.cycles)}</td><td class="${cls}"><b>${fmt(d.all)}</b></td>`
+      + `<td title="only the combination decoded ${fmt(d.only_sum)} of them">${fmt(d.sum)}</td>`
+      + `<td title="only this antenna decoded ${fmt(d.only_a)} of them">${fmt(d.a)}</td>`
+      + `<td title="only this antenna decoded ${fmt(d.only_b)} of them">${fmt(d.b)}</td>`
+      + `<td class="l ${cls}">${say}</td><td class="l">${dials}</td></tr>`;
+  }).join('');
+  const since = Math.min(...rx.map((r) => r.div.since || Infinity));
+  const from = merged && isFinite(since) ? ` since ${new Date(since * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : '';
+  el.innerHTML = `<table class="grid"><tr><th class="l">FT8 / FT4</th>${merged
+    ? '<th title="the cycles all three were decoded in — only those are counted">cycles</th>'
+      + '<th title="the messages decoded, each once: what goes out">merged</th>'
+      + '<th title="what the band\'s combination alone decoded of them — what goes out without merging">the combination</th>'
+      + `<th>${esc(antIn(0))} alone</th><th>${esc(antIn(1))} alone</th><th class="l">what merging gives</th>` : ''}`
+    + `<th class="l" title="every cycle the window's stations measured on ${esc(antIn(1))} against ${esc(antIn(0))} (dB of SNR, the last cycles' mean) — past ±2 dB the decoders get that antenna">the window on ${esc(antIn(1))} against ${esc(antIn(0))}</th></tr>${rows}</table>`
+    + `<p class="sub mut">${merged ? `Messages${from}, counted over the cycles all three were decoded in. Merging takes about three times the FT8 decoders' CPU.`
+      : 'The window\'s own measure picks the antenna FT8 and FT4 decode on; Settings → Bands &amp; modes can also decode each antenna beside the combination and count what that gives.'}</p>`;
 }
 // Does phasing pay? A week of each phased band, measured on the stations'
 // own keying: what the combination gave over the better antenna, over each
@@ -2603,8 +2654,10 @@ function antPicked(tr) {
 }
 // how two antennas are combined (the list under the table): asked only while a band is on both
 function phaseModeShow(list) {
-  const l = $('#phase-mode-l');
-  if (l) l.hidden = !(rpOn() && list.some((b) => b.on && (b.ip === 'ab' || b.input === 12)));
+  const l = $('#phase-mode-l'), d = $('#phase-digi-l');
+  const none = !(rpOn() && list.some((b) => b.on && (b.ip === 'ab' || b.input === 12)));
+  if (l) l.hidden = none;
+  if (d) d.hidden = none;
 }
 // a phased band whose antenna B does not come (status: phase.b_missing)
 function phaseMissing(name) {

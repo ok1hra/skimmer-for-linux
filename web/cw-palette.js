@@ -78,9 +78,27 @@ const CwPal = (() => {
     tentative('');
   }
 
+  // The strip's bins inside the audio's passband (indices into a frame). The
+  // noise is read there only: outside it the filter leaves nothing, and a
+  // median over the whole strip was that nothing once the passband (250 Hz)
+  // was under half of it — the noise then stood 40 dB over "the floor", the
+  // strip without a station was all white and every tone read 40 dB of SNR
+  // (Dan, 2026-12-05).
+  function passBins() {
+    const bw = cfg().bandwidth;
+    const p0 = Math.max(LO_BIN, Math.ceil((TONE - bw / 2) / BIN_HZ)), p1 = Math.min(HI_BIN, Math.floor((TONE + bw / 2) / BIN_HZ));
+    return [p0 - LO_BIN, Math.max(p0, p1) - LO_BIN];
+  }
+  function passMedian(m, frames) {                   // of `frames` frames of NB bins in m
+    const [p0, p1] = passBins(), w = p1 - p0 + 1, v = new Float32Array(frames * w);
+    for (let k = 0; k < frames; k++) v.set(m.subarray(k * NB + p0, k * NB + p1 + 1), k * w);
+    v.sort();
+    return Math.max(v[Math.floor(v.length / 2)], 1e-9);
+  }
+
   // ---- the tone: the loudest keyed bin near 600 Hz ------------------------------------
   // per bin its keyed level (the 90th percentile over the last 3 s), against
-  // the strip's median (the noise): the best within SEARCH_HZ and the passband
+  // the passband's median (the noise): the best within SEARCH_HZ and the passband
   function findTone() {
     const n = Math.min(fN, Math.round(3 / HOP_S));
     if (n < 40) return { bin: toneBin, snr: -Infinity };
@@ -88,7 +106,7 @@ const CwPal = (() => {
     const b0 = Math.max(LO_BIN, Math.round(TONE_BIN - half)), b1 = Math.min(HI_BIN, Math.round(TONE_BIN + half));
     const all = new Float32Array(n * NB), col = new Float32Array(n);
     for (let k = 0; k < n; k++) all.set(ring.subarray(((fN - n + k) % RING) * NB, ((fN - n + k) % RING) * NB + NB), k * NB);
-    const noise = Math.max(Float32Array.from(all).sort()[Math.floor(all.length / 2)], 1e-9);
+    const noise = passMedian(all, n);
     let best = toneBin, bestL = -1, curL = -1;
     for (let b = b0; b <= b1; b++) {
       for (let k = 0; k < n; k++) col[k] = all[k * NB + b - LO_BIN];
@@ -258,9 +276,9 @@ const CwPal = (() => {
     g.drawImage(cv, 0, 0, W, H - 1, 0, 1, W, H - 1);   // the picture down by a row
     const row = g.createImageData(W, 1);
     let mx = 1e-9;
-    const sorted = Float32Array.from(rowAcc).sort(), floor = Math.max(sorted[Math.floor(NB / 2)], 1e-9);
+    const floor = passMedian(rowAcc, 1);
     for (let b = 0; b < NB; b++) mx = Math.max(mx, rowAcc[b]);
-    // dB over the strip's median, 30 dB full scale — or the row's peak, so a
+    // dB over the passband's median, 30 dB full scale — or the row's peak, so a
     // loud station's window leakage stays dim beside its line
     span = Math.max(30, span * 0.98, 20 * Math.log10(mx / floor));
     for (let x = 0; x < W; x++) {
