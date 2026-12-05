@@ -113,10 +113,11 @@ void skim_ft8_sender_grid(const char *msg, char grid[8]);
 /* ---- the whole: every receiver's dials, the decoders, the spots ------------------ */
 
 /* A station to spot (a decoder thread): mode "FT8"/"FT4", its RF, its
- * locator ("" unknown), the cycle's start (unix s). */
+ * locator ("" unknown), the cycle's start (unix s), the message it sent
+ * (as WSJT-X prints it — the DX cluster shows it). */
 typedef void (*SkimHdFt8SpotCb)(const char *call, const char *mode, double freq_hz, int snr_db,
                                 gboolean cq, const char *band, const char *grid, gint64 t,
-                                gpointer user);
+                                const char *msg, gpointer user);
 
 typedef struct {
   gboolean    ft8, ft4;                 /* which dials                           */

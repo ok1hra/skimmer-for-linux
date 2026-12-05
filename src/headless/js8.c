@@ -376,7 +376,7 @@ static gboolean run_decoder(SkimHdJs8 *j, Slot *s, guint sub, const char *wav, c
 }
 
 typedef struct {
-  char   call[20], grid[8];
+  char   call[20], grid[8], msg[64];
   double freq_hz;
   int    snr;
   gboolean cq, confirmed;
@@ -470,6 +470,7 @@ static void take_frame(SkimHdJs8 *j, Slot *s, SkimJs8Decode *d, GArray *out) {
     Out o = { .freq_hz = s->dial_hz + d->df, .snr = d->snr, .cq = d->f.kind == SKIM_JS8_HEARTBEAT,
               .confirmed = d->confirmed, .t = d->t_ms / 1000 };
     g_strlcpy(o.call, d->call, sizeof o.call);
+    g_strlcpy(o.msg, d->f.text, sizeof o.msg);
     const char *g = d->f.grid[0] ? d->f.grid : g_hash_table_lookup(j->grids, d->call);
     g_strlcpy(o.grid, g ? g : "", sizeof o.grid);
     g_array_append_val(out, o);
@@ -556,7 +557,7 @@ static void decode_job(gpointer data, gpointer user) {
   known_write(j, save);
   for (guint i = 0; i < out->len; i++) {        /* outside the lock: the feed's own */
     const Out *o = &g_array_index(out, Out, i);
-    j->spot(o->call, o->freq_hz, o->snr, o->cq, s->name, o->grid, o->t, o->confirmed, j->user);
+    j->spot(o->call, o->freq_hz, o->snr, o->cq, s->name, o->grid, o->t, o->confirmed, o->msg, j->user);
   }
   g_array_unref(out);
   g_array_unref(got);

@@ -3377,6 +3377,10 @@ static _Thread_local gboolean spot_peer;
 /* … and whether it is a station heard NOT calling (heard_cb: the page and the
  * archive only) */
 static _Thread_local gboolean spot_nocq;
+/* … and a digital mode's message (ft8_spot, js8_spot, jtty_spot, wspr_spot
+ * around their call): the DX cluster shows it where phasing's columns stay
+ * empty (Dan, 2026-12-05) */
+static _Thread_local const char *spot_msg;
 
 /* ---- the hub (headless/hub.h) --------------------------------------------------- */
 
@@ -3436,6 +3440,7 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
   s->speed = speed;
   if (spot_origin) { g_strlcpy(s->src, spot_origin, sizeof(s->src)); }
   s->nocq = spot_nocq;
+  if (spot_msg) { g_strlcpy(s->msg, spot_msg, sizeof(s->msg)); }
   const guint mb = skim_hd_mode_bit(mode);
   if (h->archive && (!mb || (h->cfg.route[SKIM_HD_TO_ARCHIVE] & mb))) {   /* [archive], its modes: on disk, by its day */
     const char *band = "";
@@ -3521,6 +3526,11 @@ static gboolean spot_json(const SkimHdSpot *s, gpointer user) {
   skim_json_append(o, s->src);
   g_string_append_c(o, '"');
   if (s->nocq) { g_string_append(o, ",\"nocq\":true"); }   /* heard, not calling */
+  if (s->msg[0]) {                             /* a digital mode's message */
+    g_string_append(o, ",\"msg\":\"");
+    skim_json_append(o, s->msg);
+    g_string_append_c(o, '"');
+  }
   if (s->phased) {                             /* a phased band's: phasing's gain */
     const double v[6] = { s->phase_db, s->phase_a_db, s->ab_db, s->ab_deg, s->share_a, s->ab_meter_db };
     static const char *const K[6] = { "phase", "phase_a", "ab_db", "ab_deg", "share_a", "ab_meter" };
@@ -3658,15 +3668,17 @@ static char *web_voacap(GHashTable *q, SkimHdWebWho who, guint *st, const char *
  * the telnet feed ([feed] telnet decides: "JTTY -12 dB CQ"; never the RBN's
  * port, not PSK Reporter — no ADIF mode yet), or the page alone. */
 static void jtty_spot(const char *call, double freq_hz, int snr_db, gboolean cq, const char *band, gint64 t,
-                      gpointer user) {
+                      const char *msg, gpointer user) {
   (void)band; (void)t;
   Hd *h = user;
   if (!skim_hd_config_call_pass(&h->cfg, call)) { return; }   /* [filter] */
+  spot_msg = msg;
   if (h->feed) {
     skim_rbn_feed_spot_digital(h->feed, call, "JTTY", freq_hz, snr_db, cq);   /* tap → the log */
   } else {
     spot_log_add(h, call, "JTTY", freq_hz, snr_db, 0, NULL);
   }
+  spot_msg = NULL;
 }
 
 /* A station JS8 heard sending (a decoder thread of js8.c, folded there):
@@ -3674,17 +3686,19 @@ static void jtty_spot(const char *call, double freq_hz, int snr_db, gboolean cq,
  * telnet feed (never the RBN's port); a deep call not confirmed yet, or
  * [js8] feed=false, or no feed: the page alone. */
 static void js8_spot(const char *call, double freq_hz, int snr_db, gboolean cq, const char *band,
-                     const char *grid, gint64 t, gboolean confirmed, gpointer user) {
+                     const char *grid, gint64 t, gboolean confirmed, const char *msg, gpointer user) {
   Hd *h = user;
   if (!skim_hd_config_call_pass(&h->cfg, call)) { return; }   /* [filter] */
   if (confirmed && h->pskr && h->cfg.js8_upload) {        /* [feed] pskreporter has JS8 */
     skim_pskr_add(h->pskr, call, grid, freq_hz, snr_db, "JS8", band, t);
   }
+  spot_msg = msg;
   if (confirmed && h->feed) {                              /* [feed] telnet decides the line */
     skim_rbn_feed_spot_digital(h->feed, call, "JS8", freq_hz, snr_db, cq);   /* tap → the log */
   } else {
     spot_log_add(h, call, "JS8", freq_hz, snr_db, 0, NULL);
   }
+  spot_msg = NULL;
 }
 
 /* A WSPR decode (wspr.c's decoder thread): [filter], then the page alone —
@@ -3714,11 +3728,15 @@ static void wspr_spot(const SkimWsprSpot *s, gpointer user) {
   if (h->pskr && (h->cfg.pskr_more & SKIM_HD_R_WSPR)) {   /* [feed] pskreporter has WSPR */
     skim_pskr_add(h->pskr, s->call, s->grid, s->freq_hz, s->snr, "WSPR", s->band, now);
   }
+  char msg[48];                                /* as WSJT-X prints it: call grid dBm */
+  g_snprintf(msg, sizeof msg, "%s%s%s %d", s->call, s->grid[0] ? " " : "", s->grid, s->dbm);
+  spot_msg = msg;
   if (h->feed) {
     skim_rbn_feed_spot_digital(h->feed, s->call, "WSPR", s->freq_hz, s->snr, FALSE);   /* tap → the log */
   } else {
     spot_log_add(h, s->call, "WSPR", s->freq_hz, s->snr, 0, NULL);
   }
+  spot_msg = NULL;
 }
 
 /* A station FT8/FT4 heard sending (a decoder thread of ft8.c, already folded
@@ -3726,17 +3744,19 @@ static void wspr_spot(const SkimWsprSpot *s, gpointer user) {
  * mode, pskreporter.h) and the telnet feed — never the RBN's port — or, with
  * [ft8] feed=false or no feed, the page alone. */
 static void ft8_spot(const char *call, const char *mode, double freq_hz, int snr_db, gboolean cq,
-                     const char *band, const char *grid, gint64 t, gpointer user) {
+                     const char *band, const char *grid, gint64 t, const char *msg, gpointer user) {
   Hd *h = user;
   if (!skim_hd_config_call_pass(&h->cfg, call)) { return; }   /* [filter] */
   if (h->pskr && h->cfg.ft8_upload && (h->cfg.route[SKIM_HD_TO_PSKR] & skim_hd_mode_bit(mode))) {
     skim_pskr_add(h->pskr, call, grid, freq_hz, snr_db, mode, band, t);
   }
+  spot_msg = msg;
   if (h->feed) {                                           /* [feed] telnet decides the line */
     skim_rbn_feed_spot_digital(h->feed, call, mode, freq_hz, snr_db, cq);   /* tap → the log */
   } else {
     spot_log_add(h, call, mode, freq_hz, snr_db, 0, NULL);
   }
+  spot_msg = NULL;
 }
 
 /* Every spot the feed sends (the spotting thread): into the log, and a

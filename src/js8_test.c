@@ -236,8 +236,8 @@ static GMutex spot_lock;
 static GString *spots;
 
 static void spot_cb(const char *call, double freq_hz, int snr, gboolean cq, const char *band,
-                    const char *grid, gint64 t, gboolean confirmed, gpointer user) {
-  (void)user; (void)t; (void)snr;
+                    const char *grid, gint64 t, gboolean confirmed, const char *msg, gpointer user) {
+  (void)user; (void)t; (void)msg; (void)snr;
   g_mutex_lock(&spot_lock);
   g_string_append_printf(spots, "%s %.0f %s %s %s %s;", call, freq_hz, cq ? "CQ" : "DE", band,
                          grid && *grid ? grid : "-", confirmed ? "FEED" : "PAGE");

@@ -465,5 +465,6 @@ const RttyPal = (() => {
     markers: () => ({ mark: SHIFT / 2 + (afc ? afc.offsetHz() : 0), space: -SHIFT / 2 + (afc ? afc.offsetHz() : 0),
                       reverse: !!(effective && effective.reverse) }),
     samples, tuned,
+    clear: () => { if (rxLog) rxLog.clear(); },        // a new frequency: an empty window
   };
 })();

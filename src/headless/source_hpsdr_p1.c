@@ -432,8 +432,8 @@ static gboolean start_skrs(P1 *p, const char *host, double ppm) {
     return FALSE;
   }
   if (!info.agent || !info.agent_slots || !info.agent_skrs_port) {
-    p1_state(p, "%s: [rp] stream=skrs, but the board runs %s — its own bitstream and agent "
-             "0.6 serve SKRS (Settings → Red Pitaya)", host,
+    p1_state(p, "%s: Stream is IonoSpotter's own bitstream ([rp] stream=skrs), but the board "
+             "runs %s — install it in Settings → Red Pitaya", host,
              info.agent ? "the stock bitstream" : "no decoder agent");
     return FALSE;
   }
@@ -455,7 +455,7 @@ static gboolean start_skrs(P1 *p, const char *host, double ppm) {
   skim_rp_stream_set_closed_cb(p->skrs, closed_cb, p);
   g_atomic_int_set(&p->closed, 0);
   if (!skim_rp_stream_start(p->skrs, spec, p->nids, ppm, &err)) {
-    p1_state(p, "%s: SKRS start failed: %s", host, err->message);
+    p1_state(p, "%s: IonoSpotter's own bitstream did not start: %s", host, err->message);
     g_clear_error(&err);
     g_clear_pointer(&p->skrs, skim_rp_stream_free);
     return FALSE;

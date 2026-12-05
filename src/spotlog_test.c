@@ -18,6 +18,11 @@
 #include <math.h>
 
 static int fails, checks;
+static gboolean msg_of(const SkimHdSpot *s, gpointer user) {
+  g_string_append_printf(user, "%s%s[%s] ", s->call, s->nocq ? "*" : "", s->msg);
+  return TRUE;
+}
+
 static gboolean nocq_of(const SkimHdSpot *s, gpointer user) {
   g_string_append_printf(user, "%s%s", s->call, s->nocq ? "*" : "");
   if (s->phased) { g_string_append_printf(user, "%+.1f", s->phase_db); }
@@ -190,6 +195,36 @@ int main(void) {
     check("… OK3CQ calling, OK2DE (phased +1.0) and OK1DE not", strcmp(nq->str, "OK3CQ OK2DE*+1.0 OK1DE* ") == 0);
     printf("       (%s)\n", nq->str);
     g_string_free(nq, TRUE);
+    skim_hd_spotlog_free(p);
+  }
+
+  printf("== a digital mode's message (a 10th field): kept across a restart\n");
+  {
+    SkimHdSpotLog *p = skim_hd_spotlog_new(7200, 100);
+    SkimHdSpot m1 = spot(now - 30, "OK1FT", 14074900, "");
+    g_strlcpy(m1.mode, "FT8", sizeof m1.mode);
+    g_strlcpy(m1.msg, "CQ OK1FT\tJO60", sizeof m1.msg);      /* a tab must not split it */
+    SkimHdSpot m2 = spot(now - 20, "OK2JS", 7078500, "");
+    g_strlcpy(m2.mode, "JS8", sizeof m2.mode);
+    m2.nocq = TRUE;
+    g_strlcpy(m2.msg, "OK2JS: @ALLCALL CQ", sizeof m2.msg);
+    skim_hd_spotlog_add(p, &m1);
+    skim_hd_spotlog_add(p, &m2);
+    check("saved", skim_hd_spotlog_save(p, path, NULL));
+    char *text = NULL;
+    g_file_get_contents(path, &text, NULL, NULL);
+    check("the message a 10th field (- for no phasing, - or nocq)",
+          text && strstr(text, "\tOK1FT\tFT8\t17.0\t25.0\t\t-\t-\tCQ OK1FT JO60\n") &&
+              strstr(text, "\tOK2JS\tJS8\t17.0\t25.0\t\t-\tnocq\tOK2JS: @ALLCALL CQ\n"));
+    g_free(text);
+    skim_hd_spotlog_free(p);
+    p = skim_hd_spotlog_new(7200, 100);
+    check("both back", skim_hd_spotlog_load(p, path, now) == 2);
+    GString *ms = g_string_new(NULL);
+    skim_hd_spotlog_foreach_newest(p, msg_of, ms);
+    check("… with their messages, OK2JS not calling", strcmp(ms->str, "OK2JS*[OK2JS: @ALLCALL CQ] OK1FT[CQ OK1FT JO60] ") == 0);
+    printf("       (%s)\n", ms->str);
+    g_string_free(ms, TRUE);
     skim_hd_spotlog_free(p);
   }
 

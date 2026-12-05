@@ -598,6 +598,60 @@ const Charts = (() => {
     hit.addEventListener('pointerleave', () => { tt.hide(); syncOff(); });
   }
 
-  return { mirror, heat, area, line, seriesColor,
+  // Several series on one logarithmic axis (log10(1 + v)): numbers that
+  // differ by orders — FT8's senders beside CW's decoders (Dan, 2026-12-05)
+  // — each readable; the tip names every series' value at the bucket.
+  function lines(box, x, series, opts) {
+    const { svg, W, H } = frame(box, opts.height || 130);
+    const all = series.flatMap((s) => s.values).filter((v) => v != null && v >= 0);
+    const L = (v) => Math.log10(1 + Math.max(0, v));
+    const max = all.length ? Math.max(...all) : 1;
+    const steps = [0, 1, 3, 10, 30, 100, 300, 1000, 3000, 10000, 30000, 100000];
+    const top = steps.find((s) => s >= max) || max;
+    const hiL = Math.max(L(top), L(1));
+    const m = { l: ML, r: MR, t: 6, b: 22 };
+    const pw = W - m.l - m.r, ph = H - m.t - m.b, n = x.t.length;
+    const px = (i) => m.l + ((i + 0.5) * pw) / n, py = (y) => m.t + ph - (ph * L(y)) / hiL;
+    night(svg, m.l, m.t, pw, ph, x);
+    for (const s of steps.filter((v) => v <= top)) {
+      const yy = Math.round(py(s)) + 0.5;
+      el('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: s ? css('--grid') : css('--axis'),
+                   'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+      yLab(svg, m, W, yy + 4, opts.fmtTick(s), { 'font-size': 11, fill: css('--tick') });
+    }
+    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(pw / 90))));
+    for (let i = 0; i < n; i += every) {
+      const t = el('text', { x: px(i), y: H - 6, 'text-anchor': 'middle', 'font-size': 11, fill: css('--tick') }, svg);
+      t.textContent = timeLabel(x.t[i], x.spanH);
+    }
+    for (const s of series) {
+      let d = '', pen = false;
+      s.values.forEach((y, i) => {
+        if (y == null) { pen = false; return; }
+        d += `${pen ? 'L' : 'M'}${px(i).toFixed(1)},${py(y).toFixed(1)}`;
+        pen = true;
+        if (s.values[i - 1] == null && s.values[i + 1] == null) el('circle', { cx: px(i), cy: py(y), r: 2, fill: s.color }, svg);
+      });
+      el('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    }
+    if (!all.length) {
+      const t = el('text', { x: m.l + pw / 2, y: m.t + ph / 2 + 4, 'text-anchor': 'middle', 'font-size': 12, fill: css('--tick') }, svg);
+      t.textContent = 'not recorded in this range';
+    }
+    crossLine(box, svg, m.t, m.t + ph, (i) => Math.round(px(i)) + 0.5);
+    const tt = tip(box);
+    const hit = el('rect', { x: m.l, y: m.t, width: pw, height: ph, fill: 'transparent' }, svg);
+    hit.addEventListener('pointermove', (e) => {
+      const r = svg.getBoundingClientRect(), mx = ((e.clientX - r.left) * W) / r.width;
+      const i = Math.min(n - 1, Math.max(0, Math.floor(((mx - m.l) * n) / pw)));
+      syncAt(i);
+      const hiY = Math.max(0, ...series.map((s) => s.values[i] ?? 0));
+      tt.show((px(i) * r.width) / W, (py(hiY) * r.height) / H, x.label(i),
+              series.map((s) => ({ value: s.values[i] == null ? '–' : opts.fmtV(s.values[i]), label: s.name, color: s.color })));
+    });
+    hit.addEventListener('pointerleave', () => { tt.hide(); syncOff(); });
+  }
+
+  return { mirror, heat, area, line, lines, seriesColor,
            setNight(on) { nightOn = !!on; } };
 })();

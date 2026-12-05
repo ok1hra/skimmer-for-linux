@@ -27,8 +27,8 @@ static double got_hz;
 static gboolean got_cq;
 static int got_n;
 static void on_spot(const char *call, double freq_hz, int snr_db, gboolean cq, const char *band, gint64 t,
-                    gpointer user) {
-  (void)snr_db; (void)band; (void)t; (void)user;
+                    const char *msg, gpointer user) {
+  (void)snr_db; (void)band; (void)t; (void)user; (void)msg;
   g_strlcpy(got_call, call, sizeof got_call);
   got_hz = freq_hz;
   got_cq = cq;

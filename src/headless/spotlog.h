@@ -37,6 +37,8 @@ typedef struct {
   gboolean held;               /* the combiner held it: ab_db is its estimate  */
   double ab_meter_db;          /* the meters' SNR B − A (NAN)                  */
   gboolean nocq;               /* heard NOT calling: the page and the archive only */
+  char   msg[64];              /* a digital mode's message (FT8, JS8, JTTY,
+                                * WSPR; "" = none) — the DX cluster shows it  */
 } SkimHdSpot;
 
 typedef struct _SkimHdSpotLog SkimHdSpotLog;

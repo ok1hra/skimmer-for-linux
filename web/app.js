@@ -359,8 +359,9 @@ function renderFeedAddress(a) {
 
 // The modes of the band ladder, in its bars' order, each with its colour
 // class (m-cw …); whether one is counted is the page's one mode filter,
-// kept by dxc.js with the DX cluster's Mode column.
-const LADDER_MODES = [['CW', 'cw'], ['RTTY', 'rtty'], ['FT8', 'ft8'], ['FT4', 'ft4'], ['JS8', 'js8'], ['WSPR', 'wspr'], ['JTTY', 'jtty']];
+// kept by dxc.js with the DX cluster's Mode column. The keyboard modes
+// first, then the beacons and FT8/FT4 (Dan, 2026-12-05)
+const LADDER_MODES = [['CW', 'cw'], ['RTTY', 'rtty'], ['JTTY', 'jtty'], ['JS8', 'js8'], ['WSPR', 'wspr'], ['FT8', 'ft8'], ['FT4', 'ft4']];
 const modeOn = (m) => typeof Dxc === 'undefined' || Dxc.modeOn(m);
 // a continent the eye over the heat map leaves out (the DX cluster keeps it,
 // beside its Country filter): out of the counts, the heat map, the map, the cluster
@@ -1580,6 +1581,19 @@ function renderStats() {
     ...(d.ft8 ? [{ label: 'FT8', color: modeColor('ft8'), values: decoded(d.ft8, b), lo: '--seq-lo', hi: '--seq-hi' }] : []),
     ...(d.js8 ? [{ label: 'JS8', color: modeColor('js8'), values: decoded(d.js8, b), lo: '--seq-lo', hi: '--seq-hi' }] : []),
   ] })), (v) => fmt(v, 1), 'active decoders · FT8, JS8: stations heard a minute');
+  // the same, all bands together, a line a mode (Dan, 2026-12-05: the heat
+  // map shows where, not how many): log, FT8's senders beside CW's decoders
+  const sumOf = (mm) => (mm ? Array.from({ length: d.n }, (_, i) => {
+    let s = null;
+    for (const b of d.bands) { const v = mm.active[b] && mm.active[b][i]; if (v != null) s = (s || 0) + v; }
+    return s;
+  }) : null);
+  const sums = [['CW', d.cw, 'cw'], ['RTTY', d.rtty, 'rtty'], ['FT8/FT4', d.ft8, 'ft8'], ['JS8', d.js8, 'js8']]
+    .map(([name, mm, k]) => ({ name, color: modeColor(k), values: sumOf(mm) }))
+    .filter((s) => s.values && s.values.some((v) => v != null));
+  $('#legend-active-sum').innerHTML = sums.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
+  Charts.lines($('#chart-active-sum'), x, sums, { height: 130, fmtV: (v) => fmt(v, v < 10 && v % 1 ? 1 : 0),
+    fmtTick: (v) => fmt(v) });
   const span = (l) => (amax[l] ? ` <span class="mut">0–${fmt(amax[l], amax[l] < 10 ? 1 : 0)}</span>` : '');
   $('#legend-active').innerHTML = '<span><i class="ramp" style="background:linear-gradient(90deg,var(--seq-lo),var(--seq-hi))"></i>' +
     `CW${span('CW')}${d.rtty ? ` · RTTY${span('RTTY')}` : ''}` +
@@ -4177,9 +4191,26 @@ function renderRp(x, g) {
   if (r && r.rp_load != null) tile('load', fmt(r.rp_load, 2), 'the board\'s 1-minute load average (2 cores)');
   if (r && r.bitstream === 'skrf') {
     const db = (p) => (p > 0 ? `${fmt(Math.min(0, Math.round(200 * Math.log10(p / 32768)) / 10) || 0, 1)} dBFS` : '–');
-    const clip = (bit) => (r.clips & bit ? ' <b class="temp hot">clipped</b>' : '');
-    tile('ADC', `${esc(antIn(0))} ${db(r.peak_in1)}${clip(1)} · ${esc(antIn(1))} ${db(r.peak_in2)}${clip(2)}`,
-      'IonoSpotter\'s own bitstream: each input\'s peak over the last 5 ms; "clipped" = a full-scale sample since the board\'s last sync (a null needs both inputs unclipped)');
+    // a tile an input (Dan, 2026-12-05: one tile for both wrapped and
+    // stretched the row): its peak, and when it last clipped — the newest
+    // bucket of the range with clipped windows, "N min ago"
+    const ago = (series) => {
+      const v = series || [];
+      for (let i = v.length - 1; i >= 0; i--) {
+        if (v[i] > 0) {
+          const s = Math.max(0, Date.now() / 1000 - (x.t[i] + x.step));
+          return s < 90 ? 'now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
+        }
+      }
+      return null;
+    };
+    for (const [k, peak, bit, series] of [[0, r.peak_in1, 1, g.rp_clip1], [1, r.peak_in2, 2, g.rp_clip2]]) {
+      const when = ago(series), sticky = !!(r.clips & bit);
+      const note = when ? `<small class="temp hot">clipped ${esc(when)}</small>` : sticky ? '<small class="temp hot">clipped</small>' : '';
+      tile(`ADC ${antIn(k)}`, `${db(peak)}${note ? `<br>${note}` : ''}`,
+        `IonoSpotter's own bitstream: the input's peak over the last 5 ms${when ? `; it last clipped ${when} (the newest bucket of the range with a clipped 5-ms window — the chart below has them)` : ''}` +
+        `${sticky ? '; the board saw a full-scale sample since its last sync' : ''} (a null needs both inputs unclipped)`);
+    }
     tile('bitstream', `decoder · ${r.slots || 24} slots`, 'docs/FPGA.md');
   }
   const rb = status && status.rp_bands;
@@ -4191,8 +4222,8 @@ function renderRp(x, g) {
     const name = `IP ${k ? 'B' : 'A'}`;
     const skrsHere = !k && rb && rb.length && !ip.streaming;   /* SKRS goes out from IP A */
     const what = ip.streaming
-      ? `${ip.receivers} × ${fmt((ip.rate || 0) / 1000)} kHz${ip.mbps != null ? ` · ${fmt(ip.mbps, 1)} Mb/s` : ''}`
-      : skrsHere ? `own bitstream${ip.mbps != null ? ` · ${fmt(ip.mbps, 1)} Mb/s` : ''}` : '<span class="mut">idle</span>';
+      ? `${ip.receivers} × ${fmt((ip.rate || 0) / 1000)} kHz${ip.mbps != null ? `<br><small>${fmt(ip.mbps, 1)} Mb/s</small>` : ''}`
+      : skrsHere ? `${ip.mbps != null ? `${fmt(ip.mbps, 1)} <small>Mb/s</small>` : '–'}<br><small>own bitstream</small>` : '<span class="mut">idle</span>';
     tile(name, what, `${ip.host || ''}${ip.client ? ` → ${ip.client}` : ''}${ip.link_mbps ? ` · link ${ip.link_mbps} Mb/s` : ''}` +
       `${ip.overflows ? ` · FIFO overflows ${ip.overflows}` : ''}${ip.orphan_stops ? ` · orphans stopped ${ip.orphan_stops}` : ''}`);
   }

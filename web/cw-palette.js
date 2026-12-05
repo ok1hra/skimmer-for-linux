@@ -30,7 +30,10 @@ const CwPal = (() => {
   const WIN_S = 8, MARGIN_S = 2;                     // the window; its last 2 s stay tentative
   const RING = Math.ceil(WIN_S / HOP_S) + 64;        // frames kept
   const SEARCH_HZ = 100;
-  const DEF = { bandwidth: 500, autotune: true, sound: true, open_on_spot: true };
+  // the network reads the tone's bin ± 1 (37.5 Hz); the passband is what is
+  // heard and where AUTOTUNE looks (± SEARCH_HZ): 250 Hz holds both (Dan,
+  // 2026-12-05: "why 500 Hz?" — 500 let the neighbours into the sound)
+  const DEF = { bandwidth: 250, autotune: true, sound: true, open_on_spot: true };
   const KEY = 'skcw', MIN_W = 360, MIN_H = 240, DEF_W = 440, DEF_H = 300, MAX_TEXT = 8000;
   const mem = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } })();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) { /* private */ } };
@@ -480,5 +483,6 @@ const CwPal = (() => {
     bandwidth: () => cfg().bandwidth,
     sound: () => cfg().sound,
     samples, tuned,
+    clear: () => { if (el) clearText(); },             // a new frequency: an empty window
   };
 })();

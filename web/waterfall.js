@@ -499,6 +499,9 @@ const Wf = (() => {
     drawScale();
   }
   function audioTune(f) {
+    // a new frequency (a click, a spot — not AUTOTUNE or AFC, which go
+    // through retune): the CW/RTTY palette's window starts empty (Dan, 2026-12-05)
+    if (apal() && (!au.f || Math.abs(f - au.f) > 50)) apal().clear();
     au.f = f;
     au.on = true;
     if (panelOpen) phaseFetch();                   // the phasor follows the tuning
@@ -1435,7 +1438,18 @@ const Wf = (() => {
     const box = $('#wf-box');
     if (!box.clientWidth) return false;               // the tab is not shown
     const w = Math.min(hello && hello.max_w ? hello.max_w : 2048, Math.max(200, Math.round(box.clientWidth)));
-    const h = Math.max(200, Math.round(innerHeight - box.getBoundingClientRect().top - 12));
+    // the page exactly as tall as the window (Dan, 2026-12-05: it scrolled):
+    // the picture takes what the window leaves after everything above it and
+    // what flows below it — the rest of the tab (the note), main's padding,
+    // the page's foot; not the palettes floating over it
+    const r = box.getBoundingClientRect(), sec = box.closest('section'), main = box.closest('main');
+    const foot = document.querySelector('body > footer');
+    const outer = (e) => { if (!e) return 0; const cs = getComputedStyle(e); return e.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom); };
+    const last = sec && sec.lastElementChild;           // its margin falls through the section
+    const below = (sec ? Math.max(0, sec.getBoundingClientRect().bottom - r.bottom) : 0) +
+                  (last && last !== box ? parseFloat(getComputedStyle(last).marginBottom) || 0 : 0) +
+                  (main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0) + outer(foot);
+    const h = Math.max(200, Math.floor(innerHeight - (r.top + scrollY) - below - 4));
     if (w === W && h === H) return false;
     const keep = W ? (() => { const t = document.createElement('canvas'); t.width = W; t.height = H; t.getContext('2d').drawImage(cv, 0, 0); return t; })() : null;
     W = w; H = h;
@@ -1486,23 +1500,29 @@ const Wf = (() => {
     if (!p || !hello) return;
     const i = hello.bands.findIndex((b) => b.name === p.name);
     if (i < 0) { netStatus(`${p.name} is not on this waterfall`, true); return; }
+    // a spot opens its own decoder: every palette open before closes first
+    // (Dan, 2026-12-05) — the RTTY and CW ones and the digital ones
+    for (const P of [typeof RttyPal !== 'undefined' ? RttyPal : null, typeof CwPal !== 'undefined' ? CwPal : null, ...DPALS()]) {
+      if (P && P.isOpen()) P.close();
+    }
     // an FT8/FT4 spot: the FT8 palette on its dial (no audio: WSJT-X's tones)
     if ((p.mode === 'FT8' || p.mode === 'FT4') && typeof Ft8Pal !== 'undefined' && Ft8Pal.openAt(p.hz, p.mode)) return;
     // a JS8 spot: the JS8 palette on its dial (what the frames say)
     if (p.mode === 'JS8' && typeof Js8Pal !== 'undefined' && Js8Pal.openAt(p.hz)) return;
     // a WSPR spot: the WSPR palette on its dial
     if (p.mode === 'WSPR' && typeof WsprPal !== 'undefined' && WsprPal.openAt(p.hz)) return;
-    // a JTTY spot: the JTTY palette on its dial
-    if (p.mode === 'JTTY' && typeof JttyPal !== 'undefined' && JttyPal.openAt(p.hz)) return;
+    // a JTTY spot: the JTTY palette on its dial, and its sound (Dan,
+    // 2026-12-05: nothing was heard — the palette returned before the audio)
+    if (p.mode === 'JTTY' && typeof JttyPal !== 'undefined' && JttyPal.openAt(p.hz)) { audioTune(p.hz); return; }
     if (p.zoom) opt.span = LISTEN_SPAN;                // the spot in the middle of 16 kHz
     if (i !== band) { setBand(i, p.hz); send(false); }   // the band first, then the audio in it
     else if (p.zoom) { opt.centre = p.hz; reframe(false); }
     else follow(p.hz);
     audioTune(p.hz);
     // an RTTY spot: the palette decodes it
-    if (p.mode === 'RTTY' && typeof RttyPal !== 'undefined' && RttyPal.onSpot()) openAudioPal(RttyPal);
+    if (p.mode === 'RTTY' && typeof RttyPal !== 'undefined' && RttyPal.onSpot()) { openAudioPal(RttyPal); RttyPal.clear(); }
     // a CW spot: DeepCW decodes it in the browser
-    if (p.mode === 'CW' && typeof CwPal !== 'undefined' && CwPal.onSpot()) openAudioPal(CwPal);
+    if (p.mode === 'CW' && typeof CwPal !== 'undefined' && CwPal.onSpot()) { openAudioPal(CwPal); CwPal.clear(); }
     if (apal()) leftHalf();                            // an open palette covers the right half
   }
   function listen(name, hz, mode) {
@@ -1718,6 +1738,9 @@ const Wf = (() => {
     });
     vis.addEventListener('dblclick', (e) => { if (opt.span) { opt.centre = hzOf(xIn(e)); reframe(false); } });
     addEventListener('resize', () => { if (active && size()) { drawScale(); send(); } });
+    // the page's own layout moving (the picture over it folding, a line of
+    // the bar wrapping) changes the room too, without a resize of the window
+    new ResizeObserver(() => { if (active && size()) { drawScale(); send(); } }).observe(document.body);
     setInterval(() => {                              // kB/s, the spots
       if (!active) return;
       const now = Date.now();
@@ -1772,6 +1795,22 @@ const Wf = (() => {
     mg.imageSmoothingEnabled = false;
     mg.drawImage(tmp, 0, 0, w, 1, 0, 0, mcv.width, 1);
   }
+  // the cut-out starts with what the waterfall already shows of its 2 kHz
+  // (Dan, 2026-12-05: it filled slowly from black): the picture's newest
+  // rows, the window's columns, stretched to the cut-out's width
+  function miniSeed() {
+    if (!mg) return;
+    const m = miniWin();
+    mcv.width = m.w; mcv.height = MINI_H;
+    mg.fillStyle = '#00000c'; mg.fillRect(0, 0, m.w, MINI_H);
+    if (!cv || !W || !(view.hi > view.lo)) return;
+    const x0 = xOf(m.lo), x1 = xOf(m.hi);
+    const s0 = Math.max(0, x0), s1 = Math.min(W, x1);
+    if (!(s1 - s0 >= 1)) return;
+    const k = m.w / (x1 - x0);                        // cut-out px per picture px
+    mg.imageSmoothingEnabled = false;
+    mg.drawImage(cv, s0, 0, s1 - s0, Math.min(MINI_H, H), (s0 - x0) * k, 0, (s1 - s0) * k, Math.min(MINI_H, H));
+  }
   function awayUi() {
     let el = $('#wf-away');
     if (!el) {
@@ -1821,7 +1860,7 @@ const Wf = (() => {
     if (au.on) {
       awayUi();
       miniFloor = null;
-      if (mg) { mg.fillStyle = '#00000c'; mg.fillRect(0, 0, mcv.width, mcv.height); }
+      miniSeed();
       send();                                          // the cut-out's window
       return;
     }

@@ -81,7 +81,7 @@ guint64  skim_rp_stream_ring_drops(SkimRpStream *s);
 int      skim_rp_stream_rcvbuf(SkimRpStream *s);
 /* The board's ADC clipped (IN1 bit 0, IN2 bit 1) since its last sync. */
 guint    skim_rp_stream_clips(SkimRpStream *s);
-const char *skim_rp_stream_device(SkimRpStream *s);   /* "Red Pitaya 192.168.1.21 (SKRS)" */
+const char *skim_rp_stream_device(SkimRpStream *s);   /* "Red Pitaya 192.168.1.21, IonoSpotter's own bitstream" */
 
 G_END_DECLS
 

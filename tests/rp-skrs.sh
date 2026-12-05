@@ -75,7 +75,7 @@ printf 'gate-secret\n' | "$HL" --set-password > /dev/null 2>&1
 "$HL" --config "$T/headless.ini" > "$T/log" 2>&1 &
 PID=$!
 for _ in $(seq 100); do grep -q "radio: streaming" "$T/log" && break; sleep 0.1; done
-grep -Eq "radio: streaming .{1,3} Red Pitaya 127.0.0.8 \(SKRS\), 11 streams of 24 slots \(10 bands, phased ones twice\)" "$T/log"
+grep -Eq "radio: streaming .{1,3} Red Pitaya 127.0.0.8, IonoSpotter's own bitstream, 11 streams of 24 slots \(10 bands, phased ones twice\)" "$T/log"
 check "10 bands as 11 SKRS streams (40m phased: two)" $?
 sleep 4
 s=$(st)

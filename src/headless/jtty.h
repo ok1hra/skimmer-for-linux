@@ -54,9 +54,10 @@ gboolean skim_jtty_parse_line(const char *line, SkimJttyUpdate *out);
  * it calls CQ. FALSE: none (yet). */
 gboolean skim_jtty_sender(const char *text, char *call, gsize size, gboolean *cq);
 
-/* A spot (a reader thread): its call, RF Hz, dB, CQ or DE, band, the time. */
+/* A spot (a reader thread): its call, RF Hz, dB, CQ or DE, band, the time,
+ * the message so far (it may still grow). */
 typedef void (*SkimHdJttySpotCb)(const char *call, double freq_hz, int snr_db, gboolean cq,
-                                 const char *band, gint64 t, gpointer user);
+                                 const char *band, gint64 t, const char *msg, gpointer user);
 
 typedef struct {
   const gboolean *band_on;             /* the matrix: per receiver (NULL = none) */

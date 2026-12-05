@@ -89,10 +89,11 @@ gboolean skim_js8_parse_line(const char *line, SkimJs8Decode *out);
 gboolean skim_js8_sender(const SkimJs8Frame *f, char *call, gsize size);
 
 /* A spot: `confirmed` FALSE = the page only (a deep call not confirmed
- * yet); `cq` = heartbeat/CQ, else DE. Runs on a decoder thread. */
+ * yet); `cq` = heartbeat/CQ, else DE; msg = the frame as JS8Call renders
+ * it (SkimJs8Frame.text). Runs on a decoder thread. */
 typedef void (*SkimHdJs8SpotCb)(const char *call, double freq_hz, int snr_db, gboolean cq,
                                 const char *band, const char *grid, gint64 t,
-                                gboolean confirmed, gpointer user);
+                                gboolean confirmed, const char *msg, gpointer user);
 
 typedef struct {
   guint       submodes;                /* SKIM_JS8_M_* bits                     */

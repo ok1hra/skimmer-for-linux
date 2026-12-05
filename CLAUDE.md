@@ -464,7 +464,15 @@ here; what was done and why is in git.
   continent stays), and the counts and the heat map pass the cluster's other
   filters too (`Dxc.passes`); a click on any of these eyes opens a small
   menu by it (`openEyeMenu`, 2026-11-28, Dan): OFF (ON while it is out),
-  ONLY (the rest of its group out — `Dxc.setOnly`), ALL (`Dxc.setAll`); the DX cluster's columns are wifilt's, in its
+  ONLY (the rest of its group out — `Dxc.setOnly`), ALL (`Dxc.setAll`);
+  since 2026-12-05 (Dan; skdxc v5, applied once) the modes stand CW RTTY
+  JTTY JS8 WSPR FT8 FT4 (ladder, legend, filter), a first look has only
+  CW, RTTY, JTTY, JS8 on and the columns From, WPM, Band off; the Mode cell
+  is in its mode's colour (not CW); a digital spot's message (`msg` —
+  FT8/FT4, JS8, JTTY, WSPR; `spot_msg` around the feed call, /api/spots
+  `msg`, spots.tsv a 10th field) spans the phasing columns where they stay
+  empty; A↔B carries the band's phasing mode as an icon (MRC / MVDR, from
+  status.json) in place of the phase's arrow; the DX cluster's columns are wifilt's, in its
   alignment (UTC, kHz, DX, km with the bearing's arrow, From, SNR (was dB), WPM,
   then Band, Mode, Country — Mode after Band since 2026-11-27, Dan; Φ dB after SNR while a phased band's
   spot is listed: G of the spot's station, G_A in its tip — the pipeline

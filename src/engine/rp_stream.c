@@ -90,7 +90,7 @@ SkimRpStream *skim_rp_stream_new(const char *host, guint16 port) {
     g_mutex_init(&s->work[w].mu);
     g_cond_init(&s->work[w].cond);
   }
-  g_snprintf(s->device, sizeof(s->device), "Red Pitaya %s (SKRS)", host);
+  g_snprintf(s->device, sizeof(s->device), "Red Pitaya %s, IonoSpotter's own bitstream", host);
   return s;
 }
 
@@ -363,7 +363,7 @@ gboolean skim_rp_stream_start(SkimRpStream *s, const SkimRpStreamSpec *specs, gu
   skim_rp_stream_stop(s);
   g_set_error(error, SKIM_RP_STREAM_ERROR,
               acked ? SKIM_RP_STREAM_ERROR_NO_IQ : SKIM_RP_STREAM_ERROR_NO_REPLY,
-              acked ? "%s: SKRS started, but not every stream came" : "%s: no SKRS answer", s->host);
+              acked ? "%s: IonoSpotter's own bitstream started, but not every stream came" : "%s: no answer from IonoSpotter's own bitstream", s->host);
   return FALSE;
 }
 

@@ -221,8 +221,10 @@ static void take(Slot *s, guint run, gint64 origin_ms, const SkimJttyUpdate *u) 
   }
   const double rf = s->dial_hz + u->freq + 47;   /* the signal's middle: 4 tones of 31.25 Hz */
   const int snr = u->snr;
+  char text[sizeof m->text];
+  g_strlcpy(text, m->text, sizeof text);       /* the message so far, outside the lock */
   g_mutex_unlock(&j->lock);
-  if (spot && j->cfg.spot) { j->cfg.spot(call, rf, snr, cq, s->band, now / 1000, j->cfg.user); }
+  if (spot && j->cfg.spot) { j->cfg.spot(call, rf, snr, cq, s->band, now / 1000, text, j->cfg.user); }
 }
 
 typedef struct {

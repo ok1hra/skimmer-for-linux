@@ -95,6 +95,9 @@ h2.sect { margin: 4px 0 8px; }
 .tile .k { font-size: 11px; color: var(--mut); letter-spacing: .14em; text-transform: uppercase; }
 .tile .v { font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 700; }
 .tile .v small { font-size: 12px; color: var(--mut); font-weight: 400; letter-spacing: .04em; }
+.tile .v small.hot { color: var(--bad); font-weight: 700; }
+.tile .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#rp-tiles .tile .v { font-size: 19px; line-height: 1.15; }
 .contents { display: contents; }
 /* Statistics' summary (Dan, 2026-11-28: the tiles were a column of numbers
  * each): a table a mode — now, spots, calls — then the station, then what
@@ -743,6 +746,9 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .rp-state { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
             letter-spacing: .02em; font-size: 12px; font-variant-numeric: tabular-nums; }
 .rp-state.bad, .rp-state.warn { color: var(--warn); }
+/* a palette's head: the state takes the room, ⚙ and × at the right edge —
+ * Settings → Red Pitaya's own .rp-state (below) must not reach in here */
+.rp-head .rp-state, .fp-head .fp-state { margin: 0 0 0 auto; min-height: 0; flex: 1 1 auto; text-align: right; }
 .rp-close { background: none; border: 0; color: var(--muted); font: 16px/1 RC, sans-serif; padding: 0 3px; cursor: pointer; }
 .rp-close:hover { color: var(--bad); }
 .rp-scope { position: relative; flex: none; cursor: crosshair; }
@@ -1259,3 +1265,20 @@ header.has-banner nav, header.has-banner .brand-tip { cursor: auto; }
 .brand-card:focus { outline: none; }
 /* the password manager's user name (always "manager"): there for the browser, never seen */
 .pw-user { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; }
+
+/* DX cluster (Dan, 2026-12-05): the mode's cell in its colour (the bands'
+ * ladder), CW left plain; a digital mode's message over the phasing columns;
+ * the band's phasing as an icon in A↔B */
+.dxc td.c-mode.mc { color: #0b0f14; font-weight: 700; }
+.dxc td.mc-rtty { background: color-mix(in srgb, var(--m-rtty) 80%, transparent); }
+.dxc td.mc-ft8 { background: color-mix(in srgb, var(--m-ft8) 80%, transparent); }
+.dxc td.mc-ft4 { background: color-mix(in srgb, var(--m-ft4) 80%, transparent); }
+.dxc td.mc-js8 { background: color-mix(in srgb, var(--m-js8) 80%, transparent); }
+.dxc td.mc-wspr { background: color-mix(in srgb, var(--m-wspr) 80%, transparent); }
+.dxc td.mc-jtty { background: color-mix(in srgb, var(--m-jtty) 80%, transparent); }
+.dxc td.c-msg { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: ui-monospace, monospace; font-size: .85em; color: var(--mut); }
+.dxc .c-ab .ph-mrc path, .dxc .c-ab .ph-mvdr path { fill: none; stroke: currentColor; stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round; }
+.dxc .c-ab .ph-mvdr path:first-child { fill: currentColor; fill-opacity: .25; }
+.dxc .c-ab text.ph-l { font-size: 10px; font-weight: 700; fill: currentColor; }

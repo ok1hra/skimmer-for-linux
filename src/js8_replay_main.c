@@ -31,8 +31,8 @@ static guint nspots;
 static GMutex lock;
 
 static void spot_cb(const char *call, double freq_hz, int snr, gboolean cq, const char *band,
-                    const char *grid, gint64 t, gboolean confirmed, gpointer user) {
-  (void)user; (void)t;
+                    const char *grid, gint64 t, gboolean confirmed, const char *msg, gpointer user) {
+  (void)user; (void)t; (void)msg;
   g_mutex_lock(&lock);
   printf("SPOT %-12s JS8 %9.1f kHz %4d dB %s %s %s %s\n", call, freq_hz / 1e3, snr, cq ? "CQ" : "DE",
          band, grid && *grid ? grid : "-", confirmed ? "FEED" : "PAGE");

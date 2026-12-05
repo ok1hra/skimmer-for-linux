@@ -364,7 +364,7 @@ static void expire(SkimHdFt8 *f) {             /* lock held */
 }
 
 typedef struct {
-  char   call[16], grid[8];
+  char   call[16], grid[8], msg[40];
   double freq_hz;
   int    snr;
   gboolean cq;
@@ -459,6 +459,7 @@ static void decode_job(gpointer data, gpointer user) {
       f->min[s->band].spots++;
       Out o = { .freq_hz = s->dial_hz + d->df, .snr = d->snr, .cq = d->cq, .t = d->t_ms / 1000 };
       g_strlcpy(o.call, d->call, sizeof o.call);
+      g_strlcpy(o.msg, d->msg, sizeof o.msg);
       const char *g = d->grid[0] ? d->grid : g_hash_table_lookup(f->grids, d->call);
       g_strlcpy(o.grid, g ? g : "", sizeof o.grid);
       g_array_append_val(out, o);
@@ -479,7 +480,7 @@ static void decode_job(gpointer data, gpointer user) {
   for (guint i = 0; i < out->len; i++) {        /* outside the lock: the feed's own */
     const Out *o = &g_array_index(out, Out, i);
     f->spot(o->call, skim_ft8_mode_name(s->mode), o->freq_hz, o->snr, o->cq, s->name, o->grid, o->t,
-            f->user);
+            o->msg, f->user);
   }
   g_array_unref(out);
   g_array_unref(got);

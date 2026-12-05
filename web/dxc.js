@@ -35,12 +35,36 @@ const Dxc = (() => {
       `title="VOACAP: the day from ${esc(s.where.name)} to here — 24 UTC hours × the bands, ${esc(s.band || '')} and the hour now marked" aria-label="VOACAP">${VOA_ICON}</button>`
     : '');
   const phaseSeen = () => rows.some((s) => 'phase' in s || 'phase_a' in s);
+  // a digital mode's message (FT8, FT4, JS8, JTTY, WSPR — they are not
+  // phased): over the phasing columns, empty on its row (Dan, 2026-12-05)
+  const msgRow = (s) => !!s.msg && !('phase' in s) && !('phase_a' in s);
+  const PCOLS = new Set(['phase', 'mix', 'ab']);
+  const pcolsOn = () => phaseSeen() || rows.some(msgRow);
+  // the phasing the band runs now (status.json bands[].phase.mode): an icon
+  // in A↔B instead of the phase's arrow (Dan, 2026-12-05) — MRC adds the two
+  // antennas, MVDR also puts a null on what interferes
+  const bandPhase = (band) => {
+    const st = typeof status !== 'undefined' ? status : null;
+    const b = st && (st.bands || []).find((x) => x.band === band);
+    return (b && b.phase && b.phase.mode) || '';
+  };
+  const PH_ICON = {
+    mrc: '<g class="ph-mrc"><path d="M62 2.5 L69 7 L62 11.5 M69 7 H76 M73.5 4.5 L76 7 L73.5 9.5"/></g>',
+    mvdr: '<g class="ph-mvdr"><path d="M66 7 C69 1.5 77 1.5 77 7 C77 12.5 69 12.5 66 7 Z"/><path d="M60 4.5 L64 9.5 M64 4.5 L60 9.5"/></g>',
+  };
+  const PH_NAME = { mrc: 'MRC — the two antennas added, each by how well it hears the station',
+                    mvdr: 'MVDR — the antennas added for the station, with a null on what interferes',
+                    fixed: 'Fixed — a hand-set gain and phase on B', a: 'A alone', b: 'B alone' };
   const sgn = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}`;
   const antA = () => (typeof antIn === 'function' ? antIn(0) : 'IN1');
   const antB = () => (typeof antIn === 'function' ? antIn(1) : 'IN2');
   const DEF = { bands: {}, call: '', regex: false, kmMin: 0, kmMax: 20000, azMin: 0, azMax: 360,
-                dbMin: -30, dbMax: 60, spMin: 0, spMax: 99, modes: { CW: true, RTTY: true, FT8: true, FT4: true, JS8: true, WSPR: true, JTTY: true }, country: '',
-                src: { here: true, worker: true, peer: true }, conts: {}, age: 30, hidden: { src: true }, nocq: false };
+                dbMin: -30, dbMax: 60, spMin: 0, spMax: 99,
+                // on a page's first look the keyboard modes (Dan, 2026-12-05): CW, RTTY, JTTY, JS8 —
+                // WSPR, FT8 and FT4 a click away (they would bury the rest)
+                modes: { CW: true, RTTY: true, JTTY: true, JS8: true, WSPR: false, FT8: false, FT4: false }, country: '',
+                src: { here: true, worker: true, peer: true }, conts: {}, age: 30,
+                hidden: { src: true, speed: true, band: true }, nocq: false };
   const load = () => { try { return JSON.parse(localStorage.getItem('skdxc') || '{}'); } catch (e) { return {}; } };
   const F = { ...JSON.parse(JSON.stringify(DEF)), ...load() };
   if (!(F.age > 0 && F.age <= 30)) F.age = 30;            // the status page keeps half an hour
@@ -54,7 +78,13 @@ const Dxc = (() => {
   // v4: the stations heard not calling CQ are hidden by default (Dan,
   // 2026-12-04) — the old "shown" was the default, not a choice
   if (!(F.v >= 4)) F.nocq = false;
-  F.v = 4;
+  // v5 (Dan, 2026-12-05): the new first look once — CW, RTTY, JTTY, JS8 on,
+  // the columns From, WPM and Band off; a browser's choices after it stay
+  if (!(F.v >= 5)) {
+    F.modes = { ...DEF.modes };
+    F.hidden = { ...(F.hidden || {}), ...DEF.hidden };
+  }
+  F.v = 5;
   // every change is the user's: the ladder and the map's age buttons follow
   const save = () => {
     try { localStorage.setItem('skdxc', JSON.stringify(F)); } catch (e) { /* private window */ }
@@ -200,7 +230,7 @@ const Dxc = (() => {
         `<div class="fm-t">Bearing (a sector; 300 to 60 crosses north)</div>${range('azMin', 'azMax', 0, 360, 5, '°')}`;
       case 'db': return `<div class="fm-t">Signal (FT8/FT4, JS8: the SNR in 2500 Hz)</div>${range('dbMin', 'dbMax', -30, 60, 1, 'dB')}`;
       case 'speed': return `<div class="fm-t">Speed (WPM; RTTY: baud)</div>${range('spMin', 'spMax', 0, 99, 1, '')}`;
-      case 'mode': return `<div class="fm-t">Mode</div>${checks('modes', ['CW', 'RTTY', 'FT8', 'FT4', 'JS8', 'WSPR', 'JTTY'])}` +
+      case 'mode': return `<div class="fm-t">Mode</div>${checks('modes', ['CW', 'RTTY', 'JTTY', 'JS8', 'WSPR', 'FT8', 'FT4'])}` +
         '<div class="fm-note">The same switches as the eyes in the Bands legend: a mode left out is out of the ' +
         'bands\' counts, the heat map, the map and this table. WSPR: a row a station and band in 10 min, as FT8.</div>';
       case 'country': return `<div class="fm-t">Country contains</div><input data-f="country" value="${esc(F.country)}" placeholder="Japan, Russia…">` +
@@ -303,12 +333,14 @@ const Dxc = (() => {
                        : s.held === false ? 'the meters\' estimate (the combiner did not hold the station)' : null].filter(Boolean).join(' · ');
         const w = r == null ? 0 : Math.max(-1, Math.min(1, r / 12)) * 28;
         const bar = r == null ? '' : `<rect x="${w < 0 ? 30 + w : 30}" y="3" width="${Math.max(1.5, Math.abs(w))}" height="8" fill="${w < 0 ? '#18b0c9' : '#ffb21f'}"/>`;
-        const tri = d == null ? '' : `<g transform="translate(70 7) rotate(${Math.round(d)})"><path d="M0 -7 L5.5 5.5 L0 3 L-5.5 5.5 Z" fill="currentColor"/></g>`;
-        return `<td class="c-ab" title="${esc(tip)}"><svg viewBox="0 0 78 14" width="78" height="14" aria-hidden="true">` +
-          `<line x1="30" y1="1" x2="30" y2="13" class="mid"/>${bar}${tri}</svg></td>`;
+        const pm = bandPhase(s.band);
+        const icon = PH_ICON[pm] || (pm ? `<text x="69" y="11" text-anchor="middle" class="ph-l">${pm === 'fixed' ? 'F' : esc(pm.toUpperCase())}</text>` : '');
+        const tip2 = pm ? `${tip} · the band's phasing now: ${PH_NAME[pm] || pm}` : tip;
+        return `<td class="c-ab" title="${esc(tip2)}"><svg viewBox="0 0 78 14" width="78" height="14" aria-hidden="true">` +
+          `<line x1="30" y1="1" x2="30" y2="13" class="mid"/>${bar}${icon}</svg></td>`;
       }
       case 'speed': return `<td class="c-speed">${s.speed || ''}</td>`;
-      case 'mode': return `<td class="c-mode">${esc(s.mode)}${s.nocq ? '<small class="nocq" title="heard, not calling CQ (a caller, or a station in a QSO) — shown here and kept in the archive, never sent to the telnet feed, the RBN or PSK Reporter">·DE</small>' : ''}</td>`;
+      case 'mode': return `<td class="c-mode${s.mode && s.mode !== 'CW' ? ` mc mc-${esc(s.mode.toLowerCase())}` : ''}">${esc(s.mode)}${s.nocq ? '<small class="nocq" title="heard, not calling CQ (a caller, or a station in a QSO) — shown here and kept in the archive, never sent to the telnet feed, the RBN or PSK Reporter">·DE</small>' : ''}</td>`;
       case 'band': return `<td class="c-band">${esc(s.band)}</td>`;
       case 'country': return `<td class="c-country">${s.where ? esc(s.where.name) : ''}</td>`;
       case 'src': return `<td class="c-src">${s.src ? esc(s.src) : '—'}</td>`;
@@ -317,7 +349,13 @@ const Dxc = (() => {
   }
   function draw() {
     if (!el) return;
-    const vis = COLS.filter(([c]) => !F.hidden[c] && ((c !== 'phase' && c !== 'ab' && c !== 'mix') || phaseSeen()));
+    const vis = COLS.filter(([c]) => !F.hidden[c] && (!PCOLS.has(c) || pcolsOn()));
+    const pvis = vis.filter(([c]) => PCOLS.has(c)).map(([c]) => c);
+    // a row's cells; a digital mode's message spans the phasing columns
+    const cells = (s) => vis.map(([c]) => {
+      if (!PCOLS.has(c) || !msgRow(s)) return cell(c, s);
+      return c === pvis[0] ? `<td class="c-msg" colspan="${pvis.length}" title="${esc(`${s.mode}: ${s.msg}`)}">${esc(s.msg)}</td>` : '';
+    }).join('');
     const shown = rows.filter((s) => pass(s));
     kmR = spanOf(shown.filter((s) => s.km != null).map((s) => s.km));
     dbR = spanOf(shown.filter((s) => Number.isFinite(s.snr)).map((s) => s.snr));
@@ -337,9 +375,9 @@ const Dxc = (() => {
       c === 'ab' ? `<th class="c-ab" title="how the two antennas hear the station: the bar from the middle — left ${esc(antA())} (A) stronger, right ${esc(antB())} (B) stronger, ±12 dB to the end; the triangle — its phase on B against A (up = in phase, down = opposite, turned right = B ahead); a phased band's spots only">${n}</th>` :
       `<th data-c="${c}" class="c-${c}"><span>${n}</span><button type="button" class="fbtn${active[c] && active[c]() ? ' on' : ''}" title="filter">▾</button></th>`).join('')}</tr>`;
     el.querySelector('tbody').innerHTML = shown.length ? shown.map((s) =>
-      `<tr data-call="${esc(s.call)}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}${watched(s.call) ? ' watch' : ''}${s.nocq ? ' nocq' : ''}">${vis.map(([c]) => cell(c, s)).join('')}</tr>`).join('')
+      `<tr data-call="${esc(s.call)}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}${watched(s.call) ? ' watch' : ''}${s.nocq ? ' nocq' : ''}">${cells(s)}</tr>`).join('')
       : `<tr><td colspan="${vis.length}" class="mut">${rows.length ? 'the filters leave nothing' : 'no spots in the last half hour'}</td></tr>`;
-    el.querySelector('.dxc-cols').innerHTML = COLS.filter(([c]) => (c !== 'phase' && c !== 'ab' && c !== 'mix') || phaseSeen()).map(([c, n]) =>
+    el.querySelector('.dxc-cols').innerHTML = COLS.filter(([c]) => !PCOLS.has(c) || pcolsOn()).map(([c, n]) =>
       `<label><input type="checkbox" data-col="${c}"${F.hidden[c] ? '' : ' checked'}> ${c === 'play' ? 'listen' : c === 'km' ? 'km, bearing' : n}</label>`).join('');
     onChange(shown, marked);
   }
