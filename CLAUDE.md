@@ -380,7 +380,11 @@ here; what was done and why is in git.
   what-is line (`#whatis`, localStorage `skwhat`); the first-visit dialog
   is two coach marks on the page — the eye, the speaker — shown once calm
   (`coachSync`, `skhints`); the filters on now are chips with their own ×
-  beside "clear all" (`Dxc.chips`; clear = every mode on); the engine's
+  beside "clear all" (`Dxc.chips`; clear = every mode on) — since v0.11.2 a
+  mode left out says so under itself in the bands' legend, "hidden ×" in its
+  own column (`.lg-col`, `.lg-tag`; Dan chose it of three drawn designs,
+  2026-12-05), and the chips beside are the other filters ("also:"), a mode
+  only where the legend has none for it (a peer's; `chips(modes, true)`); the engine's
   counters live under Details; the DX cluster shows one phasing column by
   default (Φ dB; A|B % and the A/B bar under "columns"). Settings: seven
   tabs (below). The waterfall's bar is four named groups — View (the
@@ -416,7 +420,19 @@ here; what was done and why is in git.
   (the .bit in `fpga/bin/`, shipped like the agent; `--redpitaya
   install-fpga|install-stock`); Statistics shows the ADC peaks and clips.
 - **The band × mode matrix** (2026-11-27 at Dan's request; Settings →
-  Bands & modes → Modes and schedules, `drawMatrix` in app.js): a `[bands]` line
+  Bands & modes → Modes and schedules, `drawMatrix` in app.js; since v0.11.2
+  under a digital mode's tick stands how deep it decodes — FT8/FT4 Fast /
+  Normal / Deep, JS8's submodes and "restarted" while its decoder is not
+  kept running, WSPR Normal / Deep, with "×3" or "A·B" on a band on both
+  antennas (`digDepth`; the button opens `#mx-pop-dig`, which writes the
+  Decoders tab's own fields), and Phasing's method and "on both antennas"
+  get an amber edge and "back to …" off their recommended setting,
+  `recShow`; a setting that costs CPU as it stands carries a "CPU" mark and
+  what it costs, and stays in sight without "advanced settings" — index.html
+  `data-cost="VALUE=what;;…"` on the rate, the CW and RTTY engine, FT8's
+  depth 3, JS8 not kept running, the digital modes merged; `costShow`, the
+  matrix's engine and depth names in amber with it — Dan, 2026-12-05:
+  "nastaveni, ktera maji negativni dopad na vykon maji byt zvyraznene"): a `[bands]` line
   names its modes — cw[:engine], rtty, ft8, ft4, js8, wspr, `none` (only
   received); `[schedule]` `<band>=` / `<band>.<mode>=` windows
   (`src/headless/schedule.c`: HHMM-HHMM, A..B with sunrise/sunset ±N[h],
@@ -581,7 +597,7 @@ here; what was done and why is in git.
   then Band, Mode, Country — Mode after Band since 2026-11-27, Dan; Φ dB after SNR while a phased band's
   spot is listed: G of the spot's station, G_A in its tip — the pipeline
   hands them to the feed's tap only, `skim_rbn_feed_spot_phased`, the line
-  unchanged; /api/spots `phase`, `phase_a`, spots.tsv an 8th field; then A|B % — each antenna's part of the station in the output, |ca|²·P_A vs |cb|²·P_B, `share_a`, 2026-12-04, Dan, also in [datalog] spots; since 2026-12-05 A↔B is the combiner's own B − A where it held the station (`held`, the one A|B % follows — MRC squares it), the meters' longer view in the tip (`ab_meter`); not held = "A" (MRC sends A alone) or –); the map's wheel zooms only inside
+  unchanged; /api/spots `phase`, `phase_a`, spots.tsv an 8th field; then A|B % — each antenna's part of the station in the output, |ca|²·P_A vs |cb|²·P_B, `share_a`, 2026-12-04, Dan, also in [datalog] spots; since 2026-12-05 A↔B is the combiner's own B − A where it held the station (`held`, the one A|B % follows — MRC squares it), the meters' longer view in the tip (`ab_meter`); not held = "A" (MRC sends A alone) or –; since v0.11.2 (2026-12-05, Dan: "muze byt v sloupci A↔B namisto auto skutecne pouzita metoda?") A↔B's icon is what the combiner applied to this spot's station, Auto resolved — `how`: mrc, mvdr, a, b (one antenna alone: mode A/B, the guard, "never below the better antenna"), fixed (`SkimPhaseHow`, `skim_combiner_chan_info` → `SkimStation.phase_how` → `SkimRbnPhase.how`; /api/spots `how`, the spot log's 9th phased field, spots.tsv's last column) — the band's mode only for a spot without it on a band that is not Auto; and Φ dB, A|B %, A↔B are all on at a first look (dxc.js `F.v` 7 turns them on once for a stored state)); the map's wheel zooms only inside
   its circle; a newly opened page starts on Status (the tab is kept in
   sessionStorage, for a reload); scrolled, an arrow up (`#to-top`) on the
   line between the map and the bands at the window's bottom edge (one
@@ -590,7 +606,12 @@ here; what was done and why is in git.
   the table's status column says what a worker or a guard does
   with the band; statistics (`stats.c`, three
   rings: 1 min × 7 d, 15 min × 90 d, 1 h × 2 y, saved in place; file
-  version 11 (2026-12-02, Dan) = the CW v4 guard's pauses a band
+  version 12 (2026-12-05, Dan: "samotne cislo nevypovida o tom zda jde o
+  polovinu nebo promile") = what the losses are out of — `pipe_blocks`,
+  `ft8_cycles`, `js8_periods`, `rp_pkts` (sums, the LAN only): the Losses
+  table writes a count as "12 / 346k" (`lossCell`: only where every bucket
+  of the column has its total — history before 12 has none; the Red
+  Pitaya's overflows stand beside the packets its agent sent); version 11 (2026-12-02, Dan) = the CW v4 guard's pauses a band
   (`load_shed`, the share of the minute its CW was off — amber over the
   CW strip in "active decoders"; the thermal guard's stay red); the Losses
   table's % is of its column's whole time (the `lost_mean`,
@@ -609,7 +630,14 @@ here; what was done and why is in git.
   submode; for both: spots, senders that appeared, as "active" the senders
   heard a minute, SNR), and the helper programs' CPU (`cpu_helpers`:
   ionospotter-ft8d, ionospotter-js8d — a kept-running one read from /proc —,
-  ionospotter-wsprd — outside the process's own); version 5 added the thermal
+  ionospotter-wsprd — outside the process's own; since v0.11.2 every helper,
+  the running ones too — `helper_ticks`: the children waited for + each
+  running child from /proc/self/task/*/children, so ionospotter-jttyd, which
+  never ends, counts; status.json `cpu_helpers_pct` is the same over the last
+  half minute (the LAN only) and the header's CPU is the process + its
+  helpers, of the machine, the tip says them apart (`cpuLoad`, a worker's
+  row too) — Dan, 2026-12-05: "CPU 16 %, 87 °C" was the process alone, the
+  helpers were another 8 cores); version 5 added the thermal
   guard's pauses per band (`thermal`, the share of the bucket off — red in
   "active decoders by band"), 6 FT8; a version 3–6 file is carried over and
   kept as `stats.bin.v3` … `.v10` for an older build; ≈ 97 MB), settings (one parser:
@@ -961,7 +989,36 @@ here; what was done and why is in git.
   the `wspr` gate decodes two synthetic signals at 48 and 192 kHz, so a
   mirrored spectrum fails it. Needs a live check on air.
 - **FT8/FT4** (`[ft8] enabled`, default off — since v0.9.0 the matrix decides its bands, and it reports under [feed] call / [station] locator, see the matrix bullet; `src/headless/ft8.c`,
-  2026-11-22 at Dan's request): every FT8/FT4 dial (WSJT-X's list) whose
+  2026-11-22 at Dan's request; the decoders — also JS8's and JTTY's — are
+  built `-O3 -funroll-loops` since v0.11.2: the same messages for 59 % of the
+  CPU, the LDPC code's OSD search is 70–80 % of a cycle; -march, -flto gave
+  nothing, measured on recorded 40, 80, 160 m 2026-12-05. What else was
+  measured that day, the eight phase-p0 pairs, 3 min each, FT8, messages
+  and the decoder's CPU: the combination at depth 1 / 2 / 3 = 884 / 1110 /
+  1169 for 12 / 32 / 94 s; merged at depth 1 / 2 / 3 = 1022 / 1251 / 1314
+  for 32 / 94 / 277 s — merged at depth 2 costs what the combination does
+  at depth 3 and decodes 7 % more; depth 3 on a band with nothing costs
+  0.5 s a cycle and stream (syncmin 1.3: noise candidates through the OSD)
+  against 0.05 at depth 2. Tried and NOT worth it: the antennas at depth 1
+  beside the combination at 2 (1172 for 53 s: −6 % for −43 %, the crowded
+  80 m pays), one decode of the whole cycle in place of jt9's three stages
+  (55 % of the CPU, but −6…−10 % on a crowded 80 m — depth 2 in three
+  stages decodes more than depth 3 in one for the same CPU), one process
+  kept over the cycles (−5…−10 % CPU and the hashed calls resolved, the
+  same messages otherwise), and for merged "the combination first, its
+  messages subtracted from each antenna's audio before that is decoded"
+  (ft8d_main with `subtractft8`, 40/30/80 m: 95 % of the CPU and 95 % of
+  the messages — the time is not in the signals that decode, it is the OSD
+  on the candidates that do not). What did pay: the OSD itself in C —
+  `vendor/wsjtx-ft/osd174_91_c.c`, upstream's `osd174_91.f90` step for step
+  on bit-packed words, linked in its place (the Fortran file stays,
+  unpatched, for the gates `osd-c`, `osd-c-k77`, which run both on the same
+  inputs): the decoder's output byte for byte the same, its CPU 76 % at
+  depth 2 and 57 % at depth 3 on top of -O3 — Dan, 2026-12-05: "navrhy na
+  zmeny v workflow dekodovani, pripadne prekladu do C". Not the whole
+  decoder: gfortran's code is gcc's, only that routine was the time; what
+  leads the profile now is `gen_ft8wave` (the waveform for subtraction).
+  Never -ffast-math on that file: its sums are upstream's, in order): every FT8/FT4 dial (WSJT-X's list) whose
   dial + `lo_hz`…`hi_hz` (200–3500) lies inside 45 % of the rate around a
   received band's centre (`bands=`: only the [bands] names listed —
   2026-11-22, Dan: one band first, hra2 runs hot). `rx_iq_cb` → shift, WDSP to 12 kHz (240 taps),
