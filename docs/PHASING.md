@@ -637,7 +637,10 @@ of each through the FT8 decoder (`SKIM_REPLAY_PHASE`, `SKIM_REPLAY_BAND_OUT`;
 the station table and on the feed, the FT8 senders and messages, and what
 each phased mode lost or won against A ∪ B. No SNR meter answers "should
 this band be phased"; this does. A change to the combiner is run through
-it before it is kept.
+it before it is kept. `DIGI="window merged"` (the default) adds the two
+other ways of `[phase] digital` (below) to the FT8 tables, each run on the
+pair as the product runs it (`ionospotter-ft8-replay A.cf32 --b B.cf32
+--phase auto --digital window|merged`).
 
 Eight pairs of 3 minutes (rp-f08908, 2026-11-26; 160, 80, 40 and 30 m; CW
 v4), 2026-12-05:
@@ -658,6 +661,83 @@ beats every combination — the group's own reference did not switch there
 in 3 minutes (too few stations steered). The sample is small (24 minutes
 of one evening): it ranks the modes, it does not prove a dB.
 
+### FT8 and FT4 on both antennas: `[phase] digital` (2026-12-05)
+
+The digital modes' combination is the reference antenna (and its
+canceller where the group's noise is one source), and the reference is
+learnt from the CW stations the decoders hold. An FT8 window holds none,
+and it can prefer the other antenna: on 30 m B alone decoded 40 messages
+and every combination 31. `[phase] digital` (Settings → Bands & modes,
+"FT8 and FT4 on both antennas"; a restart) is what FT8 and FT4 do about
+it on a phased band:
+
+- **`combined`** (the default): the combination alone, as before.
+- **`window`**: each dial takes antenna A's and antenna B's IQ through a
+  front end of its own beside the combination's
+  (`skim_hd_ft8_push_div`), and every cycle the window's stations are
+  measured on B against A without a decoder (`src/headless/win_snr.c`):
+  bins of 23 Hz over the seconds the stations send, each bin's mean power
+  over its own floor — the 20th-percentile bin within ±375 Hz, the floor
+  between the stations, as WSJT-X's decoder takes its baseline — and the
+  median, over the bins a station holds on either antenna, of
+  SNR_B / SNR_A. The pipeline averages the cycles (a quarter of each new
+  one) and after three of them, past ±2 dB, gives the window's channels
+  that antenna as the digital modes' reference
+  (`skim_pipeline_phase_ref_hint` → `skim_combiner_set_digi_ref`; only
+  `skim_combiner_digi_coef` takes it, the CW decoders and the waterfall do
+  not; inside ±2 dB what it had, first the group's; a window not measured
+  for 5 min is forgotten). Cost: two more front ends a dial, about 1.5 %
+  of a CPU core each at 96 kHz.
+- **`merged`**: … and both antennas are decoded beside the combination
+  (three decoder runs a cycle), a message kept once — the same dial,
+  cycle and text — with who decoded it (`/api/ft8` `"src":"sab"`) and its
+  best SNR, spotted once; an a-priori decode of one stream is made good by
+  a clean one of another. What each stream gave is counted over the cycles
+  all three decoded (status.json `ft8.rx[].div`: all, sum, a, b, only_*;
+  Statistics → Phasing shows it), so the gain is read off the running
+  station, not assumed.
+
+Measured against the decoder's own SNR of the messages both antennas
+decoded (the medians of the cycles): 30 m FT8 +6.8 dB (the decoder +6.5),
+40 m FT8 −3.2 (−2.0), 40 m FT4 −2.5 (−2.0), 80 m FT8 +0.9 (+1.0), 80 m FT4
++2.1 (+3.2), 160 m FT8 +1.8 (+1.0): the same sign everywhere, within
+1.2 dB; one cycle alone scatters (30 m: 2 to 14 dB with 5 to 11 stations).
+Two floors that do not work: the slot's silent gap (the last second of an
+FT8 cycle) reads the thermal noise — right on a sparse window (30 m +5.6),
+wrong on a full one, where what limits a station is the others (40 m +1.8
+where A decodes more, single slots from −14 to +19); and one floor for the
+whole window, whose empty top (few stations send above 3 kHz) is the
+thermal noise again (40 m −0.2).
+
+FT8 + FT4 messages of the five bands' pairs (3 minutes each; mode Auto,
+`ionospotter-ft8-replay --b`):
+
+| | combined | window | merged | A alone | B alone |
+|---|---|---|---|---|---|
+| 160 m | 288 | 288 | 317 | 294 | 292 |
+| 80 m | 649 | 651 | 726 | 654 | 665 |
+| 40 m | 308 | 307 | 323 | 271 | 218 |
+| 30 m | 31 | 39 | 41 | 27 | 40 |
+| 20 m | 9 | 9 | 11 | 8 | 9 |
+| all | 1285 | 1294 | 1418 | 1254 | 1224 |
+
+Read: merging gives 10 % more messages than the combination alone (+133),
+on every band — on 160 and 80 m from the other antenna's own catch (only
+B decoded 16 and 46), on 40 m the canceller's (only the combination 40);
+the window's own antenna is 30 m's whole case (31 → 39, B alone 40) and
+changes nothing elsewhere. The windows decided B on 30 m FT8 (+6.5 dB),
+20 m FT8 (+2.8) and 80 m FT4, A on 40 m (−4.6, −4.1), and stayed with
+their group's on 160 m and 80 m FT8 (+1.8, +1.1). Merging costs the FT8
+decoders' CPU three times: 76 → 203 s of `ionospotter-ft8d` for the five
+bands' 180 s (0.42 → 1.13 of a core; 80 m, the fullest window, 17 → 49 %).
+
+FT8 and FT4 only: JS8 and WSPR run in cycles too and could be merged the
+same way, but the pairs hold too little of either to measure what it
+gives (one WSPR cycle a pair); JTTY is a stream — nothing to merge by
+message. The `[datalog]` item `phase` keeps a `digi` line a cycle (the
+window's measure, the reference, and merged: the messages by who decoded
+them) beside the combiner's states and events.
+
 ## Settings and coexistence
 
 - **Off by default.** A band without `ip=ab` is byte for byte as before:
@@ -672,7 +752,7 @@ of one evening): it ranks the modes, it does not prove a dB.
   the other IP stays free — SkimSrv keeps IP B. It costs two of that IP's
   eight receivers; `[rp] mode=extended` (an input per IP) refuses it. The
   pairer, the pipeline and everything after are the same. Settings →
-  Bands & modes: antenna "both — combined Φ" with IP "A · 2 receivers" (or B). `[phase]`: mode, layer2, tc_s, gate_db, history, wf_line.
+  Bands & modes: antenna "both — combined Φ" with IP "A · 2 receivers" (or B). `[phase]`: mode, digital, layer2, tc_s, gate_db, history, wf_line.
   `[phase.<band>]`: the Fixed weight and its memories (the panel writes
   them).
 - Refused by the config check (exit 2; greyed out in the form with the

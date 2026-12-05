@@ -155,6 +155,14 @@ here; what was done and why is in git.
   (`v4_workers`, 0 = half the CPUs) falls behind. The old DeepCW backend is
   shown as "DeepCW v1" (key `deepcw`). `docs/DEEPCW-V4.md`; needs a live
   check on air.
+- **A CW spot's speed** under the evidence extractor is the word's `dit`
+  (decode_cw_v4.c `word_dit_text`, 2026-12-05): the call's own text over its
+  length — from the first character's CTC spike to the last one's the
+  station sent every further character and the 3 dits before it — pooled
+  with the channel's last words of the same speed (±20 %, 20 s). Never back
+  to runs of the line over a threshold: they fall apart on a weak or fading
+  station and read 46–75 WPM for 30–37 (one call's ten readings 35–75, now
+  37–37). Gate `dcw4-stream` [C]: 18/28/38 WPM ± 6 %, also fading to 30 %.
 - **The evidence extractor** (`[decode] extractor`, default `balanced`; CW v4 only;
   `src/engine/callev.c`, `docs/EXTRACTOR.md`, 2026-12-01 at Dan's request): v4's
   words as events — keyed time, their own offset and level, the network's rows
@@ -328,7 +336,22 @@ here; what was done and why is in git.
   **Any change to the combiner goes through `tools/phase-calls-bench.sh
   BUILDDIR PAIRDIR`** (recorded pairs as A / B / each mode: CW calls, FT8
   messages) — eight pairs 2026-12-05: A 36 calls / 1254 messages, B 32 /
-  1224, Auto 36 / 1276, MVDR 37 / 1275, MRC 35 / 1264. The page was looked
+  1224, Auto 36 / 1276, MVDR 37 / 1275, MRC 35 / 1264. **FT8/FT4 on both
+  antennas** (`[phase] digital`, Dan 2026-12-05; Settings → Bands & modes;
+  default `combined` = as before): `window` — each dial takes A's and B's
+  IQ beside the combination (`skim_hd_ft8_push_div`), every cycle the
+  window is measured on B against A (`src/headless/win_snr.c`: 23-Hz bins
+  while the stations send, each over its LOCAL floor — the slot's gap and
+  a whole-window floor both read 40 m wrong), averaged in the pipeline
+  (`skim_pipeline_phase_ref_hint`: 3 cycles, ±2 dB) into the digital
+  modes' reference antenna of the window's channels
+  (`skim_combiner_set_digi_ref`); `merged` — … and A and B are decoded
+  beside the combination, a message once (`SkimFt8Decode.src`), counted by
+  who decoded it (status `ft8.rx[].div`, Statistics → Phasing, datalog
+  `digi`). Five pairs: combined 1285 messages, window 1294 (30 m 31 → 39),
+  merged 1418 (+10 %) for 3× the FT8 decoders' CPU.
+  `ionospotter-ft8-replay A.cf32 --b B.cf32 --digital …` runs a pair the
+  product's way. JS8/WSPR not merged (too little recorded to measure). The page was looked
   at in headless Chromium (`chromium-headless-shell` on hra2, driven over
   its DevTools port) against the simulated board, as `tests/rp-two-ip.sh`
   starts it — Status, the waterfall's bar, panel and monitor, Statistics →
@@ -493,7 +516,7 @@ here; what was done and why is in git.
   ways of phasing cannot be mixed.
 - **`meson test` = 58 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
-  only with gfortran, `cw-palette-net` and `neteq-js` only with node, `js8` only with C++20 + Boost headers). `headless-mock` runs
+  only with gfortran, `cw-palette-net`, `neteq-js` and `link-js` only with node, `js8` only with C++20 + Boost headers). `headless-mock` runs
   the whole ionospotter on `[radio] type=mock` (no radio).
 - **Hub, workers, peers** (`docs/HUB.md`): the PC with the radio passes the
   IQ of `@name` bands as int24 over TCP :7380 (`src/headless/hub.c`) to
@@ -534,8 +557,9 @@ here; what was done and why is in git.
   CW, RTTY, JTTY, JS8 on and the columns From, WPM, Band off; the Mode cell
   is in its mode's colour (not CW); a digital spot's message (`msg` —
   FT8/FT4, JS8, JTTY, WSPR; `spot_msg` around the feed call, /api/spots
-  `msg`, spots.tsv a 10th field) spans the phasing columns where they stay
-  empty; A↔B carries the band's phasing mode as an icon (MRC / MVDR, from
+  `msg`, spots.tsv a 10th field; a JS8 frame's without its "CALL: " —
+  `skim_js8_body`, the call stands in its own column) spans the phasing
+  columns where they stay empty; A↔B carries the band's phasing mode as an icon (MRC / MVDR, from
   status.json) in place of the phase's arrow; the DX cluster's columns are wifilt's, in its
   alignment (UTC, kHz, DX, km with the bearing's arrow, From, SNR (was dB), WPM,
   then Band, Mode, Country — Mode after Band since 2026-11-27, Dan; Φ dB after SNR while a phased band's
@@ -696,6 +720,28 @@ here; what was done and why is in git.
   It and the RTTY palette close each other (`apal`/`openAudioPal` in
   waterfall.js). Gate `cw-palette-net` (needs node): JS vs the C kernel's
   plain-array encoder, |Δp| ≤ 1e-4, the same text (`ionospotter-dcw4-ref`).
+  The strip's noise (the picture's floor and AUTOTUNE's SNR) is the median
+  of the bins inside the audio's passband (`passBins`/`passMedian`,
+  2026-12-05): over the whole 200–1000 Hz strip it was the filter's
+  stopband once the passband became 250 Hz, and a band without a station
+  was drawn white, 44 dB of "SNR" on noise.
+- **The link** (`[link] origins`, `app`; Settings → Spots out → Link; off by
+  default; `docs/LINK.md`, Dan 2026-12-05 — "two web applications, not their
+  servers"): the page and another web application in the same browser
+  exchange `window.postMessage` messages `{ionospotter: 1, type, …}` —
+  `ready`/`hello`, `spots` (every spot the page shows, new ones within ~10 s,
+  up to 60 min back on hello), `click` (the DX cluster's row marked or its
+  speaker: `sk-spot` in dxc.js), `tune` in (→ `linkTune`: the waterfall
+  there), `tuned`, `error`. `web/link.js` (`IonoLink`) serves both shapes:
+  the page (`role: page` — one window opened by the other, the header's
+  `#link-app`) and the bridge `web/link.html` (`role: bridge`, spots only —
+  framed by the application; it polls with a seat id of its own). Only the
+  origins of `GET /api/link` are answered, each answer addressed to its
+  origin; an origin is normalised as a browser writes it
+  (`skim_hd_config_origin`). **Only link.html is framable**, by those
+  origins (`harden(msg, ancestors)` in web.c) — the page keeps
+  `frame-ancestors 'none'`: never loosen it for the page, Settings lives
+  there. Gates `link-js` (node), `config`, `headless-mock`.
 - **VOACAP** (2026-12-04, Dan; `[voacap]`, default on; `src/headless/voacap.c`,
   `docs/VOACAP.md`): the system's voacapl (Debian `voacapl`, install.sh
   installs it — not built in) from every DXCC point of the map to
@@ -722,7 +768,11 @@ here; what was done and why is in git.
   clobbered by several bands), callev decisions (`ev_trace_path`), the
   tap, decodes, every spot (spot_log_add) and the RBN telnet feed raw
   (`rbn=` host:port list, a thread each, [feed] call); every file line
-  buffered. status.json `datalog` for the manager.
+  buffered. status.json `datalog` for the manager. Item `phase`
+  (2026-12-05): `phase-<band>.jsonl` of a phased band — a `state` line
+  every 10 s (phase_json, the noise groups, the held channels:
+  `phase_dlog_tick`), a line per event (mode, watchdog, b_missing, ref,
+  corr, guard, manual) and `digi` per FT8/FT4 cycle (`ft8_cycle`).
 - **Good calls** (2026-12-02, Dan; Settings → Spots out → Good calls): `[filter] good=`
   (calls, spaces or commas) and `<config>/ionospotter/good-calls.txt`
   (uploaded on the page — `POST /api/goodcalls` text= / remove=1, managers,

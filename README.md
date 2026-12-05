@@ -346,7 +346,12 @@ streaming from unless told to (`--take-over`).
   stations' own keying: the waterfall's **Φ +1.3 dB** (green: it pays, red:
   it costs), **Σ | A | B** beside it to see and hear one antenna alone, and
   Statistics → Phasing says after a week whether a band's second receiver
-  is worth it. A band that phasing costs for ten minutes runs on its better
+  is worth it. FT8 and FT4 on such a band decode the combination; "FT8 and
+  FT4 on both antennas" (`[phase] digital`) can put them on the antenna
+  their own window hears better (`window`), or decode each antenna beside
+  the combination and keep every message once (`merged`: about 10 % more
+  messages for three times the FT8 decoders' CPU — the page counts what
+  each way decodes). A band that phasing costs for ten minutes runs on its better
   antenna alone for half an hour by itself. A phased band takes a second
   receiver of the board and about twice the band's CPU.
   [`docs/PHASING.md`](docs/PHASING.md).
@@ -924,6 +929,19 @@ manager and the LAN (`[visitors] free_from`) are never counted. A window
 turned away says why, and that anyone can run their own IonoSpotter, and
 tries again by itself; status.json `access` says how many places are taken.
 
+**Link to another web application** (Settings → Spots out → Link, `[link]`,
+off by default): a logger, a rig control or any other web application open
+in the same browser gets this page's spots and the spot picked in the DX
+cluster, and may ask the page to show a frequency on the waterfall. The two
+pages talk in the browser (`window.postMessage`), not their servers: name the
+application's origin under `origins` (`https://log.example.org
+http://192.168.1.20:8080`; `*` = any page) and, to have the page's header open
+it, its address under `app`. One window opens the other — or the application
+frames the spotter's `link.html`, which gives it the spots without the page
+being open. The messages, the limits a browser sets (an https application
+and an http spotter; a spotter with a sign-in) and a client of forty lines:
+[`docs/LINK.md`](docs/LINK.md), to try with `docs/link-demo.html`.
+
 ### Settings and the manager's password
 
 Settings and Log are for the manager only: until you sign in they are not
@@ -1026,9 +1044,17 @@ CW v4 and DeepRTTY word as the evidence extractor gets it) with
 `words-<band>.map` (which words each band took), `callev-<band>.jsonl` (the
 extractor's decisions), `tap-<band>.log` (the text extractors' input,
 `ionospotter-tap-replay`), `decodes-<band>.log`, `spots-YYYYMMDD.tsv` (every
-spot, ms) and `rbn-<host>-<port>-YYYYMMDD.txt` (the RBN's telnet feed under
-`[feed] call`, each line after its arrival in unix ms). `what=` picks some
-(meta, words, trace, tap, decodes, spots, rbn); `rbn=` other feeds
+spot, ms; its last two columns: antenna B over A in dB as the combiner
+measured it on the station, and whether the station was held on one
+antenna — 0, 1 the guard's, 2 the watchdog's), `rbn-<host>-<port>-YYYYMMDD.txt`
+(the RBN's telnet feed under `[feed] call`, each line after its arrival in
+unix ms) and, for a band on both antennas, `phase-<band>.jsonl`: a `state`
+line every 10 s (the band's sums, every noise group, every channel that
+holds something), a line at once for each event (the mode, the watchdog,
+antenna B missing, a group's reference antenna or null, a channel's guard,
+the hand-set channels) and a `digi` line for every FT8/FT4 cycle under
+`[phase] digital` — roughly 20–60 MB a day a band. `what=` picks some
+(meta, words, trace, tap, decodes, spots, rbn, phase); `rbn=` other feeds
 (`telnet.reversebeacon.net:7001` is the RBN's FT8). Nothing is deleted —
 the words take a few GB a day on busy bands. To replay one band's
 extractor: `words-cw.wtap` as `words.wtap` and `words-<band>.map` as
@@ -1082,7 +1108,7 @@ The command line wins over the config. The log and `/status.json`
 | `ionospotter-tap-replay` | Replay a decode tap through the feed policy and the learned gate |
 | `ionospotter-cw-bench` | CW decoder bench on synthetic keying |
 | `ionospotter-phase-bench` | What two antennas give on a recorded pair: the combiner's numbers in time, MVDR and MRC side by side |
-| `tools/phase-calls-bench.sh` | Recorded pairs replayed as antenna A, antenna B and each phasing mode: the CW calls and FT8 messages each way decodes |
+| `tools/phase-calls-bench.sh` | Recorded pairs replayed as antenna A, antenna B and each phasing mode: the CW calls and FT8 messages each way decodes — and FT8/FT4 on the antenna their window hears better, and merged (`[phase] digital`) |
 | `ionospotter-tci-probe` | IQ ingest from a TCI server (the engine still has a TCI client) |
 
 ## Compare two skimmers (`skimmer-compare/`)
