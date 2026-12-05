@@ -1424,17 +1424,20 @@ static char *web_phase_post(GHashTable *form, guint *st, gpointer user) {
         if (strcmp(out, text) != 0 && !skim_hd_config_save(h->cfg_path, out, &bak, &err)) {
           body = json_error(st, 500, err->message);
         } else {
+          /* the fixed weight and the memories only: the mode stays [phase]
+           * mode's, the panel's choice lasts while the band is watched
+           * (Dan, 2026-12-05: a saved mode outlived the global one) */
           SkimHdBand *cb = &h->cfg.band[i];
-          cb->phase_mode = (gint)m;
+          cb->phase_mode = -1;
           cb->fixed_gain_db = gain;
           cb->fixed_phase_deg = phase;
           memcpy(cb->mem, b->ph_mem, sizeof(cb->mem));
-          b->ph_conf_mode = (gint)m;               /* the new preset */
           b->ph_conf_gain = gain;
           b->ph_conf_phase = phase;
-          b->ph_live = b->ph_nman > 0;          /* hand-set channels stay live */
-          g_message("phase: %s saved to %s — %s, fixed %.2f dB %.1f° (previous: %s)", band,
-                    h->cfg_path, skim_phase_mode_name(m), gain, phase, bak ? bak : "unchanged");
+          b->ph_live = b->ph_nman > 0 || m != (SkimPhaseMode)b->ph_conf_mode ||
+                       (m == SKIM_PHASE_FIXED && (gain != b->ph_conf_gain || phase != b->ph_conf_phase));
+          g_message("phase: %s saved to %s — fixed %.2f dB %.1f°, the mode stays [phase] mode's (previous: %s)",
+                    band, h->cfg_path, gain, phase, bak ? bak : "unchanged");
           body = g_strdup_printf("{\"ok\":true,\"saved\":true,\"band\":\"%s\",\"mode\":\"%s\"}",
                                  b->name, skim_phase_mode_name(m));
         }
@@ -3426,6 +3429,7 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
     s->share_a = phase->share_a;
     s->held = phase->held;
     s->ab_meter_db = phase->ab_meter_db;
+    s->phase_meter_db = phase->meter_db;
   }
   s->t = g_get_real_time() / G_USEC_PER_SEC;
   g_strlcpy(s->call, call, sizeof(s->call));
@@ -3532,10 +3536,11 @@ static gboolean spot_json(const SkimHdSpot *s, gpointer user) {
     g_string_append_c(o, '"');
   }
   if (s->phased) {                             /* a phased band's: phasing's gain */
-    const double v[6] = { s->phase_db, s->phase_a_db, s->ab_db, s->ab_deg, s->share_a, s->ab_meter_db };
-    static const char *const K[6] = { "phase", "phase_a", "ab_db", "ab_deg", "share_a", "ab_meter" };
+    const double v[7] = { s->phase_db, s->phase_a_db, s->ab_db, s->ab_deg, s->share_a, s->ab_meter_db,
+                          s->phase_meter_db };
+    static const char *const K[7] = { "phase", "phase_a", "ab_db", "ab_deg", "share_a", "ab_meter", "phase_meter" };
     g_string_append_printf(o, ",\"held\":%s", s->held ? "true" : "false");
-    for (int k = 0; k < 6; k++) {
+    for (int k = 0; k < 7; k++) {
       char n[G_ASCII_DTOSTR_BUF_SIZE];
       g_ascii_formatd(n, sizeof(n), k == 3 ? "%.0f" : k == 4 ? "%.2f" : "%.1f", v[k]);
       g_string_append_printf(o, ",\"%s\":%s", K[k], isnan(v[k]) ? "null" : n);

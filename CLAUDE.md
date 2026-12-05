@@ -275,8 +275,10 @@ here; what was done and why is in git.
   waterfall of what it gave (`phase_hist.c`, `<state>/phase-<band>.bin`,
   a minute × 7 d + a quarter hour × 90 d, `GET /api/phase_hist`). Settings
   → Bands: IP "A+B Φ". The waterfall's Φ opens the phasing
-  panel (mode MVDR/MRC/Fixed, Fixed gain/phase, "from MVDR", M1–M3, Save → phase= and
-  `[phase.<band>]` in the config, no restart; `[phase] mode` default MRC
+  panel (mode MVDR/MRC/Fixed, Fixed gain/phase, "from MVDR", M1–M3, Save →
+  `[phase.<band>]` in the config, no restart — since 2026-12-05 (Dan) never
+  the mode: every phased band runs `[phase] mode`, an old band `phase=` is
+  read and dropped; `[phase] mode` default MRC
   since 2026-12-04, Settings → Red Pitaya → Antennas; a waterfall change
   lasts while the band is watched there, 15 s after it goes back — status
   `phase.preset`/`live`, ΦMRC in the Status table; the panel's phasor of the

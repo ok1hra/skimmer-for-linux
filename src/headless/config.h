@@ -44,7 +44,8 @@
  *            steer their own channels — layer 2)
  *   [phase.<band>]  a phased band's own: fixed_gain_db, fixed_phase_deg, and
  *            the phasing panel's memories m1..m3 = "gain_db,phase_deg" (the
- *            panel's Save writes them, with the band's phase=)
+ *            panel's Save writes them; the mode is [phase] mode's — a band's
+ *            old phase= is read and dropped since 2026-12-05)
  *   [decode] engine=v3|v4|v2|deepcw (the bands that name none), log=true|false,
  *            v4_workers (0 = half the CPUs): CW v4's inference threads,
  *            engine_threads (0 = by the band's width): the threads a band's

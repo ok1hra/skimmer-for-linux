@@ -483,13 +483,10 @@ static void station_gone_fwd(const SkimStation *st, gpointer user);
  * phase, A's share); FALSE for an unphased one. */
 gboolean skim_pipeline_station_phase(const SkimStation *st, SkimRbnPhase *out) {
   if (!st || !st->phased) { return FALSE; }
-  const double best = isnan(st->snr2_b_db) || st->snr2_a_db >= st->snr2_b_db
-                          ? st->snr2_a_db : st->snr2_b_db;
-  const double sy = isnan(st->phase_gain_db) || isnan(best) ? NAN : best + st->phase_gain_db;
   const double meter = st->snr2_b_db - st->snr2_a_db;
   const gboolean held = st->held && isfinite(st->ab_held_db);
-  *out = (SkimRbnPhase){ st->phase_gain_db, sy - st->snr2_a_db, held ? st->ab_held_db : meter,
-                         st->phase_deg, st->share_a, held, meter };
+  *out = (SkimRbnPhase){ st->phase_gain_db, st->phase_a_db, held ? st->ab_held_db : meter,
+                         st->phase_deg, st->share_a, held, meter, st->phase_meter_db };
   return TRUE;
 }
 
@@ -566,7 +563,10 @@ static void phase_fill(SkimPipeline *p, SkimStation *st, guint c) {
   const double sy = skim_phase_meter_snr(p->pmeter, SKIM_PH_Y, c);
   const double best = isnan(st->snr2_b_db) || st->snr2_a_db >= st->snr2_b_db
                           ? st->snr2_a_db : st->snr2_b_db;
-  st->phase_gain_db = isnan(sy) || isnan(best) ? NAN : sy - best;
+  /* the three meters' view (each its own floor, peak and history — on a
+   * station that comes and goes they part by dB either way): the tip only */
+  st->phase_meter_db = isnan(sy) || isnan(best) ? NAN : sy - best;
+  st->phase_gain_db = st->phase_a_db = NAN;
   SkimCombinerChanInfo ci;
   const gboolean info = p->comb && !p->b_missing && skim_combiner_chan_info(p->comb, c, &ci);
   st->phase_deg = info ? ci.sig_phase_deg : NAN;
@@ -582,6 +582,15 @@ static void phase_fill(SkimPipeline *p, SkimStation *st, guint c) {
   st->held = info && ci.steered && isfinite(ci.sig_a) && isfinite(ci.sig_b) && ci.sig_a > 0 &&
              ci.sig_b > 0 && ci.noise_a > 0 && ci.noise_b > 0;
   st->ab_held_db = st->held ? 10.0 * log10((ci.sig_b / ci.noise_b) / (ci.sig_a / ci.noise_a)) : NAN;
+  /* what phasing gave it (Dan, 2026-12-05: "−7.9", "+21.6 at 32|68 %"): the
+   * combiner's estimate of the weight applied — the station's λ·v·vᴴ and the
+   * noise R_n alike for A, B and the output, so two antennas give what they
+   * can (MRC about +3 dB at most, MVDR more only with a null on something) */
+  if (st->held && isfinite(ci.gain_db)) {
+    const double sa = ci.sig_a / ci.noise_a, sb = ci.sig_b / ci.noise_b;
+    st->phase_gain_db = ci.gain_db;
+    st->phase_a_db = ci.gain_db + 10.0 * log10(MAX(sa, sb) / sa);
+  }
   if (info) {
     double pa = ci.sig_a, pb = ci.sig_b;
     if (!(isfinite(pa) && isfinite(pb))) {
@@ -1823,6 +1832,7 @@ static void ev_spot(const SkimCallevSpot *s, gpointer user) {
     st.speed = s->wpm;
     st.snr_db = s->snr_db;
     st.snr2_db = st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = st.share_a = NAN;
+    st.phase_a_db = st.phase_meter_db = NAN;
     if (p->pmeter && p->nchan) { phase_fill(p, &st, chan_of_hz(p, s->hz)); }   /* Φ dB, A|B % */
     st.score = 1.0;
     st.cq = FALSE;
@@ -1836,6 +1846,7 @@ static void ev_spot(const SkimCallevSpot *s, gpointer user) {
   st.snr_db = s->snr_db;
   st.snr2_db = NAN;
   st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = st.share_a = NAN;
+  st.phase_a_db = st.phase_meter_db = NAN;
   if (p->pmeter && p->nchan) { phase_fill(p, &st, chan_of_hz(p, s->hz)); }   /* Φ dB */
   st.score = 1.0;
   st.hearings = 1;

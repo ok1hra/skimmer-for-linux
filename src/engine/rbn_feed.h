@@ -34,10 +34,12 @@ void         skim_rbn_feed_free(SkimRbnFeed *f);
  * (a worker hands them to its hub this way). Port 0 in the answers. */
 SkimRbnFeed *skim_rbn_feed_new_sink(const char *mycall);
 
-/* What phasing did for a spot of a phased band (docs/PHASING.md), from the
- * station's SNR_2500 meters: the combination over the better antenna alone
- * (G) and over antenna A alone (IN1 — the band unphased); NAN where a meter
- * had no reading. It never reaches a line — the tap only. */
+/* What phasing did for a spot of a phased band (docs/PHASING.md): the
+ * combination over the better antenna alone (G) and over antenna A alone
+ * (IN1 — the band unphased), by the combiner's estimate where it held the
+ * station (NAN where it did not); meter_db = G by the station's three
+ * SNR_2500 meters, the longer and noisier view. It never reaches a line —
+ * the tap only. */
 typedef struct {
   double gain_db, gain_a_db;
   double ab_db;               /* SNR on B − SNR on A (0 = both alike)       */
@@ -48,6 +50,7 @@ typedef struct {
    * ab_meter_db: the meters' B − A always (the longer view) */
   gboolean held;
   double ab_meter_db;
+  double meter_db;
 } SkimRbnPhase;
 
 /* Every spot the feed sends, on the spotting thread, before any delay;

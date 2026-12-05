@@ -144,10 +144,10 @@ check "… back to mvdr; GET /api/phase: the line, one value a channel ($n)" $?
 curl -s -b "$T/jar" -d 'band=20m&mode=fixed&gain_db=6&phase_deg=180&m2=6,180' "http://127.0.0.1:$HTTP/api/phase" > /dev/null
 code=$(curl -s -b "$T/jar" -o "$T/save.json" -w '%{http_code}' -d 'band=20m&mode=fixed&gain_db=6&phase_deg=180&action=save' "http://127.0.0.1:$HTTP/api/phase")
 pj=$(curl -s -b "$T/jar" "http://127.0.0.1:$HTTP/api/phase?band=20m")
-[[ $code == 200 && $(cat "$T/save.json") == *'"saved":true'* ]] && grep -q '^20m=14045500 ip=ab phase=fixed$' "$T/phased.ini" &&
+[[ $code == 200 && $(cat "$T/save.json") == *'"saved":true'* ]] && grep -q '^20m=14045500 ip=ab$' "$T/phased.ini" &&
   grep -q '^fixed_gain_db=6.00$' "$T/phased.ini" && grep -q '^m2=6.00,180.0$' "$T/phased.ini" &&
   [[ $pj == *'"fixed_gain_db":6.00'* && $pj == *'"mem":[null,[6.00,180.0],null]'* ]] && pgrep -f "$T/phased.ini" > /dev/null
-check "the panel: a fixed weight and M2, Save → phase=fixed and [phase.20m] in the config, no restart" $?
+check "the panel: a fixed weight and M2, Save → [phase.20m] in the config (the mode stays [phase] mode's), no restart" $?
 curl -s -b "$T/jar" -d 'band=20m&mode=mvdr' "http://127.0.0.1:$HTTP/api/phase" > /dev/null
 for _ in $(seq 40); do [[ $(ph 'b["mode"] == "mvdr"') == True ]] && break; sleep 0.1; done
 # another client takes IP B: its start from a socket that closes (the agent stops it as an orphan)

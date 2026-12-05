@@ -86,16 +86,19 @@ gboolean skim_hd_spotlog_save(SkimHdSpotLog *l, const char *path, GError **error
     field(o, s->src);
     if (s->phased) {
       char g[G_ASCII_DTOSTR_BUF_SIZE], ga[G_ASCII_DTOSTR_BUF_SIZE], r[G_ASCII_DTOSTR_BUF_SIZE],
-           d[G_ASCII_DTOSTR_BUF_SIZE], sa[G_ASCII_DTOSTR_BUF_SIZE], rm[G_ASCII_DTOSTR_BUF_SIZE];
+           d[G_ASCII_DTOSTR_BUF_SIZE], sa[G_ASCII_DTOSTR_BUF_SIZE], rm[G_ASCII_DTOSTR_BUF_SIZE],
+           gm[G_ASCII_DTOSTR_BUF_SIZE];
       g_ascii_formatd(g, sizeof(g), "%+.1f", s->phase_db);
       g_ascii_formatd(ga, sizeof(ga), "%+.1f", s->phase_a_db);
       g_ascii_formatd(r, sizeof(r), "%+.1f", s->ab_db);
       g_ascii_formatd(d, sizeof(d), "%+.0f", s->ab_deg);
       g_ascii_formatd(sa, sizeof(sa), "%.2f", s->share_a);
       g_ascii_formatd(rm, sizeof(rm), "%+.1f", s->ab_meter_db);
+      g_ascii_formatd(gm, sizeof(gm), "%+.1f", s->phase_meter_db);
       g_string_append_printf(o, "\t%s/%s/%s/%s/%s/%s/%d", isnan(s->phase_db) ? "nan" : g, isnan(s->phase_a_db) ? "nan" : ga,
                              isnan(s->ab_db) ? "nan" : r, isnan(s->ab_deg) ? "nan" : d,
                              isnan(s->share_a) ? "nan" : sa, isnan(s->ab_meter_db) ? "nan" : rm, s->held ? 1 : 0);
+      if (!isnan(s->phase_meter_db)) { g_string_append_printf(o, "/%s", gm); }   /* an 8th part */
     }
     if (s->msg[0]) {                           /* a 10th field: the message    */
       g_string_append(o, s->phased ? "" : "\t-");
@@ -158,8 +161,8 @@ guint skim_hd_spotlog_load(SkimHdSpotLog *l, const char *path, gint64 now) {
       s.nocq = nf >= 9 && strcmp(f[8], "nocq") == 0;
       if (nf == 10) { g_strlcpy(s.msg, f[9], sizeof(s.msg)); }
       if (nf >= 8 && strcmp(f[7], "-") != 0) {   /* a phased band's: "G/GA[/AB/DEG[/SHARE_A[/AB_METER/HELD]]]" */
-        char **g = g_strsplit(f[7], "/", 7);
-        s.ab_db = s.ab_deg = s.share_a = s.ab_meter_db = NAN;
+        char **g = g_strsplit(f[7], "/", 8);
+        s.ab_db = s.ab_deg = s.share_a = s.ab_meter_db = s.phase_meter_db = NAN;
         s.held = TRUE;                         /* before 2026-12-05: one B − A, shown as held */
         if (g_strv_length(g) >= 2) {
           s.phased = TRUE;
@@ -171,7 +174,8 @@ guint skim_hd_spotlog_load(SkimHdSpotLog *l, const char *path, gint64 now) {
           s.ab_deg = num(g[3], &s.ab_deg) ? s.ab_deg : NAN;
         }
         if (g_strv_length(g) >= 5) { s.share_a = num(g[4], &s.share_a) ? s.share_a : NAN; }
-        if (g_strv_length(g) == 7) {
+        if (g_strv_length(g) == 8) { s.phase_meter_db = num(g[7], &s.phase_meter_db) ? s.phase_meter_db : NAN; }
+        if (g_strv_length(g) >= 7) {
           s.ab_meter_db = num(g[5], &s.ab_meter_db) ? s.ab_meter_db : NAN;
           s.held = strcmp(g[6], "1") == 0;
         } else {

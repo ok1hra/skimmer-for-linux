@@ -36,6 +36,9 @@ typedef struct {
   double share_a;              /* A's part of the signal in the output (NAN)   */
   gboolean held;               /* the combiner held it: ab_db is its estimate  */
   double ab_meter_db;          /* the meters' SNR B − A (NAN)                  */
+  double phase_meter_db;       /* phase_db by the three meters (NAN): the tip;
+                                * phase_db, phase_a_db are the combiner's own
+                                * estimate where it held the station        */
   gboolean nocq;               /* heard NOT calling: the page and the archive only */
   char   msg[64];              /* a digital mode's message (FT8, JS8, JTTY,
                                 * WSPR; "" = none) — the DX cluster shows it  */

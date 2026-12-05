@@ -682,6 +682,22 @@ void skim_combiner_update(SkimCombiner *c) {
       h->mab = h->sab2 = 0;
       h->mn = h->sn = 0;
     }
+    /* MRC never below the better antenna (Dan, 2026-12-05): MRC leaves the
+     * noise's correlation out (r12 = 0 — no null, no cancelling of the
+     * station), so where the noise on A and B is alike its weight can give
+     * less than one antenna alone; on the same estimates (λ, v, R_n), that
+     * antenna alone then */
+    if (c->cfg.mode == SKIM_PHASE_MRC && h->steered && rn.r11 > 0 && rn.r22 > 0) {
+      const double sa = lam * creal(v[0] * conj(v[0])) / rn.r11;
+      const double sb = lam * creal(v[1] * conj(v[1])) / rn.r22;
+      const cplx wv = conj(ad[0]) * v[0] + conj(ad[1]) * v[1];
+      const double q = quad(&rn, ad);
+      const double sy = q > 0 ? lam * creal(wv * conj(wv)) / q : 0;
+      if (sy < MAX(sa, sb)) {
+        ad[0] = sa >= sb ? 1.0 : 0.0;
+        ad[1] = sa >= sb ? 0.0 : 1.0;
+      }
+    }
     applied(c, ad, w);
     if (manual_on(c, h)) { manual_w(h, w); }
     /* what the adaptive weight gives, whatever the mode applies */

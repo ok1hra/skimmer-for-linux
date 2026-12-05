@@ -91,6 +91,12 @@ typedef struct {
    * and share_a come from; FALSE: the weight is the noise's (MRC: A alone) */
   gboolean held;
   double  ab_held_db;
+  /* what phasing gave it (Dan, 2026-12-05: "−7.9", "+21.6"): the combiner's
+   * own estimate where it held the station — over the better antenna
+   * (phase_gain_db) and over A alone — one signal and one noise for A, B
+   * and the output; NAN where it did not hold it. The three meters' view
+   * (snr2_* − the better) stays for the tip: phase_meter_db */
+  double  phase_a_db, phase_meter_db;
 } SkimStation;
 
 typedef struct _SkimStationTable SkimStationTable;

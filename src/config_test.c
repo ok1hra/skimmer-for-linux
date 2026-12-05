@@ -996,11 +996,11 @@ int main(void) {
     check("20m and 40m phased, 80m not; A and B each two or three receivers",
           ok && c.band[0].phased && c.band[1].phased && !c.band[2].phased && c.band[0].ip == 0 &&
           c.nb_ip[0] == 3 && c.nb_ip[1] == 2 && c.nb_phased == 2);
-    check("[phase] mode mrc, tc_s 2, gate 6 dB by default; 40m phase=fixed",
+    check("[phase] mode mrc, tc_s 2, gate 6 dB by default; 40m's old phase=fixed read and dropped",
           ok && c.phase_mode == SKIM_PHASE_MRC && c.phase_tc_s == 2.0 && c.phase_gate_db == 6.0 &&
-          c.band[0].phase_mode == -1 && c.band[1].phase_mode == SKIM_PHASE_FIXED);
+          c.band[0].phase_mode == -1 && c.band[1].phase_mode == -1);
     char *m = ok ? skim_hd_band_modes(&c.band[1], c.engine) : NULL;
-    check("written back: \"cw ip=ab phase=fixed\"", m && strcmp(m, "cw ip=ab phase=fixed") == 0);
+    check("written back without it: \"cw ip=ab\"", m && strcmp(m, "cw ip=ab") == 0);
     g_free(m);
     if (ok) { skim_hd_config_clear(&c); }
     g_clear_error(&e);
@@ -1030,9 +1030,9 @@ int main(void) {
       char *out = skim_hd_config_set_phase(INI, strlen(INI), "20m", SKIM_PHASE_FIXED, 6.02, -179.5, mem, &e4);
       gboolean ok4 = out && parse(&c, out, &e4);
       check("Save: the file parses again", ok4);
-      check("… phase=fixed in the band's line (mrc gone), comments kept",
-            ok4 && c.band[0].phase_mode == SKIM_PHASE_FIXED && c.band[0].phased && strstr(out, "# the band") &&
-            !strstr(out, "phase=mrc"));
+      check("… no phase= in the band's line (the old mrc gone: [phase] mode decides), comments kept",
+            ok4 && c.band[0].phase_mode == -1 && c.band[0].phased && strstr(out, "# the band") &&
+            !strstr(out, "phase="));
       check("… [phase.20m]: the fixed weight and memories 1 and 3",
             ok4 && fabs(c.band[0].fixed_gain_db - 6.02) < 1e-9 && fabs(c.band[0].fixed_phase_deg + 179.5) < 1e-9 &&
             c.band[0].mem[0][0] == 6.0 && c.band[0].mem[0][1] == 180.0 && isnan(c.band[0].mem[1][0]) &&
@@ -1059,7 +1059,7 @@ int main(void) {
             c.band[2].phased && c.band[2].same_ip && c.band[2].ip == 1 && c.nb_ip[0] == 3 &&
             c.nb_ip[1] == 2);
       char *m6 = ok6 ? skim_hd_band_modes(&c.band[2], c.engine) : NULL;
-      check("written back: \"cw ip=b in=12 phase=mrc\"", m6 && strcmp(m6, "cw ip=b in=12 phase=mrc") == 0);
+      check("written back: \"cw ip=b in=12\" (phase= dropped)", m6 && strcmp(m6, "cw ip=b in=12") == 0);
       g_free(m6);
       if (ok6) { skim_hd_config_clear(&c); }
       g_clear_error(&e6);

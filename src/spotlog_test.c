@@ -43,6 +43,7 @@ static SkimHdSpot spot(gint64 t, const char *call, double hz, const char *src) {
   s.freq_hz = hz;
   s.snr_db = 17;
   s.speed = 25;
+  s.phase_meter_db = NAN;
   g_strlcpy(s.src, src, sizeof(s.src));
   return s;
 }
@@ -139,22 +140,28 @@ int main(void) {
     q1.held = TRUE;
     q1.ab_meter_db = -3.0;
     SkimHdSpot q2 = spot(now - 20, "W1UNP", 7013300, "");
+    SkimHdSpot q3 = q1;                        /* + the meters' gain: an 8th part */
+    q3.t = now - 25;
+    g_strlcpy(q3.call, "JA2MT", sizeof q3.call);
+    q3.phase_meter_db = -6.0;
     skim_hd_spotlog_add(p, &q1);
+    skim_hd_spotlog_add(p, &q3);
     skim_hd_spotlog_add(p, &q2);
     check("saved", skim_hd_spotlog_save(p, path, NULL));
     char *text = NULL;
     g_file_get_contents(path, &text, NULL, NULL);
     check("the phased line one field more (+2.1/nan/-4.2/+35/0.25/-3.0/1: G, G_A, B − A, the phase, A's part, the meters' B − A, held), the other as before",
           text && strstr(text, "\tJA1PH\tCW\t17.0\t25.0\t\t+2.1/nan/-4.2/+35/0.25/-3.0/1\n") &&
-              strstr(text, "\tW1UNP\tCW\t17.0\t25.0\t\n"));
+              strstr(text, "\tW1UNP\tCW\t17.0\t25.0\t\n") &&
+              strstr(text, "\tJA2MT\tCW\t17.0\t25.0\t\t+2.1/nan/-4.2/+35/0.25/-3.0/1/-6.0\n"));
     g_free(text);
     skim_hd_spotlog_free(p);
     p = skim_hd_spotlog_new(7200, 100);
-    check("both back", skim_hd_spotlog_load(p, path, now) == 2);
+    check("all three back", skim_hd_spotlog_load(p, path, now) == 3);
     GString *ph = g_string_new(NULL);
     skim_hd_spotlog_foreach_newest(p, phase_of, ph);
     check("… W1UNP not phased, JA1PH +2.1 over the better antenna, none over A",
-          strcmp(ph->str, "W1UNP- JA1PH+2.1/nan ") == 0);
+          strcmp(ph->str, "W1UNP- JA2MT+2.1/nan JA1PH+2.1/nan ") == 0);
     printf("       (%s)\n", ph->str);
     g_string_free(ph, TRUE);
     skim_hd_spotlog_free(p);

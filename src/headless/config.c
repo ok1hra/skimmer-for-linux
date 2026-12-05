@@ -607,7 +607,7 @@ char *skim_hd_config_set_phase(const char *text, gsize len, const char *band, gi
     g_key_file_free(kf);
     return NULL;
   }
-  /* the line again without its phase=, then the new one */
+  /* the line again without a phase= of before (the mode is [phase] mode's) */
   GString *nl = g_string_new(NULL);
   char **tok = g_strsplit_set(line, " \t", -1);
   for (char **t = tok; *t; t++) {
@@ -624,7 +624,7 @@ char *skim_hd_config_set_phase(const char *text, gsize len, const char *band, gi
     g_strfreev(sub);
   }
   g_strfreev(tok);
-  g_string_append_printf(nl, " phase=%s", phase_mode_name((SkimPhaseMode)mode));
+  (void)mode;          /* the mode is [phase] mode's (2026-12-05): an old phase= goes */
   g_key_file_set_value(kf, "bands", band, nl->str);
   g_string_free(nl, TRUE);
   g_free(line);
@@ -762,11 +762,13 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
           ok = bad(error, path, "band %s: %s (utc=HHMM-HHMM or HH-HH, two different times)", name, t);
         }
       } else if (g_str_has_prefix(t, "phase=")) {
+        /* the band's own mode is gone (Dan, 2026-12-05: 80 m stayed MVDR
+         * from a Save in the phasing panel while [phase] mode said MRC): every
+         * phased band runs [phase] mode; an old phase= is read and dropped —
+         * the page writes the line again without it */
         SkimPhaseMode pm;
         if (!phase_mode_parse(t + 6, &pm)) {
           ok = bad(error, path, "band %s: %s (phase=mvdr, mrc, fixed, a or b)", name, t);
-        } else {
-          b->phase_mode = (gint)pm;
         }
       } else {
         ok = bad(error, path, "band %s: mode \"%s\" (cw, cw:v3, cw:v4, cw:v2, cw:deepcw, rtty, ft8, "
