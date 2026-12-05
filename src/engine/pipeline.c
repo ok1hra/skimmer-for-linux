@@ -468,8 +468,10 @@ gboolean skim_pipeline_station_phase(const SkimStation *st, SkimRbnPhase *out) {
   const double best = isnan(st->snr2_b_db) || st->snr2_a_db >= st->snr2_b_db
                           ? st->snr2_a_db : st->snr2_b_db;
   const double sy = isnan(st->phase_gain_db) || isnan(best) ? NAN : best + st->phase_gain_db;
-  *out = (SkimRbnPhase){ st->phase_gain_db, sy - st->snr2_a_db, st->snr2_b_db - st->snr2_a_db,
-                         st->phase_deg, st->share_a };
+  const double meter = st->snr2_b_db - st->snr2_a_db;
+  const gboolean held = st->held && isfinite(st->ab_held_db);
+  *out = (SkimRbnPhase){ st->phase_gain_db, sy - st->snr2_a_db, held ? st->ab_held_db : meter,
+                         st->phase_deg, st->share_a, held, meter };
   return TRUE;
 }
 
@@ -555,6 +557,13 @@ static void phase_fill(SkimPipeline *p, SkimStation *st, guint c) {
    * the station's power on each (the combiner's, while it steers there),
    * else its SNR on each as the meters read it (the noise taken alike) */
   st->share_a = p->b_missing ? 1.0 : NAN;
+  /* the combiner's own B − A, where it holds the station: the one its
+   * weight (and so share_a) follows — the meters' (snr2_*) are a longer,
+   * other view, and on a weak or fading station they differ by dB
+   * (Dan, 2026-12-05: "74|26 a proužek žlutý doprava") */
+  st->held = info && ci.steered && isfinite(ci.sig_a) && isfinite(ci.sig_b) && ci.sig_a > 0 &&
+             ci.sig_b > 0 && ci.noise_a > 0 && ci.noise_b > 0;
+  st->ab_held_db = st->held ? 10.0 * log10((ci.sig_b / ci.noise_b) / (ci.sig_a / ci.noise_a)) : NAN;
   if (info) {
     double pa = ci.sig_a, pb = ci.sig_b;
     if (!(isfinite(pa) && isfinite(pb))) {

@@ -91,12 +91,12 @@ int main(void) {
         strstr(meta, "\"kind\":\"status\",\"data\":null}\n"));
   g_free(meta);
   skim_hd_datalog_spot(d, 1796376217228, "OK1MCK", "CW", 14046500, 41.6, 25, "20m", NULL, FALSE, NULL);
-  const SkimRbnPhase ph = { 3.25, NAN, -1.5, 40.0, 0.2 };
+  const SkimRbnPhase ph = { 3.25, NAN, -1.5, 40.0, 0.2, TRUE, -2.0 };
   skim_hd_datalog_spot(d, 1796376218000, "OK1\tX", "CW", 7025000, NAN, NAN, "40m", "peer1", TRUE, &ph);
   char *sp = slurp_glob(sd, "spots-");
   check("spots: the header once, then each spot", g_str_has_prefix(sp, "# t_ms\t") &&
-        strstr(sp, "\n1796376217228\t14046.50\tOK1MCK\tCW\t41.6\t25.0\t20m\tlocal\t0\t\t\t\t\t\n") &&
-        strstr(sp, "\n1796376218000\t7025.00\tOK1 X\tCW\t\t\t40m\tpeer1\t1\t3.2\t\t-1.5\t40\t0.200\n"));
+        strstr(sp, "\n1796376217228\t14046.50\tOK1MCK\tCW\t41.6\t25.0\t20m\tlocal\t0\t\t\t\t\t\t\t\n") &&
+        strstr(sp, "\n1796376218000\t7025.00\tOK1 X\tCW\t\t\t40m\tpeer1\t1\t3.2\t\t-1.5\t40\t0.200\t-2.0\t1\n"));
   g_free(sp);
 
   GSocket *ls = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, NULL);

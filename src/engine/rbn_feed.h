@@ -43,6 +43,11 @@ typedef struct {
   double ab_db;               /* SNR on B − SNR on A (0 = both alike)       */
   double ab_deg;              /* its phase on B against A (NAN: not known)  */
   double share_a;             /* A's part of it in the output, 0..1 (NAN)   */
+  /* held: the combiner held the station — ab_db and share_a are then both
+   * its estimate; else ab_db is the meters' and the weight the noise's.
+   * ab_meter_db: the meters' B − A always (the longer view) */
+  gboolean held;
+  double ab_meter_db;
 } SkimRbnPhase;
 
 /* Every spot the feed sends, on the spotting thread, before any delay;

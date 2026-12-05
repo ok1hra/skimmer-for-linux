@@ -3419,6 +3419,8 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
     s->ab_db = phase->ab_db;
     s->ab_deg = phase->ab_deg;
     s->share_a = phase->share_a;
+    s->held = phase->held;
+    s->ab_meter_db = phase->ab_meter_db;
   }
   s->t = g_get_real_time() / G_USEC_PER_SEC;
   g_strlcpy(s->call, call, sizeof(s->call));
@@ -3519,9 +3521,10 @@ static gboolean spot_json(const SkimHdSpot *s, gpointer user) {
   g_string_append_c(o, '"');
   if (s->nocq) { g_string_append(o, ",\"nocq\":true"); }   /* heard, not calling */
   if (s->phased) {                             /* a phased band's: phasing's gain */
-    const double v[5] = { s->phase_db, s->phase_a_db, s->ab_db, s->ab_deg, s->share_a };
-    static const char *const K[5] = { "phase", "phase_a", "ab_db", "ab_deg", "share_a" };
-    for (int k = 0; k < 5; k++) {
+    const double v[6] = { s->phase_db, s->phase_a_db, s->ab_db, s->ab_deg, s->share_a, s->ab_meter_db };
+    static const char *const K[6] = { "phase", "phase_a", "ab_db", "ab_deg", "share_a", "ab_meter" };
+    g_string_append_printf(o, ",\"held\":%s", s->held ? "true" : "false");
+    for (int k = 0; k < 6; k++) {
       char n[G_ASCII_DTOSTR_BUF_SIZE];
       g_ascii_formatd(n, sizeof(n), k == 3 ? "%.0f" : k == 4 ? "%.2f" : "%.1f", v[k]);
       g_string_append_printf(o, ",\"%s\":%s", K[k], isnan(v[k]) ? "null" : n);

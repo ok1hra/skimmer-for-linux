@@ -86,6 +86,11 @@ typedef struct {
   double  snr2_a_db, snr2_b_db, phase_gain_db;
   double  phase_deg;          /* its phase on B against A (combiner.h)     */
   double  share_a;            /* A's part of its signal in the output, 0..1 (NAN) */
+  /* the combiner held the station in its channel (steered): ab_held_db is
+   * its SNR on B − on A by the combiner's own estimate, the one its weight
+   * and share_a come from; FALSE: the weight is the noise's (MRC: A alone) */
+  gboolean held;
+  double  ab_held_db;
 } SkimStation;
 
 typedef struct _SkimStationTable SkimStationTable;

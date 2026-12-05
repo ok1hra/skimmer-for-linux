@@ -131,14 +131,16 @@ int main(void) {
     q1.ab_db = -4.2;
     q1.ab_deg = 35;
     q1.share_a = 0.25;
+    q1.held = TRUE;
+    q1.ab_meter_db = -3.0;
     SkimHdSpot q2 = spot(now - 20, "W1UNP", 7013300, "");
     skim_hd_spotlog_add(p, &q1);
     skim_hd_spotlog_add(p, &q2);
     check("saved", skim_hd_spotlog_save(p, path, NULL));
     char *text = NULL;
     g_file_get_contents(path, &text, NULL, NULL);
-    check("the phased line one field more (+2.1/nan/-4.2/+35/0.25: G, G_A, B − A, the phase, A's part), the other as before",
-          text && strstr(text, "\tJA1PH\tCW\t17.0\t25.0\t\t+2.1/nan/-4.2/+35/0.25\n") &&
+    check("the phased line one field more (+2.1/nan/-4.2/+35/0.25/-3.0/1: G, G_A, B − A, the phase, A's part, the meters' B − A, held), the other as before",
+          text && strstr(text, "\tJA1PH\tCW\t17.0\t25.0\t\t+2.1/nan/-4.2/+35/0.25/-3.0/1\n") &&
               strstr(text, "\tW1UNP\tCW\t17.0\t25.0\t\n"));
     g_free(text);
     skim_hd_spotlog_free(p);
@@ -168,7 +170,7 @@ int main(void) {
     SkimHdSpot n2 = spot(now - 20, "OK2DE", 7013300, "");
     n2.nocq = TRUE;
     n2.phased = TRUE;
-    n2.phase_db = 1.0; n2.phase_a_db = NAN; n2.ab_db = NAN; n2.ab_deg = NAN; n2.share_a = NAN;
+    n2.phase_db = 1.0; n2.phase_a_db = NAN; n2.ab_db = NAN; n2.ab_deg = NAN; n2.share_a = NAN; n2.ab_meter_db = NAN;
     SkimHdSpot n3 = spot(now - 10, "OK3CQ", 7014300, "");
     skim_hd_spotlog_add(p, &n1);
     skim_hd_spotlog_add(p, &n2);
@@ -177,7 +179,7 @@ int main(void) {
     char *text = NULL;
     g_file_get_contents(path, &text, NULL, NULL);
     check("a 9th field nocq (a - for no phasing), the CQ line as before",
-          text && strstr(text, "\tOK1DE\tCW\t17.0\t25.0\t\t-\tnocq\n") && strstr(text, "\tOK2DE\tCW\t17.0\t25.0\t\t+1.0/nan/nan/nan/nan\tnocq\n") &&
+          text && strstr(text, "\tOK1DE\tCW\t17.0\t25.0\t\t-\tnocq\n") && strstr(text, "\tOK2DE\tCW\t17.0\t25.0\t\t+1.0/nan/nan/nan/nan/nan/0\tnocq\n") &&
               strstr(text, "\tOK3CQ\tCW\t17.0\t25.0\t\n"));
     g_free(text);
     skim_hd_spotlog_free(p);

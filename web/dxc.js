@@ -280,6 +280,12 @@ const Dxc = (() => {
       case 'mix': {
         const a = s.share_a;
         if (a == null) return `<td class="c-mix">${'share_a' in s ? '–' : ''}</td>`;
+        // the combiner did not hold the station (Dan, 2026-12-05): its weight
+        // there is the noise's — MRC sends A alone — so no share of the station
+        if (s.held === false) {
+          const aOnly = a >= 0.995;
+          return `<td class="c-mix" title="${esc(`the combiner did not hold this station when it was spotted: the channel's weight was the noise's${aOnly ? ` — A (${antA()}) alone` : ''}, not set for the station`)}">${aOnly ? '<span class="mx-a">A</span>' : '–'}</td>`;
+        }
         const pa = Math.round(100 * a), pb = 100 - pa;
         return `<td class="c-mix" title="${esc(`the station in the combination: ${pa} % from A (${antA()}), ${pb} % from B (${antB()})`)}">` +
           `<span class="mx-a">${pa}</span>|<span class="mx-b">${pb}</span></td>`;
@@ -292,7 +298,9 @@ const Dxc = (() => {
         if (!('ab_db' in s) && !('ab_deg' in s)) return '<td class="c-ab"></td>';
         const r = s.ab_db, d = s.ab_deg;
         const tip = [r != null ? (Math.abs(r) < 0.5 ? 'both antennas hear it alike' : `${r > 0 ? `B (${antB()})` : `A (${antA()})`} hears it ${Math.abs(r).toFixed(1)} dB stronger`) : 'no level on both antennas yet',
-                     d != null ? `its phase on B ${d >= 0 ? `${Math.round(d)}° ahead of` : `${Math.round(-d)}° behind`} A` : 'no phase yet (the station not locked)'].join(' · ');
+                     d != null ? `its phase on B ${d >= 0 ? `${Math.round(d)}° ahead of` : `${Math.round(-d)}° behind`} A` : 'no phase yet (the station not locked)',
+                     s.held === true ? `the combiner's estimate, the one A|B % follows${s.ab_meter != null ? ` (the meters' longer view: ${Math.abs(s.ab_meter) < 0.5 ? 'alike' : `${s.ab_meter > 0 ? 'B' : 'A'} +${Math.abs(s.ab_meter).toFixed(1)} dB`})` : ''}`
+                       : s.held === false ? 'the meters\' estimate (the combiner did not hold the station)' : null].filter(Boolean).join(' · ');
         const w = r == null ? 0 : Math.max(-1, Math.min(1, r / 12)) * 28;
         const bar = r == null ? '' : `<rect x="${w < 0 ? 30 + w : 30}" y="3" width="${Math.max(1.5, Math.abs(w))}" height="8" fill="${w < 0 ? '#18b0c9' : '#ffb21f'}"/>`;
         const tri = d == null ? '' : `<g transform="translate(70 7) rotate(${Math.round(d)})"><path d="M0 -7 L5.5 5.5 L0 3 L-5.5 5.5 Z" fill="currentColor"/></g>`;

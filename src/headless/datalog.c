@@ -109,9 +109,9 @@ void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const
   char b1[G_ASCII_DTOSTR_BUF_SIZE], b2[G_ASCII_DTOSTR_BUF_SIZE], b3[G_ASCII_DTOSTR_BUF_SIZE],
       b4[G_ASCII_DTOSTR_BUF_SIZE];
   /* a phased band's: what phasing gave, over A, B − A, B's phase, A's part */
-  const double pv[5] = { ph ? ph->gain_db : NAN, ph ? ph->gain_a_db : NAN, ph ? ph->ab_db : NAN,
-                         ph ? ph->ab_deg : NAN, ph ? ph->share_a : NAN };
-  static const char *const PF[5] = { "%.1f", "%.1f", "%.1f", "%.0f", "%.3f" };
+  const double pv[6] = { ph ? ph->gain_db : NAN, ph ? ph->gain_a_db : NAN, ph ? ph->ab_db : NAN,
+                         ph ? ph->ab_deg : NAN, ph ? ph->share_a : NAN, ph ? ph->ab_meter_db : NAN };
+  static const char *const PF[6] = { "%.1f", "%.1f", "%.1f", "%.0f", "%.3f", "%.1f" };
   GString *o = g_string_new(NULL);
   g_string_append_printf(o, "%" G_GINT64_FORMAT "\t%s", t_ms, g_ascii_formatd(b1, sizeof b1, "%.2f", freq_hz / 1000.0));
   tsv(o, call);
@@ -121,9 +121,10 @@ void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const
   tsv(o, band);
   tsv(o, src && src[0] ? src : "local");
   g_string_append_printf(o, "\t%d", nocq ? 1 : 0);
-  for (int k = 0; k < 5; k++) {
+  for (int k = 0; k < 6; k++) {
     g_string_append_printf(o, "\t%s", isfinite(pv[k]) ? g_ascii_formatd(b4, sizeof b4, PF[k], pv[k]) : "");
   }
+  g_string_append_printf(o, "\t%s", ph ? (ph->held ? "1" : "0") : "");   /* ab_db the combiner's */
   g_string_append_c(o, '\n');
   g_mutex_lock(&d->lock);
   if (!d->spots || strcmp(d->spots_day, day) != 0) {   /* a file a UTC day */
@@ -133,7 +134,7 @@ void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const
     const gboolean fresh = !g_file_test(p, G_FILE_TEST_EXISTS);
     d->spots = open_line(p);
     if (d->spots && fresh) {
-      fputs("# t_ms\tkhz\tcall\tmode\tsnr_db\tspeed\tband\tsource\tnocq\tphase_db\tphase_a_db\tab_db\tab_deg\tshare_a\n", d->spots);
+      fputs("# t_ms\tkhz\tcall\tmode\tsnr_db\tspeed\tband\tsource\tnocq\tphase_db\tphase_a_db\tab_db\tab_deg\tshare_a\tab_meter_db\theld\n", d->spots);
     }
     g_strlcpy(d->spots_day, day, sizeof d->spots_day);
     g_free(p);

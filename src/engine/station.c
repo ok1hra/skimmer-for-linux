@@ -308,6 +308,8 @@ const SkimStation *skim_station_table_report(SkimStationTable *t,
         e->phase_gain_db = st->phase_gain_db;
         e->phase_deg = st->phase_deg;
         e->share_a = st->share_a;
+        e->held    = st->held;
+        e->ab_held_db = st->ab_held_db;
         e->speed   = st->speed;
       }
       e->score      = MAX(e->score, st->score);
@@ -350,6 +352,8 @@ const SkimStation *skim_station_table_report(SkimStationTable *t,
       e->phase_gain_db = st->phase_gain_db;
       e->phase_deg  = st->phase_deg;
       e->share_a    = st->share_a;
+      e->held       = st->held;
+      e->ab_held_db = st->ab_held_db;
       e->speed      = st->speed;
       e->pos_us     = st->last_heard;
       e->score      = MAX(e->score, st->score);

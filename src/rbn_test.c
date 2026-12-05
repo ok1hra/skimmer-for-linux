@@ -810,7 +810,7 @@ int main(void) {
     check("sink: no port, the tap has the spot",
           skim_rbn_feed_port(sink) == 0 && strcmp(got->str, "SP2SNK RTTY 14083500 15 45;") == 0);
     g_string_truncate(got, 0);
-    const SkimRbnPhase ph = { 2.0, -3.0, 1.0, 45.0, 0.25 };
+    const SkimRbnPhase ph = { 2.0, -3.0, 1.0, 45.0, 0.25, TRUE, 1.0 };
     skim_rbn_feed_spot_phased(sink, "JA1PHS", "CW", 7012300.0, 18.0, 28.0, &ph);
     check("a phased band's spot: the tap has phasing's gain too",
           strcmp(got->str, "JA1PHS CW 7012300 18 28 +2/-3;") == 0);
