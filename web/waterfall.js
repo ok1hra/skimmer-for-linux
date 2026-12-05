@@ -937,10 +937,49 @@ const Wf = (() => {
       }
     };
     const O = cx(0, 0);
-    arrow(O, B, 'rgba(255,178,31,.45)', 1.5);             // B as received (its phase against A)
+    // Max-SNR weights (MRC, MVDR on weakly coherent noise) co-phase B onto
+    // A by their nature: B' lies along A nearly always and says little. What
+    // phasing does is the turn from B as received to B' — drawn as an arc
+    // (Dan, 2026-12-05: "silná šipka barvy B na třech hodinách").
+    g.setLineDash([4, 3]);
+    arrow(A, Y, 'rgba(255,178,31,.55)', 1.5);             // what the weight adds of B
+    g.setLineDash([]);
     arrow(O, A, col[0], 2.5);                             // A
-    arrow(A, Y, col[1], 2.5);                             // what the weight adds of B
+    arrow(O, B, col[1], 2.5);                             // B as received (its phase against A)
     arrow(O, Y, '#ffd24a', 3);                            // the sum
+    const angB = Math.atan2(B.im, B.re), turn = Math.atan2(cr.im, cr.re);
+    if (cabs(Bw) > 1e-12 && Math.abs(turn) > 2 * Math.PI / 180) {
+      // the weight's turn: from B's direction to B' 's, around the origin
+      const ra = Math.max(14, Math.min(cabs(B), cabs(Bw) || cabs(B)) * s * 0.45);
+      const a0 = -angB, a1 = -(angB + turn);              // canvas angles (y down)
+      g.strokeStyle = g.fillStyle = '#e6e9ef'; g.lineWidth = 1.2;
+      g.beginPath(); g.arc(ox, oy, ra, a0, a1, turn > 0); g.stroke();
+      const hx = ox + ra * Math.cos(a1), hy = oy + ra * Math.sin(a1);
+      const tx = -Math.sin(a1) * (turn > 0 ? -1 : 1), ty = Math.cos(a1) * (turn > 0 ? -1 : 1);
+      g.beginPath(); g.moveTo(hx, hy);
+      g.lineTo(hx - 7 * tx + 3 * Math.cos(a1), hy - 7 * ty + 3 * Math.sin(a1));
+      g.lineTo(hx - 7 * tx - 3 * Math.cos(a1), hy - 7 * ty - 3 * Math.sin(a1)); g.closePath(); g.fill();
+      const am = (a0 + a1) / 2, rl = ra + 12;
+      g.font = '700 11px RC, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(`${turn > 0 ? '+' : ''}${Math.round(turn * 180 / Math.PI)}°`, ox + rl * Math.cos(am), oy + rl * Math.sin(am));
+    }
+    // each arrow's SNR in dB at its tip (the lengths stay amplitudes: a click
+    // puts Σ's tip where it lands)
+    const snrA0 = db10(c.sig_a / c.noise_a), snrB0 = db10(c.sig_b / c.noise_b);
+    const tag = (p, txt, colr, below) => {
+      if (txt == null) return;
+      const x = X(p), y = Yp(p), dx = x - ox, dy = y - oy, L = Math.hypot(dx, dy) || 1;
+      let tx = x + 10 * dx / L, ty = y + 10 * dy / L;
+      if (below) { tx = x; ty = y + 12; }                // A's tip: Σ runs on past it
+      g.font = '700 10px RC, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const hw = (g.measureText(txt).width || 40) / 2 + 2;
+      tx = Math.max(hw, Math.min(W - hw, tx)); ty = Math.max(8, Math.min(H - 8, ty));
+      g.fillStyle = colr; g.fillText(txt, tx, ty);
+    };
+    const dbs = (x) => (x == null ? null : `${x > 0 ? '+' : ''}${x.toFixed(1)} dB`);
+    tag(A, dbs(snrA0), col[0], true);
+    tag(B, dbs(snrB0), col[1]);
+    tag(Y, c.gain_db == null ? null : `Σ ${dbs(c.gain_db)}`, '#ffd24a');
     if (vecPend) {                                        // a click on its way (next update ≈ 1 s)
       g.strokeStyle = '#ffd24a'; g.lineWidth = 1.5;
       g.beginPath(); g.arc(ox + vecPend.re * s, oy - vecPend.im * s, 6, 0, 2 * Math.PI); g.stroke();
@@ -949,6 +988,7 @@ const Wf = (() => {
     g.fillStyle = col[0]; g.fillText(`A ${antName(0) || 'IN1'}`, 4, 4);
     g.fillStyle = col[1]; g.fillText(`B ${antName(1) || 'IN2'}`, 4, 18);
     g.fillStyle = '#ffd24a'; g.fillText('Σ', 4, 32);
+    g.fillStyle = 'rgba(255,178,31,.7)'; g.fillText('B′ - - what the weight adds', 4, 46);
     const snrA = db10(c.sig_a / c.noise_a), snrB = db10(c.sig_b / c.noise_b);
     const sg = (x) => (x == null ? '—' : `${x > 0 ? '+' : ''}${x.toFixed(1)}`);
     const w = c.manual ? `its own weight: B ×${Math.pow(10, c.manual[0] / 20).toFixed(2)} (${sg(c.manual[0])} dB), ${c.manual[1].toFixed(0)}°`
@@ -960,7 +1000,9 @@ const Wf = (() => {
       + `<b style="color:#ffd24a">Σ ${sg(c.gain_db)} dB</b> over the better antenna`
       + (c.manual && c.gain_est_db != null ? ` (${(d.mode || '').toUpperCase()} would give ${sg(c.gain_est_db)} dB)` : '')
       + `<br><span class="mut">${manager() ? 'Click in the picture: Σ goes there — this channel alone takes that weight, for decoding and for listening; '
-        + 'the B arm\'s length is its gain, its turn the phase. The arrows\' length is the signal only: Σ dB counts the noise too.'
+        + 'the dashed B′ is B as the weight makes it — its length the gain, the arc the weight\'s turn from B as received. '
+        + 'MRC (and MVDR on uncorrelated noise) turns B onto A, so B′ runs along A: the arc is what phasing does. '
+        + 'The arrows\' length is the signal only; the dB at their tips are each one\'s SNR, Σ\'s over the better antenna.'
         : 'A manager can tune it here by a click.'}</span>`;
     cv.classList.toggle('off', !manager());
   }
