@@ -168,7 +168,7 @@ const JttyPal = (() => {
     if (!dial) { lst.innerHTML = '<p class="fp-empty">no JTTY dial on the bands received</p>'; state(); return; }
     if (dial.off) {
       lst.innerHTML = `<p class="fp-empty">${escH(dial.band)} JTTY is not decoded now — the waterfall shows its window. ` +
-        'Settings → Bands → Modes and schedules ticks it (or its schedule has it off now).</p>';
+        'Settings → Bands & modes → Modes and schedules ticks it (or its schedule has it off now).</p>';
       state();
       return;
     }

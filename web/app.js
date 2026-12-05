@@ -126,7 +126,7 @@ on('#visitor', 'click', async (e) => {
 // ---- the page's picture (Dan, 2026-11-30) ---------------------------------------
 // Unfolded over the top of the page (at most 2/3 of the window — plainly
 // something to fold away) and behind the sign-in: the picture a manager
-// uploaded in Settings → Network → The page, else the block diagram; the
+// uploaded in Settings → Station → The page, else the block diagram; the
 // words over it are [page] banner_text. Folded or not: this browser's choice.
 const banner = { d: null, folded: (() => { try { return localStorage.getItem('skbanner') === 'folded'; } catch (e) { return false; } })() };
 async function bannerLoad() {
@@ -387,6 +387,63 @@ function engines(d) {
   }
   return [esc(d.engine || ''), ...[...other].map(([e, bs]) => `${esc(e)} ${bs.map(esc).join(' ')}`)].filter(Boolean).join(' · ');
 }
+// The CPU load in the header: status.json's cpu_pct is the percent of ONE
+// core ("724 %" read as a fault) — shown as the share of the whole machine
+// where the status carries its CPU count (cpus), else as cores busy.
+function cpuLoad(d) {
+  if (d.cpu_pct == null) return null;
+  const one = `${fmt(d.cpu_pct)} % of one core`;
+  if (d.cpus > 0) {
+    return { text: `${fmt(d.cpu_pct / d.cpus)} %`,
+             tip: `IonoSpotter's load: ${fmt(d.cpu_pct / d.cpus)} % of this PC's ${d.cpus} CPU${d.cpus === 1 ? '' : 's'} (${one})` };
+  }
+  return { text: `${fmt(d.cpu_pct / 100, 1)} cores`,
+           tip: `IonoSpotter's load on this PC: ${one} — its threads together keep ${fmt(d.cpu_pct / 100, 1)} CPU cores busy` };
+}
+// The receiver's state in the header, in plain words: "receiving 8 bands",
+// or why it does not (status.json offline.why, as the offline card's).
+const RADIO_OFF = { busy: 'receiver busy — another program has it', silent: 'receiver does not answer',
+  lost: 'stream lost — reconnecting', search: 'looking for the receiver…', hub: 'waiting for the hub\'s signal' };
+function radioShort(d) {
+  const n = (d.bands || []).length;
+  if (d.streaming) return `receiving ${n === 1 ? '1 band' : `${n} bands`}`;
+  return (d.offline && RADIO_OFF[d.offline.why]) || 'receiver offline';
+}
+// A call's country (the map's DXCC), for the readouts' count
+const countryOf = (() => {
+  const seen = new Map();
+  return (call) => {
+    if (!seen.has(call)) {
+      if (seen.size > 5000) seen.clear();
+      const w = typeof SkMap !== 'undefined' && SkMap.locate ? SkMap.locate(call) : null;
+      seen.set(call, w ? w.name : '');
+    }
+    return seen.get(call);
+  };
+})();
+// One sentence of what this page is, for a visitor's first look (Dan,
+// 2026-12-05): who runs it, how many bands, which modes — not for a manager
+// (Settings is on the page), gone for good on its × (this browser).
+const whatIs = { off: (() => { try { return localStorage.getItem('skwhat') === '1'; } catch (e) { return false; } })() };
+function renderWhatIs(d, modes) {
+  const el = $('#whatis');
+  if (!el) return;
+  const show = !whatIs.off && !document.getElementById('tab-settings');
+  el.hidden = !show;
+  if (!show) return;
+  const n = (d.bands || []).length;
+  const list = modes.length > 1 ? `${modes.slice(0, -1).join(', ')} and ${modes[modes.length - 1]}` : modes[0] || '';
+  const html = `<b>IonoSpotter</b>${d.call ? ` at <b>${esc(d.call)}</b>` : ''}${d.locator ? ` (${esc(d.locator)})` : ''}: a receiver that ` +
+    `listens to ${n === 1 ? 'one band' : `${n} bands at once`}${list ? ` and decodes ${esc(list)}` : ''} — ` +
+    'the map and the list show who it hears right now.';
+  if (el.dataset.t !== html) { $('#whatis-text').innerHTML = html; el.dataset.t = html; }
+}
+on('#whatis-more', 'click', brandCard);            // the logo's card: what it is, whose it is
+on('#whatis-close', 'click', () => {
+  whatIs.off = true;
+  try { localStorage.setItem('skwhat', '1'); } catch (e) { /* private */ }
+  $('#whatis').hidden = true;
+});
 function renderStatus(d) {
   status = d;
   $('#call').textContent = d.call || 'IONOSPOTTER';
@@ -402,14 +459,20 @@ function renderStatus(d) {
   }
   // the CPU load and IQ lost come to the LAN only; the temperature to everyone
   const tC = d.cpu_temp_c != null ? `<b class="temp ${tempClass(d.cpu_temp_c)}" title="the hottest CPU sensor: under 70 °C fine, 70–85 °C warm, 85 °C and more hot">${fmt(d.cpu_temp_c)} °C</b>` : '';
-  $('#hdr-stats').innerHTML = (d.cpu_pct != null ? `<span>CPU <b>${fmt(d.cpu_pct)}%</b>${tC ? ` ${tC}` : ''}</span> `
+  const cpu = cpuLoad(d);
+  const nTel = d.feed_port ? d.feed_clients || 0 : 0;
+  $('#hdr-stats').innerHTML = (cpu ? `<span title="${esc(cpu.tip)}">CPU <b>${cpu.text}</b>${tC ? ` ${tC}` : ''}</span> `
     : tC ? `<span>CPU ${tC}</span> ` : '') +
-    (d.lost_pct != null ? `<span>lost <b>${fmt(d.lost_pct, 3)}%</b></span> ` : '') +
-    `<span>feed <b>${d.feed_port ? fmt(d.feed_clients) : 'off'}</b></span> <span>${engines(d)}</span> <span>v${esc(d.version || '')}</span>`;
+    (d.lost_pct != null ? `<span title="IQ packets from the receiver lost on the network, in the last seconds">lost <b>${fmt(d.lost_pct, 3)}%</b></span> ` : '') +
+    `<span title="${d.feed_port ? `${fmt(nTel)} client${nTel === 1 ? '' : 's'} on the telnet feed` : 'the telnet feed is off'}">telnet <b>${d.feed_port ? fmt(nTel) : 'off'}</b></span> ` +
+    `<span title="the CW decoder">${engines(d)}</span> <span title="IonoSpotter's version">v${esc(d.version || '')}</span>`;
   document.title = `${d.call ? `${d.call} · ` : ''}IonoSpotter`;
   const dot = $('#radio .dot');
   dot.className = `dot ${d.streaming ? 'ok' : 'bad'}`;
-  $('#radio-text').textContent = d.radio;
+  // the receiver in a few words for everyone; the source's own line (its
+  // board, streams, clock) in the tip and under Details
+  $('#radio-text').textContent = radioShort(d);
+  $('#radio').title = d.radio || '';
   // a band's modes: its CW at the top level (when it decodes CW), its RTTY in .rtty
   const modes = bandsDecoded(d).flatMap((b) => [
     ...(b.cw !== false ? [{ ...b, mode: 'CW' }] : []),
@@ -454,6 +517,7 @@ function renderStatus(d) {
   const jtRecent = (band) => (jtOn ? new Set((d.jtty.recent || []).filter((x) => x.band === band).map((x) => x.call)).size : 0);
   const present = LADDER_MODES.filter(([m]) => (m === 'CW' ? decoded.some((b) => b.cw !== false)
     : m === 'RTTY' ? decoded.some((b) => b.rtty) : m === 'WSPR' ? wsprOn : m === 'JS8' ? js8On : m === 'JTTY' ? jtOn : dialModes.has(m)));
+  renderWhatIs(d, present.map(([m]) => m));
   const wsprSeen = (band) => (wsprOn && wspr.data && wspr.data.stations
     ? wspr.data.stations.filter((x) => x.seen && now - x.seen[band] <= ageS && passes(x, keepW)).length : 0);
   // per band, per mode: [spots, active]; null = the mode does not run there
@@ -478,7 +542,7 @@ function renderStatus(d) {
   // (WSPR's spots — on the map and in the DX cluster since 2026-11-28 — are
   // counted here as its stations, below: not twice)
   const heat = heatByBand(decoded.map((b) => b.band).filter(bandOn), (band) => per(band).filter((x) => x.mode !== 'WSPR' && modeOn(x.mode)),
-                          wsprOn && modeOn('WSPR') ? { stations: wspr.data.stations.filter((x) => passes(x, keepW)) } : null, ageS);
+                          wsprOn && modeOn('WSPR') && wspr.data && wspr.data.stations ? { stations: wspr.data.stations.filter((x) => passes(x, keepW)) } : null, ageS);
   const heatRows = [];
   // the stacked bar and its number (the modes counted); its tip, mode by mode
   const stack = (v, k, max, what, pausedOf) => {
@@ -506,12 +570,22 @@ function renderStatus(d) {
       ? 'counted' : 'left out'} — click: OFF/ON, ONLY ${m}, or ALL the modes (the bands, the heat map, the map and the DX cluster)">${on ? EYE_ON : EYE_OFF}<i class="m-${cls}"></i>${m}</button>`;
   }).join('');
   const nCols = 2 + 4 + CONT.length + 2 + 1;
+  // What is filtered now, in words, under the legend (Dan, 2026-12-05: a
+  // first look leaves FT8, FT4 and WSPR out, and an eye or a column filter can
+  // empty the page without saying why): a chip a restriction, its × lifts
+  // just that one; at their end every filter of the page off at once (Dan,
+  // 2026-11-30: the modes, the bands, the continents, the age, the DX
+  // cluster's columns). Nothing filtered = no row. The modes named: the ones
+  // this spotter decodes and the ones its spots carry (a peer's).
+  const chipModes = [...new Set([...present.map(([m]) => m), ...(window.spots ? window.spots.list.map((x) => x.mode) : [])])];
+  const chipList = typeof Dxc !== 'undefined' && Dxc.chips ? Dxc.chips(chipModes) : [];
+  const chips = chipList.length ? '<div class="lad-chips" role="group" aria-label="the filters on now"><span class="lc-h">filtered:</span>' +
+    chipList.map((c) => `<span class="fchip" title="${esc(c.tip)}">${esc(c.text)}<button type="button" data-unchip="${esc(c.id)}" ` +
+      `aria-label="${esc(`remove this filter: ${c.text}`)}">×</button></span>`).join('') +
+    '<button type="button" class="small lad-clear" title="every filter off: the modes, the bands, the continents, the age (back to 30 min) and the DX ' +
+    'cluster\'s columns — the map, the bands and the cluster show everything again">clear all</button></div>' : '';
   $('#ladder').innerHTML =
-    `<tr class="head-row legend-row"><th colspan="2"></th><th colspan="${nCols - 2}" class="l"><div class="lad-legend">${legend}` +
-    // every filter of the page off at once (Dan, 2026-11-30): the modes, the
-    // bands, the continents, the age, the DX cluster's columns
-    `<button type="button" class="small lad-clear"${typeof Dxc !== 'undefined' && Dxc.filtered() ? '' : ' disabled'}` +
-    ` title="every filter off: the modes, the bands, the continents, the age (back to 30 min) and the DX cluster's columns — the map, the bands and the cluster show everything again">clear filters</button></div></th></tr>` +
+    `<tr class="head-row legend-row"><th colspan="2"></th><th colspan="${nCols - 2}" class="l"><div class="lad-legend">${legend}</div>${chips}</th></tr>` +
     '<tr class="head-row"><th title="on the map"></th><th class="l">band</th>' +
     `<th colspan="2" class="l" title="the spots of the last ${ageMin} min, mode by mode (WSPR: its stations decoded) — the age is the map's">spots ${ageMin} min</th>` +
     '<th colspan="2" class="l" title="now: CW and RTTY channel decoders reading a signal, FT8/FT4 and JS8 the senders of the last minute, WSPR the stations of its newest cycle">active decoders</th>' +
@@ -538,18 +612,33 @@ function renderStatus(d) {
     const st = [];
     if (b.worker) st.push(`${b.waiting ? 'waiting for ' : 'on '}${esc(b.worker)}`);
     if (b.phase && b.phase.b_missing) {
-      st.push(`<span class="off-hot" title="phased, but ${esc(antIn(1))} does not come — another program holds IP B (Settings → Bands: IN1+IN2 Φ keeps both antennas on IP A); the band decodes ${esc(antIn(0))} alone">Φ off · IN2 missing</span>`);
+      st.push(`<span class="off-hot" title="phased, but ${esc(antIn(1))} does not come — another program holds IP B (Settings → Bands & modes: both antennas Φ keeps both antennas on IP A); the band decodes ${esc(antIn(0))} alone">Φ off · IN2 missing</span>`);
     } else if (b.phase && b.phase.mode) {
       // the phasing mode now, quietly (Dan, 2026-12-04: "nevýrazným textem,
-      // např. ΦMRC"); changed in the waterfall = a star, back to the preset
-      // once nobody watches the band there
-      const PH = { mrc: 'MRC', mvdr: 'MVDR', fixed: 'Fixed', a: 'A', b: 'B' };
-      const PHT = { mrc: 'MRC: the two antennas added for the most signal', mvdr: 'MVDR: the station kept, interference nulled',
+      // např. ΦMRC"), and what it gives over the better antenna, measured on
+      // the stations' own keying; changed in the waterfall = a star, back to
+      // the preset once nobody watches the band there; the watchdog's hold
+      const PH = { auto: 'Auto', mrc: 'MRC', mvdr: 'MVDR', fixed: 'Fixed', a: 'A', b: 'B' };
+      const PHT = { auto: 'Auto: the two antennas added for the most signal, a null only where a steady interferer sits',
+        mrc: 'MRC: the two antennas added for the most signal', mvdr: 'MVDR: the station kept, interference nulled',
         fixed: 'Fixed: one weight for the whole band', a: `${antIn(0)} alone, unphased`, b: `${antIn(1)} alone, unphased` };
-      const m = b.phase.mode;
-      st.push(`<span class="ph-mode" title="${esc(`phasing: ${PHT[m] || m}` + (b.phase.live
-        ? ` — changed in the waterfall; back to ${PH[b.phase.preset] || b.phase.preset} 15 s after nobody watches ${b.band} there`
-        : ' (Settings → Red Pitaya → Antennas, or the waterfall\'s Φ panel → Save)'))}">Φ${PH[m] || esc(m)}${b.phase.live ? '*' : ''}</span>`);
+      const p = b.phase, m = p.mode, one = m === 'a' || m === 'b', wd = p.watchdog;
+      const sg = (x) => (x == null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`);
+      if (wd) {
+        st.push(`<span class="warn" title="${esc(`the phasing watchdog: over 10 min of stations the combination measured ${sg(wd.gain_db)} dB against the better antenna — `
+          + `${b.band} runs on ${antIn(wd.ant === 'b' ? 1 : 0)} alone until ${new Date(wd.until * 1000).toISOString().slice(11, 16)} UTC, then phased again `
+          + `(${PH[p.preset] || p.preset})`)}">Φ → ${esc(antIn(wd.ant === 'b' ? 1 : 0))} alone</span>`);
+      } else {
+        const has = !one && p.meas_db != null && p.meas_n >= 3;
+        const cls = has && p.meas_db >= 0.5 ? 'good' : has && p.meas_db <= -0.5 ? 'bad' : '';
+        const tip = `phasing: ${PHT[m] || m}` + (p.live
+          ? ` — changed in the waterfall; back to ${PH[p.preset] || p.preset} 15 s after nobody watches ${b.band} there`
+          : ' (set in Settings → Bands & modes)')
+          + (has ? `\nmeasured on ${p.meas_n} stations now: ${sg(p.meas_db)} dB over the better antenna (${sg(p.meas_a_db)} over ${antIn(0)}, ${sg(p.meas_b_db)} over ${antIn(1)})`
+            : one ? '' : '\nno station measured now')
+          + (!one && p.ref_b != null ? `\nwhere no station is held, and for the digital modes: ${p.ref_b >= 0.5 ? antIn(1) : antIn(0)}` : '');
+        st.push(`<span class="ph-mode" title="${esc(tip)}">Φ${PH[m] || esc(m)}${p.live ? '*' : ''}${has ? ` <b class="${cls}">${sg(p.meas_db)} dB</b>` : ''}</span>`);
+      }
     }
     if (pr) {
       st.push(`<span class="off-hot" title="paused by the thermal guard; on for ${d.thermal.probe_min} min in place of ` +
@@ -592,23 +681,37 @@ function renderStatus(d) {
   $('#pskr-link').hidden = !pkOn;
   $('#map-links').hidden = !wsprOn && !pkOn;
   const sumDec = (f) => decoded.reduce((a, b) => a + (f(b) || 0), 0);
-  const ro = (k, v) => `<span>${k} <b>${v}</b></span>`;
-  // every number says over what: now, the last half hour, or since the start
+  const ro = (k, v, tip) => `<span${tip ? ` title="${esc(tip)}"` : ''}>${k} <b>${v}</b></span>`;
   const anyRtty = decoded.some((b) => b.rtty);
   const inAge = rows.reduce((a, r) => a + (!bandOn(r.b.band) ? 0 : present.reduce((x, [m]) => x + (m !== 'WSPR' && modeOn(m) && r.v[m] ? r.v[m][0] : 0), 0)), 0);
+  // Under the bands, what a visitor reads (Dan, 2026-12-05): the spots of the
+  // age shown, the stations and the countries heard in it — what the page's
+  // filters leave, as the map and the DX cluster — and a guard only while it
+  // holds something off (it is why a band is grey). The engine room's numbers
+  // (decoders, packets, MASTER.SCP, the counts since the start, the telnet
+  // feed, the RBN port) are the owner's: under Details, below.
+  const heard = window.spots ? window.spots.list.filter((x) => x.age <= ageS && passes(x)) : [];
+  const nCalls = new Set(heard.map((x) => x.call)).size;
+  const nCountries = new Set(heard.map((x) => countryOf(x.call)).filter(Boolean)).size;
+  const th = d.thermal, thActs = !!th && (th.state === 'hot' || (th.shed || []).length > 0);
   $('#readouts').innerHTML = [
-    ro('decoders now', `${fmt(sumDec((b) => (b.cw !== false ? b.decoders : 0)))} CW` +
-       `${anyRtty ? ` · ${fmt(sumDec((b) => (b.rtty ? b.rtty.decoders : 0)))} RTTY` : ''}`),
-    ro(`spots in ${ageMin} min`, fmt(inAge)),
-    ro(`since the start ${uptime(d.uptime_s)} ago`, `${fmt(spots)} spots` +
-       `${d.feed_port ? ` · ${fmt(d.feed_lines)} telnet lines out` : ''}`),
-    ...(d.feed_port ? [ro('telnet now', `${fmt(d.feed_clients)} client${d.feed_clients === 1 ? '' : 's'} on :${d.feed_port}`)] : []),
-    ...(d.packets_per_s != null ? [ro('packets', `${fmt(d.packets_per_s)}/s`)] : []),
-    ro('MASTER.SCP', `${fmt(d.dict_calls)} calls`),
+    ro(`spots in ${ageMin} min`, fmt(inAge), `the spots of the last ${ageMin} min the filters leave — the modes and bands counted`),
+    ro('stations', fmt(nCalls), `the different calls heard in the last ${ageMin} min — the dots on the map`),
+    ro('countries', fmt(nCountries), `the DXCC countries those stations are in`),
     ...(d.rtty_adaptive ? [ro('adaptive RTTY', rttyAdaptiveText(d.rtty_adaptive))] : []),
-    ...(d.thermal ? [ro('thermal guard', thermalText(d.thermal))] : []),
-    ...(d.rbn ? [ro('RBN now', `${fmt(d.rbn.clients)} on :${d.rbn.port} · ${fmt(d.rbn.lines)} sent since the start${d.rbn.delay_s ? ` · held ${d.rbn.delay_s} s` : ''}`)] : []),
+    ...(thActs ? [ro('thermal guard', thermalText(th))] : []),
   ].join('');
+  const engineRoom =
+    `<dt>receiver</dt><dd>${esc(d.radio || '')}</dd>` +
+    `<dt>decoders now</dt><dd>${fmt(sumDec((b) => (b.cw !== false ? b.decoders : 0)))} CW` +
+      `${anyRtty ? ` · ${fmt(sumDec((b) => (b.rtty ? b.rtty.decoders : 0)))} RTTY` : ''}</dd>` +
+    `<dt>since the start</dt><dd>${uptime(d.uptime_s)} ago · ${fmt(spots)} spots` +
+      `${d.feed_port ? ` · ${fmt(d.feed_lines)} telnet lines out` : ''}</dd>` +
+    (d.feed_port ? `<dt>telnet now</dt><dd>${fmt(d.feed_clients)} client${d.feed_clients === 1 ? '' : 's'} on :${d.feed_port}</dd>` : '') +
+    (d.rbn ? `<dt>RBN now</dt><dd>${fmt(d.rbn.clients)} on :${d.rbn.port} · ${fmt(d.rbn.lines)} sent since the start${d.rbn.delay_s ? ` · held ${d.rbn.delay_s} s` : ''}</dd>` : '') +
+    (d.packets_per_s != null ? `<dt>packets</dt><dd>${fmt(d.packets_per_s)}/s</dd>` : '') +
+    (d.dict_calls != null ? `<dt>MASTER.SCP</dt><dd>${fmt(d.dict_calls)} calls</dd>` : '') +
+    (th ? `<dt>thermal guard</dt><dd>${thermalText(th)}</dd>` : '');
 
   const head = '<tr><th>band</th><th class="l">mode</th><th>centre kHz</th><th>engine</th><th>decoders</th><th>active</th><th>stations</th><th>spots</th><th>drops</th><th>kS/s</th></tr>';
   // a band that asks for DeepCW and runs v2 (no model or no runtime) says so
@@ -640,7 +743,7 @@ function renderStatus(d) {
       '<th>dropped</th><th>spots in</th><th>CPU</th></tr>' + workers.map((w) =>
         `<tr><td>${esc(w.name)}</td><td class="l">${esc(w.addr)}</td><td class="l">${w.assigned
           ? esc(w.bands.map((i) => d.bands[i] ? d.bands[i].band : `#${i}`).join(', '))
-          : '<span class="mut">none assigned — Settings → Bands → decoded by</span>'}</td>` +
+          : '<span class="mut">none assigned — Settings → Bands & modes → decoded by</span>'}</td>` +
         `<td>${fmt(w.mbps, 1)}</td><td class="${w.dropped ? 'bad' : ''}">${fmt(w.dropped)}</td><td>${fmt(w.spots)}</td>` +
         `<td>${w.status && w.status.cpu_pct != null ? `${fmt(w.status.cpu_pct)} %` : '–'}</td></tr>`).join('');
   }
@@ -655,7 +758,7 @@ function renderStatus(d) {
 
   const p = d.feed_policy, g = d.feed_gate;
   const sw = Object.entries(d.switches || {});
-  $('#policy').innerHTML = '<dl class="kv">' +
+  $('#policy').innerHTML = '<dl class="kv">' + engineRoom +
     `<dt>feed policy</dt><dd>score ≥ ${fmt(p.min_score, 2)}, read ${p.min_hearings}×, settle ${fmt(p.settle_s)} s ` +
     `(unknown calls ${fmt(p.settle_nodict_s)} s), fresh ${fmt(p.fresh_s)} s, fold ${fmt(p.fold_s)} s — ${fmt(p.folded)} folded` +
     `${d.bands.some((b) => b.rtty) ? `; RTTY ${d.feed_rtty ? 'on the feed too' : 'kept off the feed'}` : ''}</dd>` +
@@ -690,7 +793,7 @@ function renderStatus(d) {
     warn.innerHTML = `<b class="bad">DeepCW v1 not available</b> — ${fb.map((b) => esc(b.band)).join(', ')} ` +
       `${fb.length === 1 ? 'runs' : 'run'} the v2 decoder instead: ${esc(dc.fallback || '')}. ` +
       (dc.model_ok ? 'The model is in place now — a restart puts it to work.'
-                   : 'The model can be fetched under Settings → Decoding.');
+                   : 'The model can be fetched under Settings → Decoders.');
   }
   renderDcw(dc);
   renderV4(d.v4);
@@ -710,7 +813,7 @@ function renderArchive(a) {
       (a.error ? `<div class="bad">${esc(a.error)}</div>` : '');
 }
 
-// CW v4's compute check (Settings → Decoding): what this machine carries
+// CW v4's compute check (Settings → Decoders): what this machine carries
 // (keyed channels in real time from the measured windows/s), what the
 // bands asked of it this week, the verdict, a new measurement.
 const V4_VERDICT = {
@@ -740,7 +843,7 @@ function renderV4(v) {
     if (v.bench_wps > 0) {
       html += `<small>this machine: ${fmt(v.bench_wps)} windows/s on ${fmt(v.bench_threads)} thread${v.bench_threads === 1 ? '' : 's'} ` +
         `(${esc(v.bench_isa)}) = about <b>${fmt(v.capacity)}</b> keyed channels in real time · ` +
-        `needed: about <b>${fmt(v.need)}</b> (${v.peak_active == null ? 'no history yet: 150 a CW band'
+        `needed: about <b>${fmt(v.need)}</b> (${v.peak_active == null ? 'no history yet: 150 per CW band'
           : `this week's most CW decoders at once ${fmt(v.peak_active)}, × 1.5`})</small>`;
     }
     if (v.running) {
@@ -764,7 +867,7 @@ function renderV4(v) {
   }
 }
 
-// The DeepCW model (Settings → Decoding): installed or not, the runtime,
+// The DeepCW model (Settings → Decoders): installed or not, the runtime,
 // a fetch with its progress, and the restart that puts a new model to work.
 function renderDcw(dc) {
   const box = $('#dcw');
@@ -805,7 +908,7 @@ function renderDcw(dc) {
   if (rs) rs.addEventListener('click', () => $('#set-restart').click());
 }
 
-// Updates (Settings → Updates): what runs, the latest release, a version
+// Updates (Settings → System → Updates): what runs, the latest release, a version
 // downloaded and checked, the file kept from before — and the header's note.
 let upd = null, updPoll = 0;
 // a unix s as HH:MM UTC
@@ -1044,8 +1147,11 @@ function openEyeMenu(btn, kind, key) {
 }
 on('#ladder', 'click', (e) => {
   if (e.target.closest('.lad-clear') && typeof Dxc !== 'undefined') { closeEyeMenu(); Dxc.clear(); return; }
+  const chip = e.target.closest('button[data-unchip]');
+  if (chip && typeof Dxc !== 'undefined') { closeEyeMenu(); Dxc.unchip(chip.dataset.unchip); return; }
   const btn = e.target.closest('button[data-mode], button[data-cont], button[data-band]');
   if (!btn || typeof Dxc === 'undefined') return;
+  coachDone('eye');                                 // the eye's tip: the eye is found
   const kind = btn.dataset.mode ? 'mode' : btn.dataset.cont ? 'cont' : 'band', key = btn.dataset[kind];
   if (eyeMenu && eyeMenu.dataset.kind === kind && eyeMenu.dataset.key === key) closeEyeMenu();   // the same eye again
   else openEyeMenu(btn, kind, key);
@@ -1268,13 +1374,13 @@ function renderLossSummary() {
       why: 'the PC was too busy to filter the digital dials in time' },
     { label: 'CW/RTTY decoders dropped', key: 'pipe_drop', unit: 'blocks',
       tip: 'IQ blocks the CW and RTTY pipelines dropped because their thread was behind — a gap in that band\'s decoding',
-      why: 'a wide band\'s threads were behind (more of them: Settings → CW · RTTY → Threads a band, [decode] engine_threads — the Status table shows each band\'s), or the PC too busy (other programs, or too many bands and modes for its CPU)' },
+      why: 'a wide band\'s threads were behind (more of them: Settings → Decoders → Threads per band, [decode] engine_threads — the Status table shows each band\'s), or the PC too busy (other programs, or too many bands and modes for its CPU)' },
     { label: 'CW v4 windows late', key: 'v4_late', pct: true, dp: 1,
       tip: 'CW v4 windows its workers could not run in time and skipped, % of all windows; the CW v4 guard pauses the quietest band when it lasts',
       why: 'more CW signals than the v4 workers manage ([decode] v4_workers), or the CPU busy with something else' },
     { label: 'FT8/FT4 cycles skipped', key: 'ft8_skip', unit: 'cycles',
       tip: 'FT8/FT4 cycles not decoded: the next one was ready while it still waited for a decoder',
-      why: 'more FT8/FT4 dials than the decoders keep up with — [ft8] threads, or fewer dials (FT4) in Settings → Bands' },
+      why: 'more FT8/FT4 dials than the decoders keep up with — [ft8] threads, or fewer dials (FT4) in Settings → Bands & modes' },
     { label: 'JS8 periods skipped', key: 'js8_skip', unit: 'periods',
       tip: 'JS8 periods not decoded: the next one was ready while it still waited for a decoder',
       why: 'the JS8 helpers behind — the CPU busy' },
@@ -1453,9 +1559,9 @@ function pausedText(why) {
   return why === 'rtty-adaptive' ? 'off: adaptive RTTY found no contest — on again for a test at the next full hour'
     : why === 'thermal' ? 'off: the CPU runs hot — the band with the fewest spots is paused until it cools'
     : why === 'v4-load' ? 'off: CW v4 cannot keep up — the v4 band with the fewest spots is paused until it can'
-    : why === 'idle' ? 'off: no spot for a long time — parked (Settings → Closed bands), tested now and then; its slots off on IonoSpotter\'s own bitstream'
+    : why === 'idle' ? 'off: no spot for a long time — parked (Settings → System → Closed bands), tested now and then; its slots off on IonoSpotter\'s own bitstream'
     : why === 'fpga-hot' ? 'off: the Red Pitaya\'s FPGA runs hot — the band with the fewest spots is paused (its slots off) until it cools'
-    : why === 'schedule' ? 'off: outside its schedule (Settings → Bands → Modes and schedules) — on IonoSpotter\'s own bitstream its slots are off too'
+    : why === 'schedule' ? 'off: outside its schedule (Settings → Bands & modes → Modes and schedules) — on IonoSpotter\'s own bitstream its slots are off too'
     : `paused (${why})`;
 }
 // a pause in a few words (the bands table) and its cell's class: the thermal
@@ -1803,13 +1909,81 @@ async function renderPhase(force) {
     } catch (e) { phaseH.data = null; }
   }
   drawPhase();
+  phaseVerdict();
 }
+// Does phasing pay? A week of each phased band, measured on the stations'
+// own keying: what the combination gave over the better antenna, over each
+// antenna alone — and, where it gives nothing, the way to hand the second
+// receiver back (the band on its better antenna alone, in Settings, unsaved).
+const phaseV = { at: 0, data: null };
+async function phaseVerdict() {
+  const el = $('#phase-verdict');
+  if (!el) return;
+  if (!phaseV.data || Date.now() - phaseV.at > 300000) {
+    try { phaseV.data = await getJSON('api/phase_hist?verdict=1&hours=168'); phaseV.at = Date.now(); } catch (e) { phaseV.data = null; }
+  }
+  const d = phaseV.data, list = d && d.bands ? d.bands : [];
+  if (!list.length) { el.innerHTML = ''; return; }
+  const sg = (x) => (x == null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`);
+  const may = !!document.getElementById('hdr-update');
+  const rows = ladderOrder(list.map((v) => ({ ...v, band: v.band }))).map((v) => {
+    const h = (v.meas_minutes || 0) / 60;
+    if (h < 1 || v.meas_db == null) {
+      return `<tr><td class="l"><b>${esc(v.band)}</b></td><td>${h.toFixed(1)} h</td><td>—</td><td>—</td><td>—</td>`
+        + '<td class="l flat">not enough measured yet — it needs CW stations the decoder holds, an hour of them at least</td></tr>';
+    }
+    // the better antenna alone: the one the combination gains less over
+    const better = (v.meas_b_db != null && v.meas_a_db != null && v.meas_b_db < v.meas_a_db) ? 1 : 0;
+    const diff = v.meas_a_db != null && v.meas_b_db != null ? Math.abs(v.meas_a_db - v.meas_b_db) : 0;
+    const cls = v.meas_db >= 0.5 ? 'good' : v.meas_db <= -0.5 ? 'bad' : 'flat';
+    const btn = may ? ` <button type="button" class="small" data-solo="${esc(v.band)}" data-ant="${better + 1}" `
+      + `title="Settings → Bands &amp; modes with ${esc(v.band)} set to ${esc(antIn(better))} — not saved until you press Save">run ${esc(v.band)} on ${esc(antIn(better))} alone</button>` : '';
+    const say = cls === 'good' ? `pays: ${sg(v.meas_db)} dB over the better antenna (${esc(antIn(better))})`
+      : cls === 'bad' ? `costs: ${sg(v.meas_db)} dB against ${esc(antIn(better))} alone — one antenna does better.${btn}`
+        : `nothing either way: ${esc(antIn(better))} alone gives the same`
+          + (diff >= 1 ? ` (the antennas are ${diff.toFixed(1)} dB apart — picking the better one is the whole gain)` : '')
+          + ` and frees a receiver of the board.${btn}`;
+    const held = v.held ? ` · the watchdog held it ${v.held >= 90 ? `${(v.held / 60).toFixed(1)} h` : `${v.held} min`}` : '';
+    return `<tr><td class="l"><b>${esc(v.band)}</b></td><td>${h.toFixed(h < 10 ? 1 : 0)} h</td><td class="${cls}"><b>${sg(v.meas_db)}</b></td>`
+      + `<td>${sg(v.meas_a_db)}</td><td>${sg(v.meas_b_db)}</td><td class="l ${cls}">${say}<span class="mut">${held}</span></td></tr>`;
+  }).join('');
+  el.innerHTML = '<table class="grid"><tr><th class="l">7 days</th><th title="the time with stations measured (CW stations a decoder held, three at least)">measured</th>'
+    + '<th title="the combination\'s SNR over the better antenna\'s, on the stations\' own keying (dB, the mean of the minutes\' medians)">over the better</th>'
+    + `<th>over ${esc(antIn(0))}</th><th>over ${esc(antIn(1))}</th><th class="l">does it pay?</th></tr>${rows}</table>`
+    + '<p class="sub mut">dB of SNR, measured on the stations\' own keying (CW). Against it stands what a phased band takes: a second receiver of the board and about twice the band\'s CPU.</p>';
+}
+// "run it on one antenna alone": the band's row in Settings → Bands & modes, changed and not saved
+on('#phase-verdict', 'click', async (e) => {
+  const b = e.target.closest('button[data-solo]');
+  if (!b) return;
+  show('settings');
+  showPane('bands');
+  for (let i = 0; i < 40; i++) {                     // the form loads
+    const tr = [...document.querySelectorAll('#band-rows tr')].find((r) => (r.dataset.seg || (r.querySelector('[data-k=name]') || {}).value) === b.dataset.solo);
+    const sel = tr && tr.querySelector('select[data-k=input]');
+    if (sel && !sel.disabled) {
+      if (sel.value !== b.dataset.ant) {
+        sel.value = b.dataset.ant;                    // as a pick by hand: both events (input marks the form unsaved)
+        sel.dispatchEvent(new Event('input', { bubbles: true }));
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      tr.scrollIntoView({ block: 'center' });
+      tr.classList.add('flash');
+      setTimeout(() => tr.classList.remove('flash'), 2500);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+});
 function drawPhase() {
   const d = phaseH.data, cv = $('#phase-cv');
   const band = phaseBands().find((b) => b.band === phaseH.band);
   const now = band && band.phase;
+  const sgn = (x) => (x == null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)} dB`);
   $('#phase-card-sub').textContent = now
-    ? `${phaseH.band}: now ${now.mode.toUpperCase()}${now.b_missing ? ', IP B missing' : ''} — interference ${now.drop_db == null ? '—' : `${now.drop_db.toFixed(1)} dB`} off the floor, stations ${now.gain_db == null ? '—' : `${now.gain_db > 0 ? '+' : ''}${now.gain_db.toFixed(1)} dB`}, coherence ${now.coherence == null ? '—' : now.coherence.toFixed(2)}`
+    ? `${phaseH.band}: now ${now.mode.toUpperCase()}${now.b_missing ? ', IN2 missing' : ''}`
+      + (now.watchdog ? ` — the watchdog holds it on antenna ${now.watchdog.ant.toUpperCase()} alone` : '')
+      + ` — measured ${sgn(now.meas_db)} over the better antenna on ${now.meas_n || 0} stations, interference ${now.drop_db == null ? '—' : `${now.drop_db.toFixed(1)} dB`} off the floor, coherence ${now.coherence == null ? '—' : now.coherence.toFixed(2)}`
     : '';
   if (!d || !d.rows) {
     cv.height = 0;
@@ -1935,7 +2109,7 @@ async function renderStatsWspr(force) {
     (status && status.wspr && status.wspr.on
       ? `decoded on ${status.wspr.dials.map((x) => `${esc(x.band)} ${fmtKhz(x.dial_hz / 1000)}`).join(', ') || 'no frequency'}` +
         (status.wspr.upload ? ` · sent to WSPRnet as ${esc(status.wspr.call)}` : '')
-      : 'WSPR is off now (Settings → WSPR) — the stations heard before');
+      : 'WSPR is off now (Settings → Decoders) — the stations heard before');
 }
 on('#stats-wspr-t', 'click', (e) => {
   const th = e.target.closest('th[data-k]');
@@ -2095,12 +2269,19 @@ const cfg = { data: null, dirty: false };
 // The settings in tabs of related ones, each a page; the form is one (Save
 // takes every tab). A tab with an edit not saved carries a dot, one with a
 // field marked wrong a red one; the tab is kept for a reload.
-let setPane = (() => { try { return sessionStorage.getItem('ionospotter-settab') || 'radio'; } catch (e) { return 'radio'; } })();
+// Seven tabs by the manager's questions since 2026-12-05 (Station, Receiver,
+// Bands & modes, Decoders, Spots out, Visitors, System); a tab of before (kept
+// in sessionStorage, or named by older code) opens where its settings went.
+const PANE_WAS = { radio: 'receiver', rp: 'receiver', decoding: 'decoders', digital: 'decoders', feed: 'spots',
+  filters: 'spots', network: 'visitors' };
+const paneName = (n) => PANE_WAS[n] || n || 'station';
+let setPane = (() => { try { return paneName(sessionStorage.getItem('ionospotter-settab')); } catch (e) { return 'station'; } })();
 const paneShown = (b) => b && getComputedStyle(b).display !== 'none';
 function showPane(name) {
+  name = paneName(name);
   const btns = [...document.querySelectorAll('#set-tabs button[data-pane]')];
   let b = btns.find((x) => x.dataset.pane === name);
-  if (!paneShown(b)) b = btns.find(paneShown);       // the Red Pitaya's without one
+  if (!paneShown(b)) b = btns.find(paneShown);       // a tab hidden now (nothing but advanced settings on it)
   if (!b) return;
   setPane = b.dataset.pane;
   for (const x of btns) { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)); }
@@ -2108,15 +2289,76 @@ function showPane(name) {
   try { sessionStorage.setItem('ionospotter-settab', setPane); } catch (e) { /* private window */ }
 }
 on('#set-tabs', 'click', (e) => { const b = e.target.closest('button[data-pane]'); if (b) showPane(b.dataset.pane); });
-// the long explanations under the fieldsets folded, a click away
-for (const n of document.querySelectorAll('#settings .set-pane fieldset > small.note-s')) {
-  if (n.textContent.length < 260 || n.closest('#rp-card')) continue;
-  const d = document.createElement('details');
-  d.className = 'note-d';
-  d.innerHTML = '<summary>how it works</summary>';
-  n.replaceWith(d);
-  d.appendChild(n);
+// A note under a field or a tile: its first sentence stays in sight, the rest
+// folds under "(i) more" (the i drawn by the stylesheet: no font needed — Dan, 2026-12-05: walls of text under nearly every
+// field). A note of one sentence, a short one, a warning, one the page writes
+// itself (it has an id), the board's card and the notes marked data-nofold
+// stay as they are. The nodes are moved, never written anew — a link or a
+// field inside keeps its listeners.
+const NOTE_MIN = 150, NOTE_MIN_REST = 70;
+const NOTE_ABBR = /(?:\b(?:e\.g|i\.e|vs|cf|approx|ca|No)|\.\.)$/;
+// where the first sentence of a note's own text ends: . ! or ? (and a closing
+// quote or bracket), then a space and a capital, a digit or an opening quote
+// or bracket — or the text's end when more of the note follows it; -1 = none
+function noteCut(text, more) {
+  const re = /[.!?]["”')\]]?(?=\s+["“'(\[]?[A-Z0-9]|\s*$)/g;
+  for (let m; (m = re.exec(text));) {
+    const end = m.index + m[0].length;
+    if (NOTE_ABBR.test(text.slice(0, m.index))) continue;
+    if (/^\s*$/.test(text.slice(end)) && !more) return -1;   // the note's own end
+    return end;
+  }
+  return -1;
 }
+function noteFold(n) {
+  if (n.textContent.length < NOTE_MIN) return;
+  let cut = null;
+  for (const c of [...n.childNodes]) {               // only the note's own text: never inside <b>, <code>, a link
+    if (c.nodeType !== 3) continue;
+    const k = noteCut(c.data, !!c.nextSibling);
+    if (k >= 0) { cut = c.splitText(k); break; }
+  }
+  if (!cut) return;
+  const tail = [];
+  for (let x = cut; x; x = x.nextSibling) tail.push(x);
+  if (tail.reduce((t, x) => t + x.textContent.trim().length, 0) < NOTE_MIN_REST) { n.normalize(); return; }
+  const rest = document.createElement('span'), a = document.createElement('a');
+  rest.className = 'note-rest';
+  rest.hidden = true;
+  for (const x of tail) rest.appendChild(x);
+  a.href = '#';
+  a.className = 'note-more';
+  a.setAttribute('role', 'button');
+  a.setAttribute('aria-expanded', 'false');
+  a.textContent = 'more';
+  n.append(' ', a, rest);
+}
+for (const n of document.querySelectorAll('#settings .set-pane small, #settings .set-pane p.note')) {
+  if (n.id || n.hidden || n.dataset.nofold != null || n.matches('.bad, .warn, .ferr, .inline-w') ||
+      n.closest('#rp-card, details.more, .mx-pop, label.check, .upd, .dcw') || n.querySelector('[id], button, input, select')) continue;
+  noteFold(n);
+}
+on('#settings', 'click', (e) => {
+  const a = e.target.closest && e.target.closest('a.note-more');
+  if (!a) return;
+  e.preventDefault();
+  const rest = a.nextElementSibling, open = rest.hidden;
+  rest.hidden = !open;
+  a.textContent = open ? 'less' : 'more';
+  a.setAttribute('aria-expanded', String(open));
+});
+// a link from one part of the settings to another: the matrix, the routes
+const SET_GOTO = { mx: ['bands', '#mx-card'], routes: ['spots', '#routes'] };
+on('#settings', 'click', (e) => {
+  const a = e.target.closest && e.target.closest('a[data-goto]');
+  if (!a) return;
+  e.preventDefault();
+  const [pane, sel] = SET_GOTO[a.dataset.goto] || [];
+  if (!pane) return;
+  showPane(pane);
+  const t = $(sel);
+  if (t) t.scrollIntoView({ block: 'center', behavior: 'smooth' });
+});
 const paneOf = (el) => el && el.closest && el.closest('.set-pane');
 function paneMark(cls, els) {
   for (const b of document.querySelectorAll('#set-tabs button')) b.classList.remove(cls);
@@ -2288,61 +2530,88 @@ function defaultRttyEngineText() {
   return `default (${RTTY_ENGINE_SHORT[e] || e})`;
 }
 
+// A band's row. The antenna column is the one choice of what the band listens
+// to (Dan, 2026-12-05: phasing was switched in two columns): IN1, IN2, or
+// both combined (Φ). The file keeps its keys: both is ip=ab (a receiver on
+// each IP) or in=12 (two receivers of one IP — two slots of IonoSpotter's own
+// bitstream, which has no IPs, so there the IP column is not shown at all).
+// With Pavel Demin's original the IP column says where the receivers are
+// taken: A or B, and for a band on both antennas A (2 receivers), B (2
+// receivers) or A + B (1 on each). Inputs = Split: the antenna names the IP.
 function bandRow(b, may, rx, rate) {
   if (skrsOn() && b.ip === 'b') b.ip = 'a';          /* SKRS has no IPs */
   if (skrsOn()) rate = bandOwnRate(b);
+  const split = rpSplit();
   const ip = b.ip === 'b' || b.ip === 'ab' ? b.ip : 'a';
-  const input = ip === 'ab' ? 1 : rpSplit() ? (ip === 'b' ? 2 : 1) : b.input === 12 ? 12 : b.input === 2 ? 2 : 1;
+  const input = ip === 'ab' ? 12 : split ? (ip === 'b' ? 2 : 1) : b.input === 12 ? 12 : b.input === 2 ? 2 : 1;
+  const both = input === 12;
   const tr = document.createElement('tr');
   tr.dataset.phase = b.phase || '';
   const dis = may ? '' : ' disabled';
   tr.classList.toggle('off', !b.on);
   tr.dataset.seg = b.seg ? b.name : '';
   tr.dataset.def = b.def || '';
+  tr.dataset.ip0 = ip;                               /* what the row had: a choice refused goes back to it */
+  tr.dataset.in0 = String(input);
   const hz = bandHz(b);
   const span = Number.isFinite(hz) && hz > 0
     ? `${fmtKhz((hz - rate / 2) / 1000, 0, ' ')} – ${fmtKhz((hz + rate / 2) / 1000, 0, ' ')}` : '–';
+  const bothTip = `both antennas at this centre — ${antIn(0)} and ${antIn(1)} — combined channel by channel before decoding (phasing): ` +
+    `${skrsOn() ? 'two slots' : 'two receivers — two of one IP, or one on each IP (the column IP)'}; needs IonoSpotter's agent on the board. ` +
+    'How they are combined: the list under the table';
+  const ipTip = split ? 'Inputs = Split (Receiver): the antenna names the IP — IN1 on A, IN2 on B, both = a receiver on each'
+    : both ? 'where this band\'s two receivers are taken' : 'the board\'s IP this band\'s receiver is taken on';
   tr.innerHTML =
-    `<td class="rxl">${b.on ? (skrsOn() ? `slot ${rx}${ip === 'ab' || input === 12 ? `+${rx + 1}` : ''}`
+    `<td class="rxl">${b.on ? (skrsOn() ? `slot ${rx}${both ? `+${rx + 1}` : ''}`
       : ip === 'ab' && rpOn() ? `A·RX${rx} + B·RX${(b.rxB || 0) + 8}`
-      : `${rpOn() ? `${ip.toUpperCase()}·` : ''}RX${ip === 'b' ? rx + 8 : rx}${input === 12 ? `+${(ip === 'b' ? rx + 8 : rx) + 1}` : ''}`) : '<span class="mut">off</span>'}` +
-      `${b.on && phaseMissing(b.name) ? ` <span class="warn" title="phased, but ${esc(antIn(1))} does not come: another program holds IP B — this band decodes ${esc(antIn(0))} alone. Choose IN1+IN2 Φ (two receivers of IP A) or free IP B">⚠ Φ off</span>` : ''}</td>` +
+      : `${rpOn() ? `${ip.toUpperCase()}·` : ''}RX${ip === 'b' ? rx + 8 : rx}${both ? `+${(ip === 'b' ? rx + 8 : rx) + 1}` : ''}`) : '<span class="mut">off</span>'}` +
+      `${b.on && phaseMissing(b.name) ? ` <span class="warn" title="on both antennas, but ${esc(antIn(1))} does not come: another program holds IP B — this band decodes ${esc(antIn(0))} alone. Choose IP “A · 2 receivers” (both antennas on IP A) or free IP B">⚠ Φ off</span>` : ''}</td>` +
     `<td><input type="checkbox" data-k="on"${b.on ? ' checked' : ''}${dis} title="received"></td>` +
     (b.seg ? `<td class="segname" title="a segment of the rate">${esc(b.name)}</td>`
       : `<td><input data-k="name" value="${esc(b.name)}" size="6"${dis} title="a band of your own"></td>`) +
     `<td><input data-k="khz" value="${esc(b.khz)}" inputmode="decimal" size="9"${b.seg ? ` placeholder="${esc(fmtKhz(b.def / 1000, null, ' '))}" title="empty = the segment's centre; a number moves it"` : ''}${dis}></td>` +
     `<td class="mut span">${span}</td>` +
-    `<td class="rp-only"><select data-k="ip"${dis}><option value="a">A</option><option value="b">B</option><option value="ab" title="phased over both IPs: ${esc(antIn(0))} on IP A and ${esc(antIn(1))} on IP B at this centre, combined channel by channel before decoding — one receiver on each IP (so up to 8 such bands), one rate on both, the decoder agent on the board; IP B must be free">A+B Φ · 1 RX on each IP</option></select></td>` +
-    `<td class="rp-only"><select data-k="input"${dis}${rpSplit() || ip === 'ab' ? ` disabled title="${ip === 'ab' ? esc(`phased: ${antIn(0)} at A, ${antIn(1)} at B`) : 'two antennas: the IP names the input'}"` : ''}>${ip === 'ab'
-      // phased over both IPs: each IP its own input — nothing to choose (Dan,
-      // 2026-12-02: "A+B" beside "IN1" made no sense)
-      ? `<option value="1">${esc(antIn(0))} at A + ${esc(antIn(1))} at B</option>`
-      : `<option value="1">${esc(antIn(0))}</option><option value="2">${esc(antIn(1))}</option><option value="12" title="phased on this IP: two of its receivers at this centre, ${esc(antIn(0))} and ${esc(antIn(1))}, combined channel by channel before decoding — one stream, so aligned by itself; up to 4 such bands an IP, the other IP stays free (e.g. for CW Skimmer Server)">IN1+IN2 Φ · 2 RX of this IP</option>`}</select></td>` +
-    `<td class="skrs-only"><select data-k="rate"${dis} title="the band's own rate; default = Red Pitaya → Rate"><option value="">default (${bandRate() / 1000} k)</option>` +
+    `<td class="rp-only"><select data-k="input"${dis} title="the antenna this band listens to">` +
+      `<option value="1">${esc(antIn(0))}</option><option value="2">${esc(antIn(1))}</option>` +
+      `<option value="12" title="${esc(bothTip)}">both — combined Φ</option></select></td>` +
+    `<td class="rp-only p1-only"><select data-k="ip"${!may || split ? ' disabled' : ''} title="${esc(ipTip)}">${both
+      ? '<option value="a" title="both antennas on IP A: two of its receivers at this centre, one stream — aligned by itself; up to 4 such bands per IP, IP B stays free (e.g. for CW Skimmer Server)">A · 2 receivers</option>' +
+        '<option value="b" title="both antennas on IP B: two of its receivers at this centre; up to 4 such bands per IP">B · 2 receivers</option>' +
+        `<option value="ab" title="${esc(`${antIn(0)} on IP A and ${antIn(1)} on IP B at this centre — one receiver on each IP (so up to 8 such bands), one rate on both; IP B must be free`)}">A + B · 1 on each</option>`
+      : '<option value="a">A</option><option value="b">B</option>'}</select></td>` +
+    `<td class="skrs-only"><select data-k="rate"${dis} title="the band's own rate; default = Receiver → Rate"><option value="">default (${bandRate() / 1000} k)</option>` +
       [48000, 96000, 192000, 384000].filter((r) => r !== bandRate()).map((r) => `<option value="${r}">${r / 1000} k</option>`).join('') +
       `</select></td>` +
     `<td class="adv"><input data-k="worker" value="${esc(b.worker || '')}" list="worker-names" size="8" placeholder="this PC"${dis}></td>` +
     `<td>${b.seg ? '' : `<button type="button" data-a="del" title="remove this band of your own"${may ? '' : ' disabled'}>✕</button>`}</td>`;
   tr.dataset.modes = JSON.stringify(modesPick(b));
   tr.querySelector('select[data-k=ip]').value = ip;
-  tr.querySelector('select[data-k=input]').value = String(ip === 'ab' ? 1 : input);
+  tr.querySelector('select[data-k=input]').value = String(input);
   tr.querySelector('select[data-k=rate]').value = b.rate && b.rate !== bandRate() ? String(b.rate) : '';
-  if (skrsOn()) tr.querySelector('select[data-k=ip] option[value=b]').hidden = true;
-  // phased on one IP (IN1+IN2 Φ): A+B Φ is the other way of phasing, not both
-  if (input === 12 && ip !== 'ab') {
-    const o = tr.querySelector('select[data-k=ip] option[value=ab]');
-    o.disabled = true;
-    o.title = 'this band is phased on one IP already (Input IN1+IN2 Φ) — choose one input first';
-  }
   if (!may) applyLock(tr, false);
   return tr;
+}
+// The antenna picked in a row: both antennas is one way at a time (ip=ab, or
+// in=12 on the row's IP), so IN1 or IN2 takes a band off A + B; with Inputs =
+// Split the antenna names the IP.
+function antPicked(tr) {
+  const ipS = tr.querySelector('[data-k=ip]'), v = tr.querySelector('[data-k=input]').value;
+  const want = rpSplit() ? (v === '12' ? 'ab' : v === '2' ? 'b' : 'a') : v !== '12' && ipS.value === 'ab' ? 'a' : ipS.value;
+  if (want === ipS.value) return;
+  if (![...ipS.options].some((o) => o.value === want)) ipS.add(new Option(want, want));
+  ipS.value = want;
+}
+// how two antennas are combined (the list under the table): asked only while a band is on both
+function phaseModeShow(list) {
+  const l = $('#phase-mode-l');
+  if (l) l.hidden = !(rpOn() && list.some((b) => b.on && (b.ip === 'ab' || b.input === 12)));
 }
 // a phased band whose antenna B does not come (status: phase.b_missing)
 function phaseMissing(name) {
   const b = status && (status.bands || []).find((x) => (x.band || x.name) === name);
   return !!(b && b.phase && b.phase.b_missing);
 }
-// WSPR (Settings → WSPR): the WSPR-2 dials (WSJT-X's) that the bands as
+// WSPR (Settings → Decoders → WSPR): the WSPR-2 dials (WSJT-X's) that the bands as
 // edited take — dial + 1500 ± 150 Hz inside 45 % of the rate around a
 // centre, the first receiver once (wspr.c's rule) — and, from status, how it runs
 const WSPR_DIALS = [['2200m', 136000], ['630m', 474200], ['160m', 1836600], ['80m', 3568600], ['60m', 5287200],
@@ -2358,6 +2627,10 @@ function wsprDials(centres, rate) {
   }
   return got;
 }
+// each digital tile's first line, for everyone (Dan, 2026-12-05: without "advanced settings" the tiles were bare
+// notes): where the mode decodes with the bands as edited, the way to the matrix, and under it how it runs
+const DIG_LINK = ' · <a href="#" class="set-link" data-goto="mx">which bands, and when…</a>';
+const digRun = (run) => (run ? `<span class="dig-run">${run.replace(/^ · /, '')}</span>` : '');
 function wsprShow() {
   const el = $('#wspr-note');
   if (!el || !document.querySelector('#band-rows tr')) return;
@@ -2375,8 +2648,9 @@ function wsprShow() {
       (w.error ? ` · <span class="bad">${esc(w.error)}</span>` : '');
   }
   el.innerHTML = (got.length
-    ? `The bands ticked for WSPR take ${got.map(([b, d]) => `<b>${esc(b)}</b> ${fmtKhz(d / 1000)}`).join(', ')}`
-    : 'No WSPR frequency inside the bands ticked for WSPR at their rate (20 m, 15 m and 10 m need 192 kHz from the band\'s low edge, or a centre of their own)') + run;
+    ? `Decoded on ${got.map(([b, d]) => `<b>${esc(b)}</b> ${fmtKhz(d / 1000)}`).join(', ')}`
+    : 'Not decoded now: no WSPR frequency inside the bands ticked for WSPR at their rate (20 m, 15 m and 10 m need 192 kHz from the band\'s low edge, or a centre of their own)') +
+    DIG_LINK + digRun(run);
   // the bands, with what the matrix gives each
   const named = readBands().filter((b) => b.on)
     .map((b) => ({ ...b, hz: b.khz ? Math.round(parseKhz(b.khz) * 1000) : b.def }))
@@ -2385,7 +2659,7 @@ function wsprShow() {
   js8Show(named);
 }
 
-// JS8 (Settings → JS8): JS8Call's dials that the bands as edited take — the
+// JS8 (Settings → Decoders → JS8): JS8Call's dials that the bands as edited take — the
 // same rule as FT8's (js8.c) — and, from status, how it runs
 // JTTY: WSJT-X 3.3's dials (models/FrequencyList.cpp; src/headless/jtty.c)
 const JTTY_DIALS = [['160m', 1839000], ['80m', 3572000], ['40m', 7078000], ['30m', 10140000], ['20m', 14090000],
@@ -2419,11 +2693,11 @@ function js8Show(bands) {
       (j.error ? ` · <span class="bad">${esc(j.error)}</span>` : '');
   }
   el.innerHTML = (got.length
-    ? `The bands ticked for JS8 take ${got.map(([b, d]) => `<b>${esc(b)} JS8</b> ${fmtKhz(d / 1000)}`).join(', ')}`
-    : 'No JS8 frequency inside the bands ticked for JS8 at this rate') + run;
+    ? `Decoded on ${got.map(([b, d]) => `<b>${esc(b)}</b> ${fmtKhz(d / 1000)}`).join(', ')}`
+    : 'Not decoded now: no JS8 frequency inside the bands ticked for JS8 at this rate') + DIG_LINK + digRun(run);
 }
 
-// FT8 / FT4 (Settings → FT8 / FT4): WSJT-X's FT8/FT4 dials that the bands as
+// FT8 / FT4 (Settings → Decoders → FT8 / FT4): WSJT-X's FT8/FT4 dials that the bands as
 // edited take — dial + lo … hi Hz inside 45 % of the rate around a centre,
 // the first receiver once (ft8.c's rule) — and, from status, how it runs
 const FT8_DIALS = [['160m', 'FT8', 1840000], ['80m', 'FT8', 3573000], ['80m', 'FT4', 3575000],
@@ -2472,15 +2746,15 @@ function ft8Show(bands) {
     }
   }
   el.innerHTML = (got.length
-    ? `The bands ticked for FT8 / FT4 take ${got.map(([b, m, d]) => `<b>${esc(b)} ${m}</b> ${fmtKhz(d / 1000)}`).join(', ')}`
-    : 'No FT8/FT4 frequency inside the bands ticked for FT8 / FT4 at their rate') + run;
+    ? `Decoded on ${got.map(([b, m, d]) => `<b>${esc(b)} ${m}</b> ${fmtKhz(d / 1000)}`).join(', ')}`
+    : 'Not decoded now: no FT8/FT4 frequency inside the bands ticked for FT8 / FT4 at their rate') + DIG_LINK + digRun(run);
 }
 
 // the FT8 tile's own fields change which dials count
 on('#settings', 'input', (e) => { if (e.target.name && /^(ft8|js8)\./.test(e.target.name)) wsprShow(); });
 on('#settings', 'change', (e) => {
   if (e.target.name && /^(ft8|js8)\./.test(e.target.name)) wsprShow();
-  if (e.target.name === 'decode.engine') drawMatrix();
+  if (e.target.name === 'decode.engine' || e.target.name === 'decode.rtty_engine') drawMatrix();
 });
 
 const rowName = (tr) => tr.dataset.seg || tr.querySelector('[data-k=name]').value.trim();
@@ -2495,7 +2769,7 @@ function readBands() {
     on: tr.querySelector('[data-k=on]').checked,
     worker: tr.querySelector('[data-k=worker]').value.trim(),
     ip: tr.querySelector('[data-k=ip]').value,
-    input: Number(tr.querySelector('[data-k=input]').value),
+    input: tr.querySelector('[data-k=ip]').value === 'ab' ? 1 : Number(tr.querySelector('[data-k=input]').value),
     rate: Number(tr.querySelector('[data-k=rate]').value) || 0,
     phase: tr.dataset.phase || '',
   }));
@@ -2516,6 +2790,7 @@ function drawBandsSkrs(list, note) {
   $('#band-count').textContent = `${slot} of ${SLOTS} slots (IonoSpotter's own bitstream) · ≈ ${Math.round(mbps)} Mb/s of a 1 Gb/s link` +
     `${note ? ` · ${note}` : ''}`;
   $('#band-count').classList.toggle('bad', slot > SLOTS || !!note);
+  phaseModeShow(list);
   rpDiagram();
   drawMatrix();
   $('#band-add').disabled = !may || list.filter((b) => b.on || setUp(b)).length >= MAX_LISTED;
@@ -2550,12 +2825,13 @@ function drawBands(list, note) {
     (n.b ? ` | ${ipText('B', n.b, ipRate('b'), mb)} | together ≈ ${Math.round(ma + mb)} Mb/s of a 1 Gb/s link` : '') +
     `${note ? ` · ${note}` : ''}`;
   $('#band-count').classList.toggle('bad', n.a > maxOn('a') || n.b > maxOn('b') || !!note);
+  phaseModeShow(list);
   rpDiagram();
   drawMatrix();
   $('#band-add').disabled = !may || list.filter((b) => b.on || setUp(b)).length >= MAX_LISTED;
   wsprShow();
 }
-// ---- the band × mode matrix (Settings → Bands → Modes and schedules) ----
+// ---- the band × mode matrix (Settings → Bands & modes → Modes and schedules) ----
 // A schedule as schedule.c reads it: windows "," between them — HHMM-HHMM,
 // A..B (HHMM, HH:MM, sunrise/sunset ±N or ±Nh, sr/ss), night, day,
 // grayline. → [[from, to], …] with each end {ref: 'utc'|'sr'|'ss', min}, or
@@ -2615,7 +2891,7 @@ function schedOn(w, m, rise, set) {
 const hhmm = (m) => { const v = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`; };
 function sunText() {
   const sun = status && status.sun, loc = ($('[name="station.locator"]').value || '').slice(0, 4).toUpperCase();
-  if (!loc) return 'no locator (Feed → Locator): a sun window cannot be read';
+  if (!loc) return 'no locator (Station → Locator): a sun window cannot be read';
   if (!sun) return `the sun at ${loc} — after a save IonoSpotter works it out`;
   if (sun.rise_min >= 1440) return `the sun at ${loc} today: it does not rise (polar night)`;
   if (sun.set_min >= 1440 && sun.rise_min <= 0) return `the sun at ${loc} today: it does not set`;
@@ -2653,6 +2929,7 @@ function drawMatrix() {
   // each column's own switch (Dan, 2026-12-02): on = the mode on every band,
   // off = on none; half-checked while some bands have it
   const colState = (k) => (list.length && list.every((b) => b[k]) ? 'all' : list.some((b) => b[k]) ? 'some' : 'none');
+  const defCw = $('[name="decode.engine"]').value || 'v3', defRtty = $('[name="decode.rtty_engine"]').value || 'classic';
   let h = `<thead><tr><th>band</th>${MX_MODES.map(([k, l]) => `<th><label class="mx-col" title="${esc(l)} on every band, or on none"><span>${l}</span>` +
     `<input type="checkbox" data-col="${k}"${colState(k) === 'all' ? ' checked' : ''}${dis || (list.length ? '' : ' disabled')}></label></th>`).join('')}</tr></thead><tbody>`;
   for (const b of [...list].reverse()) {                 /* top-down, as the bands above */
@@ -2661,12 +2938,18 @@ function drawMatrix() {
       `${esc(b.name)} ${clock(b.name, 'band', sb)}${sb ? `<small>${esc(sb)}</small>` : ''}</th>`;
     for (const [k, l] of MX_MODES) {
       const w = (b.sched || {})[k] || '', dial = mxDial(k, b), now = b[k] && off.includes(k);
-      const eng = k === 'cw' && b.engine ? ENGINE_SHORT[b.engine] || b.engine
-        : k === 'rtty' && b.rtty_engine ? RTTY_ENGINE_SHORT[b.rtty_engine] || b.rtty_engine : '';
+      // the engine in sight under a CW or RTTY tick (Dan, 2026-12-05: the choice hid behind ⏱): the band's own
+      // (accent) or the default's name — a click opens the cell's panel, where it is chosen
+      const own = k === 'cw' ? b.engine : k === 'rtty' ? b.rtty_engine : '';
+      const engName = k === 'cw' ? ENGINE_SHORT[own || defCw] || own || defCw
+        : k === 'rtty' ? RTTY_ENGINE_SHORT[own || defRtty] || own || defRtty : '';
+      const eng = (k === 'cw' || k === 'rtty') && b[k]
+        ? `<button type="button" class="mx-t mx-eng${own ? ' own' : ''}" data-band="${esc(b.name)}" data-mode="${k}"` +
+          ` title="${own ? 'this band\'s own engine' : 'the default engine (Decoders)'} — click to choose this band\'s"${dis}>${esc(engName)}</button>` : '';
       h += `<td class="mx-c${b[k] ? ' on' : ''}${now ? ' now-off' : ''}${dial ? '' : ' nodial'}"` +
         ` title="${esc(`${b.name} ${l}`)}${dial ? '' : ' — no frequency of this mode inside the band at its rate'}${now ? ' — off now: its schedule' : ''}">` +
         `<input type="checkbox" data-band="${esc(b.name)}" data-mx="${k}"${b[k] ? ' checked' : ''}${dis}>${k === 'jtty' ? '' : clock(b.name, k, w)}` +   /* JTTY: the band's schedule only, for now */
-        `${w || eng ? `<small>${esc([eng, w].filter(Boolean).join(' · '))}</small>` : ''}</td>`;
+        `${eng}${w ? `<small>${esc(w)}</small>` : ''}</td>`;
     }
     h += '</tr>';
   }
@@ -2733,14 +3016,14 @@ function mxOpen(btn) {
   const card = $('#mx-card').getBoundingClientRect(), r = btn.getBoundingClientRect();
   pop.style.top = `${r.bottom - card.top + 4}px`;
   pop.style.left = `${Math.max(8, Math.min(r.left - card.left - 20, card.width - pop.offsetWidth - 8))}px`;
-  $('#mx-pop-sched').focus();
+  (btn.classList.contains('mx-eng') ? $('#mx-pop-engine') : $('#mx-pop-sched')).focus();
 }
 function mxSchedInput() {
   if (!mxCell) return;
   const v = $('#mx-pop-sched').value.trim(), w = schedParse(v);
   const loc = ($('[name="station.locator"]').value || '').trim();
   $('#mx-pop-err').textContent = w === null ? 'windows like 2000-0600, sunset-60..sunrise+60, night, day, grayline — at most 6'
-    : schedSun(w) && !loc ? 'the sun needs the station\'s locator (Feed → Locator)' : '';
+    : schedSun(w) && !loc ? 'the sun needs the station\'s locator (Station → Locator)' : '';
   if (w === null) return;
   const { band, mode } = mxCell;
   mxSet(band, (m) => { m.sched = { ...(m.sched || {}) }; if (v) m.sched[mode] = v; else delete m.sched[mode]; });
@@ -2780,27 +3063,33 @@ function b8Room(list) {
 }
 // ticking a band on or off renumbers the receivers; a ninth stays off
 on('#band-rows', 'change', (e) => {
-  const k = e.target.dataset && e.target.dataset.k;
+  const k = e.target.dataset && e.target.dataset.k, tr = e.target.closest('tr');
+  if (k === 'input' && tr) antPicked(tr);
+  // a choice the board cannot carry: the row goes back to what it had
+  const undo = () => {
+    if (k === 'on') { e.target.checked = false; return; }
+    if (k !== 'ip' && k !== 'input') return;
+    tr.querySelector('[data-k=ip]').value = tr.dataset.ip0;
+    tr.querySelector('[data-k=input]').value = tr.dataset.in0;
+  };
   if (skrsOn() && (k === 'on' || k === 'ip' || k === 'input' || k === 'rate')) {
     const list = readBands();
     const used = list.reduce((t, b) => t + (b.on ? (b.ip === 'ab' || b.input === 12 ? 2 : 1) : 0), 0);
     if (used > SLOTS && (k !== 'on' || e.target.checked)) {
-      if (k === 'on') e.target.checked = false;
-      else if (k === 'ip') e.target.value = 'a';
-      else if (k === 'input') e.target.value = '1';
-      drawBands(readBands(), `the bitstream has ${SLOTS} slots (a phased band takes two): turn one off first`);
+      undo();
+      drawBands(readBands(), `the bitstream has ${SLOTS} slots (a band on both antennas takes two): turn one off first`);
       return;
     }
     drawBands(list);
     return;
   }
   if (k === 'on' || k === 'ip' || k === 'input') {
-    const list = readBands(), tr = e.target.closest('tr');
+    const list = readBands();
     const ip = tr.querySelector('[data-k=ip]').value;
     const uses = (b, x) => (b.on ? ((b.ip === x || b.ip === 'ab') ? 1 : 0) + (b.ip === x && b.input === 12 ? 1 : 0) : 0);
-    if (ip === 'ab' && ipRate('a') !== ipRate('b')) {
-      e.target.value = 'a';
-      drawBands(readBands(), `A+B (phased) needs one rate on both IPs: ${ipRate('a') / 1000} and ${ipRate('b') / 1000} kHz now`);
+    if (ip === 'ab' && ipRate('a') !== ipRate('b') && (k !== 'on' || e.target.checked)) {
+      undo();
+      drawBands(readBands(), `both antennas over A + B need one rate on both IPs: ${ipRate('a') / 1000} and ${ipRate('b') / 1000} kHz now`);
       return;
     }
     const full = ip === 'ab' ? ['a', 'b'].find((x) => list.reduce((t, b) => t + uses(b, x), 0) > maxOn(x))
@@ -2813,9 +3102,7 @@ on('#band-rows', 'change', (e) => {
       return;
     }
     if ((k !== 'on' || e.target.checked) && full) {
-      if (k === 'on') e.target.checked = false;
-      else if (k === 'input') e.target.value = '1';
-      else e.target.value = ip === 'b' ? 'a' : ip === 'ab' ? 'a' : 'b';
+      undo();
       drawBands(readBands(), `IP ${full.toUpperCase()} takes ${maxOn(full)} receivers at ${ipRate(full) / 1000} kHz: turn one off first`);
       return;
     }
@@ -2929,7 +3216,7 @@ on('[name="radio.rate"]', 'change', () => {
 // the source, the layout, IP B's rate: the bands' columns, spans and inputs follow
 function rpLayout() {
   $('#settings').classList.toggle('no-rp', !rpOn());
-  showPane(setPane);                              // the Red Pitaya's tab may have gone
+  showPane(setPane);
 }
 for (const n of ['radio.type', 'rp.mode', 'rp.stream', 'rp.b_rate']) {
   on(`[name="${n}"]`, 'change', () => {
@@ -3060,7 +3347,7 @@ on('#good-remove', 'click', async () => {
   try { goodShow(await post('api/goodcalls', new URLSearchParams({ remove: '1' }))); }
   catch (err) { goodShow(null, err.message); }
 });
-// the own call's filter names the call it compares with (Station and feed → Call)
+// the own call's filter names the call it compares with (Station → Call)
 function mycallShow() {
   const c = $('[name="feed.call"]').value.trim().toUpperCase();
   $('#filter-mycall-call').textContent = c ? `(${c})` : '(no call set)';
@@ -3177,7 +3464,8 @@ function fillSettings(d) {
   showPane(setPane);
   advApply();
   inlineWarn();
-  // a new skimmer (no call yet): the setup guide opens by itself, once a visit
+  saveBase = saveSnap();                             // what Save compares the form with
+  // a new spotter (no call yet): the setup guide opens by itself, once a visit
   if (d.may_change && !(d.values['feed.call'] || '').trim() && !wzAuto) {
     wzAuto = true;
     setTimeout(wzOpen, 300);
@@ -3361,6 +3649,145 @@ on('#settings', 'input', (e) => {                 // typing in a red field clear
   else if (t.classList) t.classList.remove('bad');
 });
 
+// ---- Save and restart: what changes, shown before it does (Dan, 2026-12-05) ----
+// The form as it was filled in (in formBody's own words) against the form
+// now: each changed field as "tab › tile › label: before → now", a band's
+// line and a schedule in the table's words, a password never shown. Nothing
+// here decides what is saved — the server's check and its "changed" stay.
+let saveBase = null;
+// the file's keys of before, which follow the matrix and the routes by themselves
+const SAVE_DERIVED = new Set(['ft8.enabled', 'ft8.ft8', 'ft8.ft4', 'ft8.bands', 'ft8.call', 'ft8.locator', 'js8.enabled', 'js8.bands',
+  'wspr.enabled', 'wspr.call', 'wspr.locator', 'feed.rtty', 'ft8.feed', 'js8.feed', 'ft8.upload', 'js8.upload', 'wspr.upload']);
+const SAVE_LABEL = { 'ft8.lo_hz': 'Audio from, Hz', 'ft8.hi_hz': 'Audio to, Hz', 'js8.lo_hz': 'Audio from, Hz', 'js8.hi_hz': 'Audio to, Hz',
+  'filter.mycall': 'drop my call and the calls close to it', 'filter.mycall_diff': 'characters off my call' };
+function saveSnap(body) {
+  const m = new Map(body || formBody()), f = $('#settings');
+  for (const k of HINT_IS_DEFAULT) {                 // an empty field takes its hint at Save: no change by itself
+    const inp = f.elements[k];
+    if (m.get(k) === '' && inp && inp.placeholder) m.set(k, inp.placeholder);
+  }
+  return m;
+}
+const saveCut = (t, n = 48) => { t = String(t).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const saveTab = (pane) => { const b = document.querySelector(`#set-tabs button[data-pane="${pane}"]`); return b ? b.textContent.trim() : 'Settings'; };
+// a field's name as the page shows it: its tab, its tile, its label
+function saveName(inp, k) {
+  const pane = paneOf(inp), tab = saveTab(pane ? pane.dataset.pane : '');
+  const text = (el) => {
+    const c = el.cloneNode(true);
+    for (const x of c.querySelectorAll('small, input, select, textarea, details, button, .mut, .note-rest, .note-more')) x.remove();
+    return c.textContent.replace(/\s+/g, ' ').replace(/^[\s…—–-]+|[\s:…—–-]+$/g, '');
+  };
+  const fs = inp.closest('fieldset'), lg = fs && fs.querySelector(':scope > legend'), l = inp.closest('label');
+  const tile = lg ? text(lg) : '', lab = saveCut(SAVE_LABEL[k] || (l && text(l)) || k, 56);
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  return [tab, tile && !same(tile, tab) && !same(tile, lab) ? tile : '', lab].filter(Boolean).join(' › ');
+}
+function saveVal(inp, k, v) {
+  if (inp.type === 'password' || /pass|secret|token/i.test(k)) return v ? '••••••' : '(empty)';
+  if (inp.type === 'checkbox') return v === 'true' ? 'on' : 'off';
+  if (inp.tagName === 'SELECT') {
+    const o = [...inp.options].find((x) => x.value === v);
+    return saveCut(o ? o.textContent.split(' — ')[0] : v || '(empty)', 44);
+  }
+  return v === '' ? '(empty)' : saveCut(v);
+}
+// a destination's modes ("CW,RTTY", "none") as a set in the table's order
+const saveRoute = (v) => { const got = new Set(String(v || '').split(',').map((x) => x.trim().toUpperCase())); return ROUTE_MODES.map(([m]) => m).filter((m) => got.has(m)).join(', ') || 'nothing'; };
+// a band's line of the file ("14045500 cw:v4,rtty,ip=ab") in the table's words; side = that side's receiver
+function saveBand(line, side) {
+  const [hz, rest = ''] = line.split(' '), t = rest.split(',').filter(Boolean);
+  const has = (x) => t.includes(x), val = (pre) => { const x = t.find((y) => y.startsWith(pre)); return x ? x.slice(pre.length) : ''; };
+  const both = has('ip=ab') || has('in=12');
+  const modes = MX_MODES.map(([k, l]) => {
+    const x = t.find((y) => y === k || y.startsWith(`${k}:`)), e = x && x.split(':')[1];
+    return !x ? '' : e ? `${l} (${(k === 'cw' ? ENGINE_SHORT : RTTY_ENGINE_SHORT)[e] || e})` : l;
+  }).filter(Boolean);
+  return {
+    on: !has('off'),
+    'centre kHz': Number.isFinite(Number(hz)) ? fmtKhz(Number(hz) / 1000, null, ' ') : hz,
+    decodes: modes.join(', ') || 'nothing',
+    antenna: !side.rp ? '' : both ? 'both — combined Φ' : has('in=2') || (side.split && has('ip=b')) ? 'IN2' : 'IN1',
+    IP: !side.p1 ? '' : has('ip=ab') ? 'A + B · 1 on each' : `${has('ip=b') ? 'B' : 'A'}${both ? ' · 2 receivers' : ''}`,
+    rate: val('rate=') ? `${val('rate=')} kHz` : 'default',
+    'decoded by': val('@') || 'this PC',
+  };
+}
+const saveLines = (v) => new Map(String(v || '').split('\n').filter(Boolean).map((l) => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1)]; }));
+// → [{ k: 'Station › Call', a: 'before', b: 'now' }, …] in the tabs' order
+function saveChanges(body) {
+  const f = $('#settings'), now = saveSnap(body), was = saveBase || new Map();
+  const by = {}, add = (pane, k, a, b) => { (by[pane] = by[pane] || []).push({ k, a, b }); };
+  const side = (m) => { const rp = (m.get('radio.type') || 'hpsdr-p1') === 'hpsdr-p1', p1 = rp && m.get('rp.stream') !== 'skrs'; return { rp, p1, split: p1 && m.get('rp.mode') === 'extended' }; };
+  // the bands' table: a band on or off in a line, else what differs
+  const bt = saveTab('bands'), b0 = saveLines(was.get('bands')), b1 = saveLines(now.get('bands')), s0 = side(was), s1 = side(now);
+  for (const name of new Set([...b1.keys(), ...b0.keys()])) {
+    if (b0.get(name) === b1.get(name) && s0.split === s1.split) continue;
+    const o = b0.has(name) ? saveBand(b0.get(name), s0) : null, n = b1.has(name) ? saveBand(b1.get(name), s1) : null;
+    const oOn = !!(o && o.on), nOn = !!(n && n.on);
+    if (!oOn && !nOn) continue;
+    if (!nOn) { add('bands', `${bt} › ${name}`, 'received', 'off'); continue; }
+    if (!oOn) {
+      add('bands', `${bt} › ${name}`, 'off', `received — ${n['centre kHz']} kHz, ${n.decodes}${n.antenna && n.antenna !== 'IN1' ? `, ${n.antenna}` : ''}`);
+      continue;
+    }
+    for (const a of Object.keys(n)) {
+      if (a === 'on' || o[a] === n[a] || (a === 'IP' && !(s0.p1 && s1.p1))) continue;
+      add('bands', `${bt} › ${name} › ${a}`, o[a] || '–', n[a] || '–');
+    }
+  }
+  // the fields, as they stand on the page
+  const seen = new Set(['bands', 'schedule']);
+  for (const inp of f.elements) {
+    const k = inp.name;
+    if (!k || seen.has(k) || !now.has(k)) continue;
+    seen.add(k);
+    if (SAVE_DERIVED.has(k) || was.get(k) === now.get(k)) continue;
+    const pane = paneOf(inp), pn = pane ? pane.dataset.pane : '';
+    const route = /^feed\.(\w+)$/.exec(k), dest = route && inp.type === 'hidden' && ROUTE_TO.find((x) => x[0] === route[1]);
+    if (dest) {
+      const a = saveRoute(was.get(k)), b = saveRoute(now.get(k));
+      if (a !== b) add(pn, `${saveTab(pn)} › Where the spots go › ${dest[1]}`, a, b);
+    } else add(pn, saveName(inp, k), saveVal(inp, k, was.get(k) || ''), saveVal(inp, k, now.get(k)));
+  }
+  // the schedules: a band's own, a mode's
+  const c0 = saveLines(was.get('schedule')), c1 = saveLines(now.get('schedule'));
+  for (const key of new Set([...c1.keys(), ...c0.keys()])) {
+    if (c0.get(key) === c1.get(key)) continue;
+    const [band, mode] = key.split('.'), ml = mode ? (MX_MODES.find(([m]) => m === mode) || [0, mode])[1] : 'the whole band';
+    add('bands', `${bt} › ${band} › schedule, ${ml}`, c0.get(key) || 'always', c1.get(key) || 'always');
+  }
+  const out = [];
+  for (const b of document.querySelectorAll('#set-tabs button[data-pane]')) out.push(...(by[b.dataset.pane] || []));
+  out.push(...(by[''] || []));
+  // nothing a field shows, yet the body differs (a key that follows another): as the file names it
+  if (!out.length) for (const [k, v] of now) if (was.get(k) !== v) out.push({ k, a: saveCut(was.get(k) || '(empty)'), b: saveCut(v || '(empty)') });
+  return out;
+}
+// the summary, and the answer: true = save
+function saveAsk(body) {
+  const dlg = $('#save-sum');
+  if (!dlg || !dlg.showModal || !saveBase) return Promise.resolve(true);   // no <dialog> here: as before
+  const ch = saveChanges(body);
+  $('#ss-lead').textContent = ch.length ? `${ch.length === 1 ? 'One change' : `${ch.length} changes`} to save:`
+    : 'Nothing was changed — there is nothing to save.';
+  $('#ss-list').innerHTML = ch.map((c) => `<li><span class="ss-k">${esc(c.k)}</span> <span class="ss-a">${esc(c.a)}</span> → <b>${esc(c.b)}</b></li>`).join('');
+  $('#ss-list').hidden = !ch.length;
+  $('#ss-note').hidden = !ch.length;
+  $('#ss-go').hidden = !ch.length;
+  if (!ch.length) { setDirty(false); paneMark('chg', []); }
+  return new Promise((done) => {
+    dlg.returnValue = '';
+    dlg.addEventListener('close', () => done(dlg.returnValue === 'go'), { once: true });
+    dlg.showModal();
+    (ch.length ? $('#ss-go') : $('#ss-back')).focus();
+  });
+}
+on('#ss-go', 'click', () => $('#save-sum').close('go'));
+on('#ss-back', 'click', () => $('#save-sum').close(''));
+on('#ss-close', 'click', () => $('#save-sum').close(''));
+on('#save-sum', 'click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(''); });
+
 on('#settings', 'submit', async (e) => {
   e.preventDefault();
   if (!cfg.data || !cfg.data.may_change) return;
@@ -3383,6 +3810,8 @@ on('#settings', 'submit', async (e) => {
       !confirm('The compute check says this machine is short of compute for v4.1 DeepCW on these bands. ' +
                'Under load the governor will pause the quietest bands. Save with v4 anyway?')) return;
   const body = formBody();
+  $('#set-msg').textContent = '';
+  if (!(await saveAsk(body))) return;                // the summary of what changes: Back
   $('#set-msg').textContent = 'checking…';
   try {
     const j = await post('api/config', body);
@@ -3721,12 +4150,13 @@ async function poll() {
     offline.fails = 0;
     offlineShow(status.offline || null);
     checkRollback(status);
-    hintsMaybe();
+    coachSync(true);
     if (tab !== 'status' && tabs[tab] && tabs[tab].refresh) await tabs[tab].refresh();
   } catch (e) {
     if (visitor.need || access.on) return;
     $('#radio .dot').className = 'dot bad';
     $('#radio-text').textContent = `no answer from IonoSpotter (${e.message})`;
+    $('#radio').title = '';
     // three polls (6 s) without an answer, and no restart the page asked for
     if (++offline.fails >= 3 && $('#overlay').hidden) {
       offlineShow({ why: 'down', since: offline.lastSeen || Date.now() / 1000 });
@@ -3734,24 +4164,114 @@ async function poll() {
   }
 }
 
-// ---- two tips for a newcomer (Dan, 2026-12-04) -----------------------------------
-// The first time this browser sees the page (signed in, on Status, nothing
-// else over it): the eye filters, the speaker listens. Once — localStorage.
+// ---- two tips for a newcomer, each at its place (Dan, 2026-12-04, -05) ------------
+// The first time this browser sees the page: the eye filters, the speaker
+// listens — until 2026-12-05 a dialog over the page, which fought the page's
+// picture and the manager's dialog for the first seconds. Now a small callout
+// at the thing itself (the first band's eye, then the first speaker of the DX
+// cluster), one at a time, and only once the page is calm: on Status, signed
+// in, the picture folded, no dialog, card or tour over it — two polls in a
+// row. "Got it" goes to the next tip, × ends them; using the eye or the
+// speaker ends its tip too. Once a browser: localStorage skhints — "1" = both
+// read (the old dialog's "seen" too), "eye" / "spk" = that one read.
 const SPK_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5h3.2L10.5 4v12L6.2 12.5H3z" fill="currentColor"/>' +
   '<path d="M13.2 7.2a4 4 0 0 1 0 5.6M15.6 5a7.2 7.2 0 0 1 0 10" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>';
-const hints = { seen: (() => { try { return localStorage.getItem('skhints') === '1'; } catch (e) { return true; } })() };
-function hintsMaybe() {
-  if (hints.seen || visitor.need || tab !== 'status' || !$('#offline').hidden) return;
-  if (document.querySelector('dialog[open]') || document.body.classList.contains('touring')) return;
-  hints.seen = true;
-  try { localStorage.setItem('skhints', '1'); } catch (e) { /* private */ }
-  $('#hint-eye').innerHTML = EYE_ON;
-  $('#hint-spk').innerHTML = SPK_SVG;
-  $('#hints').showModal();
+const COACH = [
+  { key: 'eye', ico: () => EYE_ON, anchor: () => document.querySelector('#ladder td.eye button'),
+    html: '<b>The eye filters.</b> Click an eye beside a mode, a band or a continent: <i>OFF</i> leaves it out, <i>ONLY</i> keeps ' +
+      'it alone, <i>ALL</i> brings everything back. The map, the bands, the heat map and the DX cluster all follow one filter.' },
+  { key: 'spk', ico: () => SPK_SVG, anchor: () => document.querySelector('#dxc .dxc-play'),
+    html: '<b>The speaker listens.</b> The speaker beside a spot opens the waterfall and plays that spot\'s frequency — CW and ' +
+      'RTTY are decoded in the browser too.' },
+];
+const coach = { done: { eye: true, spk: true }, el: null, ring: null, key: '', calm: 0, timer: 0 };
+try {
+  const v = localStorage.getItem('skhints');
+  coach.done = { eye: v === '1' || v === 'eye', spk: v === '1' || v === 'spk' };
+} catch (e) { /* a private window: no tips, they would come back at every look */ }
+function coachSave() {
+  const d = coach.done;
+  try { localStorage.setItem('skhints', d.eye && d.spk ? '1' : d.eye ? 'eye' : d.spk ? 'spk' : ''); } catch (e) { /* private */ }
 }
-on('#hints-ok', 'click', () => $('#hints').close());
-on('#hints-close', 'click', () => $('#hints').close());
-on('#hints-tour', 'click', () => { $('#hints').close(); if (typeof Tour !== 'undefined') Tour.start('status'); });
+// nothing else asks for the visitor's eyes now
+function coachCalm() {
+  if (visitor.need || access.on || tab !== 'status') return false;
+  for (const id of ['#signin', '#offline', '#access', '#overlay']) { const x = $(id); if (x && !x.hidden) return false; }
+  const bn = $('#banner');
+  if (bn && !bn.hidden) return false;                 // the page's picture first: it folds by itself
+  return !document.querySelector('dialog[open]') && !document.body.classList.contains('touring');
+}
+function coachHide() {
+  clearInterval(coach.timer);
+  coach.timer = 0;
+  if (coach.el) { coach.el.remove(); coach.ring.remove(); coach.el = coach.ring = null; }
+  coach.key = '';
+}
+// read: "Got it" — the next tip at once; else (the eye or the speaker was
+// used) the next one waits for the page to be calm again
+function coachDone(key, read) {
+  if (key === '*') coach.done.eye = coach.done.spk = true;
+  else if (coach.done[key]) return;
+  else coach.done[key] = true;
+  coachSave();
+  if (coach.el && (key === '*' || coach.key === key)) coachHide();
+  if (!read) coach.calm = 0;
+  coachSync(false);
+}
+// the callout under its anchor, its arrow at the anchor's middle; the ring
+// around the anchor — in the page (they scroll with it, under the top bar)
+function coachPlace(a) {
+  const r = a.getBoundingClientRect(), el = coach.el, w = el.offsetWidth;
+  const cx = r.left + r.width / 2 + scrollX;
+  const left = Math.max(8, Math.min(document.documentElement.clientWidth + scrollX - w - 8, cx - 30));
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(r.bottom + scrollY + 11)}px`;
+  el.style.setProperty('--arrow', `${Math.round(Math.max(12, Math.min(w - 12, cx - left)))}px`);
+  const d = Math.max(r.width, r.height) + 10;
+  coach.ring.style.width = coach.ring.style.height = `${Math.round(d)}px`;
+  coach.ring.style.left = `${Math.round(cx - d / 2)}px`;
+  coach.ring.style.top = `${Math.round(r.top + r.height / 2 + scrollY - d / 2)}px`;
+}
+// fromPoll: the 2-s loop's call — it counts the calm polls; the others
+// (the timer, a tip read) only follow what is there
+function coachSync(fromPoll) {
+  const todo = COACH.filter((c) => !coach.done[c.key]);
+  if (!todo.length) { coachHide(); return; }
+  if (!coachCalm()) { coach.calm = 0; coachHide(); return; }
+  if (fromPoll) coach.calm++;
+  if (coach.calm < 2) return;
+  const c = todo[0], a = c.anchor();
+  if (!a || !a.getClientRects().length) { coachHide(); return; }      // no band, no spot yet
+  if (coach.key !== c.key) {
+    coachHide();
+    const n = COACH.indexOf(c) + 1, last = todo.length === 1;
+    coach.ring = document.createElement('div');
+    coach.ring.className = 'coach-ring';
+    coach.el = document.createElement('div');
+    coach.el.className = 'coach';
+    coach.el.setAttribute('role', 'note');
+    coach.el.innerHTML = `<span class="coach-ico">${c.ico()}</span><div class="coach-txt"><div>${c.html}</div>` +
+      `<div class="coach-btns"><span class="mut">tip ${n} of ${COACH.length}</span>` +
+      (last && typeof Tour !== 'undefined' ? '<button type="button" data-coach="tour">The guided tour</button>' : '') +
+      `<button type="button" class="primary" data-coach="ok">Got it</button></div></div>` +
+      '<button type="button" class="coach-x" data-coach="x" title="no more tips" aria-label="no more tips">×</button>';
+    coach.el.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-coach]');
+      if (!b) return;
+      const what = b.dataset.coach;
+      coachDone(what === 'ok' ? c.key : '*', true);
+      if (what === 'tour' && typeof Tour !== 'undefined') Tour.start('status');
+    });
+    document.body.append(coach.ring, coach.el);
+    coach.key = c.key;
+    // the ladder is drawn anew with every status, the page's parts move
+    // (the picture rolls up, the line between is dragged): keep to the anchor
+    coach.timer = setInterval(() => coachSync(false), 300);
+  }
+  coachPlace(a);
+}
+window.addEventListener('sk-listen', () => coachDone('spk'));        // the speaker's tip: the speaker is found
+window.addEventListener('resize', () => { if (coach.el) coachSync(false); });
 
 // ---- the receiver offline (Dan, 2026-12-01) --------------------------------------
 // The radio does not stream (status.json "offline": why and since when — the
@@ -3856,7 +4376,7 @@ on('#mgr-setup', 'submit', async (e) => {
   $('#mgr-new').value = $('#mgr-new2').value = '';
   location.reload();
 });
-// Settings → System → Manager: never part of the config form (no names, no "unsaved")
+// Settings → Visitors → Manager: never part of the config form (no names, no "unsaved")
 on('.mgr-set', 'input', (e) => e.stopPropagation());
 on('#mgr-change', 'click', async () => {
   const msg = $('#mgr-chg-msg'), a = $('#mgr-chg').value, b = $('#mgr-chg2').value;
@@ -3874,14 +4394,14 @@ mgrCheck();
 visitorCheck().then(poll);
 setInterval(poll, 2000);
 
-// ---- Settings → Red Pitaya: the board over SSH (/api/redpitaya, rp_manage.c) ----------
+// ---- Settings → Receiver → Red Pitaya: the board over SSH (/api/redpitaya, rp_manage.c) ----------
 // The state comes from the skimmer (its key, the board, the job running);
 // the diagram from the form as edited (the bands' IPs and inputs, the
 // layout) and the IPs' state. Every action is a button — nothing on the
 // board changes otherwise.
 const rp = { d: null, timer: 0 };
 const svgEsc = (t) => esc(String(t));
-// ---- the board's diagram (Settings → Red Pitaya and → Bands) ----
+// ---- the board's diagram (Settings → Receiver and → Bands & modes) ----
 // Drawn, not written: each antenna in its input's colour, each receiver (or
 // SKRS slot) a cell in its band's colour with a stripe of the input it hears,
 // a phased band's two cells joined by Φ, then the IPs and who takes them.
@@ -3917,7 +4437,7 @@ const antIcon = (x, y, col, on) => `<g class="ant${on ? ' on' : ''}" style="--c:
 function cellSvg(c, x, y, w, h) {
   if (!c) return `<rect class="cell free" x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>`;
   const col = typeof SkMap !== 'undefined' ? SkMap.bandColor(c.band) : '#8fb9ff';
-  return `<g class="cell${c.over ? ' over' : ''}"><title>${svgEsc(`${c.band} · ${antIn(c.input - 1)}${c.pair ? ' · phased' : ''}${c.over ? ' · no receiver left' : ''}`)}</title>` +
+  return `<g class="cell${c.over ? ' over' : ''}"><title>${svgEsc(`${c.band} · ${antIn(c.input - 1)}${c.pair ? ' · both antennas, combined (Φ)' : ''}${c.over ? ' · no receiver left' : ''}`)}</title>` +
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" style="fill:${col};stroke:${col}"/>` +
     `<rect class="stripe" x="${x}" y="${y}" width="${w}" height="5" rx="2" style="fill:${IN_COL[c.input - 1]}"/>` +
     `<text x="${x + w / 2}" y="${y + h / 2 + 7}" text-anchor="middle">${svgEsc(c.band)}</text></g>`;
@@ -3938,7 +4458,7 @@ function ipWho(k, ours) {
   const st = (rp.d && rp.d.ips) || [];
   const missing = (status && status.bands || []).some((b) => b.phase && b.phase.b_missing);
   if (ours && k === 1 && missing) return ['busy', 'another program', 'holds it — phasing on IN1 alone'];
-  if (ours) return ['on', 'this decoder', ''];
+  if (ours) return ['on', 'this spotter', ''];
   if (st[k] && st[k].state === 'busy') return ['busy', 'another program', 'e.g. CW Skimmer Server'];
   return ['off', 'free', 'for another program'];
 }
@@ -3953,7 +4473,7 @@ function boardSvg(list) {
     for (const c of plan.slots) used[c.input - 1] = true;
     const at = (i) => [gx + (i % 8) * (cw + gap), y0 + Math.floor(i / 8) * (ch + 20)];
     g += `<text class="mut cap" x="22" y="14">antennas</text>` +
-         `<text class="mut cap" x="${gx}" y="14">the board's slots — a band each, any input (the stripe)</text>` +
+         `<text class="mut cap" x="${gx}" y="14">the board's slots — one band each, either antenna (the stripe)</text>` +
          `<text class="mut cap" x="${gx + 8 * (cw + gap) + 22}" y="14">network</text><text class="mut cap" x="${gx + 8 * (cw + gap) + 108}" y="14">streams to</text>`;
     for (let i = 0; i < SLOTS; i++) {
       const [x, y] = at(i);
@@ -3983,7 +4503,7 @@ function boardSvg(list) {
          `<text x="${right + 61}" y="${gy - 3}" text-anchor="middle">IP A</text><text class="mut" x="${right + 61}" y="${gy + 13}" text-anchor="middle">${svgEsc(host(0))}</text>` +
          `<text class="who ${cls}" x="${right + 108}" y="${gy - 3}">${who}</text><text class="mut" x="${right + 108}" y="${gy + 13}">${n} of ${SLOTS} slots</text>`;
     H = y0 + rows * (ch + 20) + 22;
-    g += `<text class="mut legend" x="${gx}" y="${H - 6}">IonoSpotter's own bitstream · 24 slots, each its own input, frequency and rate · one stream</text>`;
+    g += `<text class="mut legend" x="${gx}" y="${H - 6}">IonoSpotter's own bitstream · 24 slots, each its own antenna, frequency and rate · one stream</text>`;
   } else {
     // Read left to right (Dan, 2026-11-30: without the context the dashed
     // line into an empty row of cells meant nothing): the antennas, the
@@ -3995,7 +4515,7 @@ function boardSvg(list) {
     for (const k of ['a', 'b']) for (const c of plan.rows[k]) used[c.input - 1] = true;
     const x8 = (i) => gx + i * (cw + gap), right = x8(8);
     g += `<text class="mut cap" x="22" y="14">antennas</text>` +
-         `<text class="mut cap" x="${gx}" y="14">the board's receivers — a band each, the stripe its input</text>` +
+         `<text class="mut cap" x="${gx}" y="14">the board's receivers — one band each, the stripe its antenna</text>` +
          `<text class="mut cap" x="${right + 22}" y="14">network</text><text class="mut cap" x="${right + 108}" y="14">streams to</text>`;
     const inName = (list) => list.map((i) => `IN${i}${antLabel(i - 1) && antLabel(i - 1) !== `IN${i}` ? ` (${antLabel(i - 1)})` : ''}`).join(' and ');
     ['a', 'b'].forEach((k, r) => {
@@ -4004,7 +4524,7 @@ function boardSvg(list) {
         const busy = ipWho(r, false)[0] === 'busy', ins = otherInputs(k);
         const wBox = x8(8) - gap - gx;
         g += `<rect class="cell other" x="${gx}" y="${ys[r]}" width="${wBox}" height="${ch}" rx="3"/>` +
-             `<text class="mut" x="${gx + wBox / 2}" y="${ys[r] + 14}" text-anchor="middle">${busy ? 'taken by another program' : 'not used by this decoder'} — ${maxOn(k)} receivers for another program</text>` +
+             `<text class="mut" x="${gx + wBox / 2}" y="${ys[r] + 14}" text-anchor="middle">${busy ? 'taken by another program' : 'not used by this spotter'} — ${maxOn(k)} receivers for another program</text>` +
              `<text class="mut" x="${gx + wBox / 2}" y="${ys[r] + 27}" text-anchor="middle">${svgEsc(`they hear ${inName(ins)}${rpSplit() ? ' (inputs split)' : rp.d && rp.d.board && rp.d.board.sel ? ' (the board\'s input select)' : ' (Pavel Demin\'s start.sh)'}`)}</text>`;
       } else {
         for (let i = 0; i < Math.min(n, 8); i++) {
@@ -4066,8 +4586,8 @@ function rpRender() {
   if (!d) return;
   const b = d.board || {};
   const sub = !d.ssh ? 'ssh is not installed on this PC (openssh-client)'
-    : !d.connected ? (d.key ? 'not connected' : 'not connected yet — Connect puts the decoder\'s key there')
-    : `${b.hw || '?'} · Alpine ${b.alpine || '?'} · ${b.installed && b.agent ? b.agent.replace('ionospotter-rp', 'decoder agent') : b.stock ? 'Pavel Demin\'s servers' : 'no servers running'}` +
+    : !d.connected ? (d.key ? 'not connected' : 'not connected yet — Connect puts IonoSpotter\'s key there')
+    : `${b.hw || '?'} · Alpine ${b.alpine || '?'} · ${b.installed && b.agent ? b.agent.replace('ionospotter-rp', 'agent') : b.stock ? 'Pavel Demin\'s servers' : 'no servers running'}` +
       (b.installed && b.fpga === 'ionospotter' ? ' · IonoSpotter\'s own bitstream' : '');
   $('#rp-sub').textContent = sub;
   const busy = !!d.job;
@@ -4091,11 +4611,11 @@ function rpRender() {
   const supported = (b.hw || '').startsWith('STEM_122-16SDR') && b.pavel && b.xdevcfg;
   $('#rp-install').disabled = !may || busy || !d.connected || !supported || !d.agent_file;
   $('#rp-install').title = !d.agent_file ? 'this build carries no Red Pitaya agent'
-    : !supported && d.connected ? 'only a STEMlab 122.88-16 SDR on Pavel Demin\'s image' : 'the decoder agent in place of Pavel Demin\'s two servers (his start.sh kept)';
+    : !supported && d.connected ? 'only a STEMlab 122.88-16 SDR on Pavel Demin\'s image' : 'IonoSpotter\'s agent in place of Pavel Demin\'s two servers (his start.sh kept)';
   $('#rp-install').textContent = `${b.installed ? 'Reinstall' : 'Install'} the agent + ${want === 'ionospotter' ? 'IonoSpotter\'s own bitstream' : 'Pavel Demin\'s bitstream'}`;
   if (want === 'ionospotter' && !d.bit_file) {
     $('#rp-install').disabled = true;
-    $('#rp-install').title = 'this build carries no IonoSpotter\'s own bitstream';
+    $('#rp-install').title = 'this build does not carry IonoSpotter\'s own bitstream';
   }
   $('#rp-uninstall').disabled = !may || busy || !d.connected || !b.backup;
   $('.rp-take').classList.toggle('hi', /another client/.test(d.error || ''));
@@ -4149,7 +4669,7 @@ on('#rp-connect', 'click', () => {
 on('#rp-pw', 'keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#rp-connect').click(); } });
 on('#rp-install', 'click', () => {
   const take = $('#rp-take').checked;
-  if (!confirm(`Install the decoder agent on the Red Pitaya, on ${skrsOn() ? 'IonoSpotter\'s own bitstream' : 'Pavel Demin\'s original bitstream'}?\n\n` +
+  if (!confirm(`Install IonoSpotter's agent on the Red Pitaya, on ${skrsOn() ? 'IonoSpotter\'s own bitstream' : 'Pavel Demin\'s original bitstream'}?\n\n` +
                'Pavel Demin\'s start.sh is kept (start.sh.pavel) and comes back with Uninstall. ' +
                'Both IPs\' streams stop for a moment while the agent takes over' + (take ? ' — including another client\'s.' : '.'))) return;
   // the bitstream follows Stream (Dan, 2026-11-27): SKRS needs the decoder's, Original runs on Pavel Demin's
@@ -4158,7 +4678,7 @@ on('#rp-install', 'click', () => {
 });
 on('#rp-uninstall', 'click', () => {
   const take = $('#rp-take').checked;
-  if (!confirm('Put Pavel Demin\'s start.sh back and run it? The decoder agent leaves the board.')) return;
+  if (!confirm('Put Pavel Demin\'s start.sh back and run it? IonoSpotter\'s agent leaves the board.')) return;
   rpAction({ action: 'uninstall', ...(take ? { take_over: '1' } : {}) });
 });
 on('#rp-ext-apply', 'click', () => {
@@ -4183,7 +4703,7 @@ function renderRp(x, g) {
   if (card.hidden) return;
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const fpgaClass = (t) => (t >= 85 ? 'hot' : t >= 75 ? 'warm' : 'cool');
-  $('#rp-card-sub').textContent = r ? `${r.board || ''}${r.firmware ? ` · ${r.firmware.replace('ionospotter-rp', 'decoder agent')}` : ''}` : '';
+  $('#rp-card-sub').textContent = r ? `${r.board || ''}${r.firmware ? ` · ${r.firmware.replace('ionospotter-rp', 'agent')}` : ''}` : '';
   const tiles = [];
   const tile = (k, v, title = '') => tiles.push(`<div class="tile"${title ? ` title="${esc(title)}"` : ''}><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`);
   if (r && r.fpga_c != null) tile('FPGA', `<b class="temp ${fpgaClass(r.fpga_c)}">${fmt(r.fpga_c)} °C</b>`, 'the Zynq\'s own sensor (XADC); rated to 85 °C');
@@ -4288,8 +4808,11 @@ function renderRp(x, g) {
 // antén, pásem, dekodérů… a provést uživatele") ----
 // Plain questions → a plan (the stream, each band's receivers and input,
 // the modes) shown in words and in the board's diagram → the settings' form
-// filled in. Nothing is saved until the user saves.
-const WZ_STEPS = ['radio', 'ant', 'share', 'stream', 'bands', 'modes', 'station', 'plan'];
+// filled in. Its last step saves by the form's own way (Save and start: the
+// checks, the summary of what changes, the restart), or only fills the tabs
+// in to be looked over (review first). The call and the locator come first
+// (Dan, 2026-12-05): they are what every newcomer has ready.
+const WZ_STEPS = ['station', 'radio', 'ant', 'share', 'stream', 'bands', 'modes', 'plan'];
 // SKRS, each band as wide as its CW and digital part (docs/FPGA.md "Why"): its rate
 const WZ_FIT = { '160m': 48000, '80m': 192000, '60m': 48000, '40m': 96000, '30m': 96000, '20m': 192000, '17m': 48000, '15m': 192000,
   '12m': 48000, '10m': 384000, '6m': 384000 };
@@ -4340,7 +4863,10 @@ function wzShow() {
   for (const s of document.querySelectorAll('.wz-step')) s.hidden = s.dataset.step !== step;
   $('#wz-step-n').textContent = `${wzAt + 1} of ${WZ_STEPS.length}`;
   $('#wz-back').disabled = wzAt === 0;
-  $('#wz-next').textContent = step === 'plan' ? 'Put it in the settings' : 'Next';
+  $('#wz-next').textContent = step === 'plan' ? 'Save and start' : 'Next';
+  $('#wz-next').disabled = false;
+  $('#wz-next').title = '';
+  $('#wz-review').hidden = step !== 'plan';
   $('#wz-host-l').hidden = st.src !== 'hpsdr-p1';
   $('#wz-find-b').hidden = st.src !== 'hpsdr-p1';
   $('#wz-n2-l').hidden = st.ant !== 2;
@@ -4353,6 +4879,10 @@ function wzShow() {
   if (st.share && skIn.checked) document.querySelector('input[name="wz-stream"][value="p1"]').checked = true;
   if (step === 'stream') {
     const p1need = st.bands.length * plan.per;
+    // which one the guide recommends: the original while the bands fit it (nothing to install), else IonoSpotter's own
+    const recSkrs = !st.share && p1need > plan.p1Cap;
+    $('#wz-rec-p1').hidden = recSkrs;
+    $('#wz-rec-skrs').hidden = !recSkrs;
     $('#wz-stream-note').innerHTML = st.share ? 'The board is shared (the step before): Pavel Demin\'s receiver keeps its second IP for the other program.'
       : p1need > plan.p1Cap ? `<span class="warn">${p1need} receivers for the bands chosen now — more than Pavel Demin's ${plan.p1Cap}: IonoSpotter's own bitstream takes up to ${SLOTS}.</span>` : '';
   }
@@ -4361,8 +4891,8 @@ function wzShow() {
   if (step === 'bands') {
     $('#wz-cap').innerHTML = st.src !== 'hpsdr-p1' ? '' : plan.fits
       ? `${plan.need} of ${plan.cap} ${plan.stream === 'skrs' ? 'slots of IonoSpotter\'s own bitstream' : `receivers${st.share ? ' of the first IP' : ''}`}` +
-        `${plan.per === 2 ? ' — a phased band takes two' : ''}`
-      : `<span class="bad">${plan.need} receivers needed, ${st.share ? `8 left beside the other program${plan.per === 2 ? ' (4 phased bands)' : ''}`
+        `${plan.per === 2 ? ' — a band on both antennas takes two' : ''}`
+      : `<span class="bad">${plan.need} receivers needed, ${st.share ? `8 left beside the other program${plan.per === 2 ? ' (4 bands on both antennas)' : ''}`
         : plan.stream === 'skrs' ? `${SLOTS} at most` : `Pavel Demin's receiver has ${plan.p1Cap} — take some bands off, or go back and choose IonoSpotter's own bitstream (${SLOTS})`}</span>`;
   }
   if (step === 'modes') $('#wz-cpu').textContent = `≈ ${plan.cpu.toFixed(1)} CPU cores for ${st.bands.length} band${st.bands.length === 1 ? '' : 's'} (a rough figure; Statistics shows the real one)`;
@@ -4372,13 +4902,13 @@ function wzShow() {
     if (rp) {
       li.push(`The Red Pitaya at <b>${esc(st.host)}</b>, with <b>${plan.stream === 'skrs' ? 'IonoSpotter\'s own bitstream (24 slots)' : 'Pavel Demin\'s original receiver (Protocol 1)'}</b>` +
         `${wzFpga(plan).need ? ' — <b>the guide installs it on the board</b> (below)' : plan.stream === 'skrs' ? ' — already on the board' : ' — nothing to install'}.`);
-      li.push(st.ant === 2 ? (st.phase ? `Both antennas on every band, combined (phasing) — ${st.share ? 'both on the board\'s first IP, two of its receivers a band; the second IP stays for the other program' : plan.stream === 'skrs' ? 'two slots a band' : 'one receiver on each IP a band'}.`
-        : 'Two antennas, each band on IN1 for now — choose a band\'s antenna in Bands → input.') : 'One antenna, on IN1.');
+      li.push(st.ant === 2 ? (st.phase ? `Both antennas on every band, combined (phasing) — ${st.share ? 'both on the board\'s first IP, two of its receivers per band; the second IP stays for the other program' : plan.stream === 'skrs' ? 'two slots per band' : 'one receiver on each IP per band'}.`
+        : 'Two antennas, each band on IN1 for now — choose a band\'s antenna in Bands & modes → antenna.') : 'One antenna, on IN1.');
     }
     const own = plan.bands.filter((b) => b.rate);
     li.push(`${st.bands.length} band${st.bands.length === 1 ? '' : 's'}: <b>${st.bands.map(esc).join(', ') || 'none'}</b>, ` +
       (own.length ? `each its own width: ${plan.bands.map((b) => `${esc(b.name)} ${(b.rate || st.rate) / 1000} k`).join(', ')}.` : `${st.rate / 1000} kHz each.`));
-    li.push(`Decoded: <b>${MX_MODES.filter(([k]) => st.modes[k]).map(([, l]) => l).join(', ') || 'nothing'}</b>${st.modes.cw ? `, CW with ${st.eng === 'v4' ? 'v4.1 DeepCW' : 'v3.1'}` : ''} — about ${plan.cpu.toFixed(1)} CPU cores. Per band and with schedules: Bands → Modes and schedules.`);
+    li.push(`Decoded: <b>${MX_MODES.filter(([k]) => st.modes[k]).map(([, l]) => l).join(', ') || 'nothing'}</b>${st.modes.cw ? `, CW with ${st.eng === 'v4' ? 'v4.1 DeepCW' : 'v3.1'}` : ''} — about ${plan.cpu.toFixed(1)} CPU cores. Per band and with schedules: Bands & modes → Modes and schedules.`);
     li.push(st.call ? `Spots under <b>${esc(st.call)}</b>${st.loc ? ` from ${esc(st.loc)}` : ''}.` : '<span class="bad">No call yet — the spots need one.</span>');
     if (rp && !plan.fits) li.push('<span class="bad">Too many bands for the receivers — go back and take some off.</span>');
     $('#wz-plan').innerHTML = `<ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul>`;
@@ -4391,6 +4921,11 @@ function wzShow() {
         : `This plan needs <b>${WZ_BS[fp.want]}</b> on the board (not there, or the board not reached yet).`;
       $('#wz-fpga-pw-l').hidden = !!(rpG.d && rpG.d.connected);
     }
+    // Save and start needs a plan that can run: a call, and bands that fit the board (the red lines above say so);
+    // "review first" stays, as before
+    const why = !st.call ? 'the spots need a call — the first step' : rp && !plan.fits ? 'too many bands for the receivers — go back and take some off' : '';
+    $('#wz-next').disabled = !!why;
+    $('#wz-next').title = why;
   }
 }
 // the bitstream the plan needs vs what the board runs (Dan, 2026-12-04: a
@@ -4415,21 +4950,26 @@ const rpIdle = async () => {                          // the board's job (connec
   throw new Error('the Red Pitaya does not answer');
 };
 // connect (the root password once, never kept) if needed, then install the
-// agent with the bitstream the plan needs; Settings → Red Pitaya shows it
+// agent with the bitstream the plan needs and wait for it; Settings →
+// Receiver shows its steps. → true when the board has it
 async function wzInstallFpga(host, pw, fpga) {
   const say = (t, bad) => { $('#rp-state').textContent = t; $('#rp-state').classList.toggle('bad', !!bad); };
   try {
     let d = await rpIdle();
     if (!d.connected) {
       if (!host || host === 'auto') host = d.host || '';
-      if (!host) { say('the guide: put the board\'s address in Hosts, then Install the agent', true); return; }
+      if (!host) { say('the guide: put the board\'s address in Hosts, then Install the agent', true); return false; }
       await post('api/redpitaya', new URLSearchParams({ action: 'connect', host, ...(pw ? { password: pw } : {}) }));
       d = await rpIdle();
-      if (!d.connected) { rpRender(); return; }
+      if (!d.connected) { rpRender(); return false; }
     }
     await post('api/redpitaya', new URLSearchParams({ action: 'install', fpga }));
-  } catch (e) { say(e.message, true); return; }
+    d = await rpIdle();                              // a minute or so: the card shows each step
+    rpRender();
+    if (d.error) return false;
+  } catch (e) { say(e.message, true); return false; }
   rpRefresh();
+  return true;
 }
 // the plan's diagram: the board drawn as it would be (the form's own fields
 // stand in for a moment, then go back)
@@ -4503,7 +5043,7 @@ function wzApply() {
   }
   drawBands(withSegments(list, st.rate));
   setDirty(true);
-  for (const p of ['radio', 'rp', 'bands', 'decoding', 'feed']) {
+  for (const p of ['station', 'receiver', 'bands', 'decoders']) {
     const b = document.querySelector(`#set-tabs button[data-pane="${p}"]`);
     if (b) b.classList.add('chg');
   }
@@ -4512,16 +5052,34 @@ function wzApply() {
   const pw = $('#wz-fpga-pw').value;
   $('#wz-fpga-pw').value = RP_PW_DEFAULT;               // typed once, never kept here
   $('#wizard').close();
-  if (doFpga) {
-    showPane('rp');
-    wzInstallFpga(st.host, pw, fp.want);
-  } else showPane('bands');
+  return doFpga ? { host: st.host, pw, fpga: fp.want } : null;   // what is left to do on the board
 }
+// The guide's end. The form is filled in either way; then the bitstream the
+// plan needs goes on the board (when asked), and with "Save and start" the
+// form saves by its own way — its checks, the summary of what changes, the
+// restart. A board that did not take the bitstream: nothing is saved, the
+// form stays filled in.
+async function wzFinish(save) {
+  const inst = wzApply(), msg = $('#set-msg');
+  if (inst) {
+    showPane('receiver');
+    if (save) msg.textContent = 'the guide: installing on the Red Pitaya (Receiver) — then it saves';
+    const ok = await wzInstallFpga(inst.host, inst.pw, inst.fpga);
+    if (!save) return;
+    if (!ok) { msg.textContent = 'the guide: not saved — the Red Pitaya did not take the bitstream (Receiver says why); then Save and restart'; return; }
+    msg.textContent = '';
+  }
+  showPane('bands');
+  if (!save) return;
+  const f = $('#settings');
+  if (f.requestSubmit) f.requestSubmit(); else $('#set-save').click();
+}
+on('#wz-review', 'click', () => wzFinish(false));
 on('#wz-open', 'click', wzOpen);
 on('#wz-close', 'click', () => $('#wizard').close());
 on('#wz-back', 'click', () => { if (wzAt > 0) { wzAt--; if (WZ_STEPS[wzAt] === 'stream' && wzVal('wz-src') !== 'hpsdr-p1') wzAt--; if (WZ_STEPS[wzAt] === 'share' && wzVal('wz-src') !== 'hpsdr-p1') wzAt--; if (WZ_STEPS[wzAt] === 'ant' && wzVal('wz-src') === 'hub') wzAt--; wzShow(); } });
 on('#wz-next', 'click', () => {
-  if (WZ_STEPS[wzAt] === 'plan') { wzApply(); return; }
+  if (WZ_STEPS[wzAt] === 'plan') { wzFinish(true); return; }
   wzAt++;
   const src = wzVal('wz-src');                       // a worker has no antennas nor a board of its own
   if (WZ_STEPS[wzAt] === 'ant' && src === 'hub') wzAt++;
@@ -4532,7 +5090,7 @@ on('#wz-next', 'click', () => {
 on('#wizard', 'change', wzShow);
 on('#wizard', 'input', (e) => { if (e.target.classList && e.target.classList.contains('upper')) e.target.value = e.target.value.toUpperCase(); });
 
-// ---- the clock's ppm measured against the RBN (Red Pitaya → Clock ppm) ----
+// ---- the clock's ppm measured against the RBN (Receiver → Clock ppm) ----
 let ppmTimer = 0;
 const ppmNow = () => {                               // the ppm in force for the first radio
   const h = ($('[name="radio.host"]').value.split(',')[0] || '').trim(), at = /@([+-]?[\d.]+)/.exec(h);
@@ -4550,7 +5108,7 @@ function ppmShow(d) {
   st.textContent = d.error ? d.error
     : !d.started ? ''
     : `${d.running ? `${Math.ceil(left / 60)} min left · ` : 'done · '}${d.rbn_spots} RBN spots, ${d.own_spots} of ours, ${d.pairs} pairs` +
-      (has ? ` · this skimmer ${d.offset_ppm >= 0 ? '+' : ''}${d.offset_ppm.toFixed(2)} ± ${d.error_ppm.toFixed(2)} ppm off the RBN (now ${d.ppm_now.toFixed(2)})`
+      (has ? ` · this spotter ${d.offset_ppm >= 0 ? '+' : ''}${d.offset_ppm.toFixed(2)} ± ${d.error_ppm.toFixed(2)} ppm off the RBN (now ${d.ppm_now.toFixed(2)})`
         : d.pairs < 20 ? ' — 20 pairs at least for a figure' : '');
   const use = $('#ppm-use');
   use.hidden = !has || d.running || Math.abs(d.offset_ppm) < 0.1;
@@ -4603,11 +5161,11 @@ function advApply() {
 on('#adv-on', 'change', () => {
   try { localStorage.setItem('skadv', $('#adv-on').checked ? '1' : '0'); } catch (e) { /* private window */ }
   advApply();
-  if (setPane && document.querySelector(`#set-tabs button[data-pane="${setPane}"]`).hidden) showPane('radio');
+  showPane(setPane);                                 // the open tab may have gone: the first one left
 });
 advApply();
 
-// ---- Settings → Radio → Find Red Pitayas ----
+// ---- Settings → Receiver → Find Red Pitayas ----
 on('#radio-find', 'click', async () => {
   const msg = $('#radio-find-msg'), list = $('#radio-list');
   msg.textContent = 'looking…';
@@ -4618,7 +5176,7 @@ on('#radio-find', 'click', async () => {
     msg.textContent = d.radios.length ? `${d.radios.length} found — a click puts it in Hosts`
       : 'none answered — is it on, on this network? One on another subnet: type its address';
     list.innerHTML = d.radios.map((r) => `<button type="button" class="radio-row" data-host="${esc(r.host)}"${r.agent && r.inst === 1 ? ' title="the board\'s second IP — Hosts takes the first"' : ''}>` +
-      `<b>${esc(r.host)}</b> <span class="mut">${esc(r.name)} · ${r.nrx} RX${r.agent ? ` · decoder agent ${esc(r.agent_version)}${r.inst === 1 ? ' · second IP' : ''}${r.slots ? ' · IonoSpotter\'s own bitstream' : ''}` : ''}</span> ` +
+      `<b>${esc(r.host)}</b> <span class="mut">${esc(r.name)} · ${r.nrx} RX${r.agent ? ` · agent ${esc(r.agent_version)}${r.inst === 1 ? ' · second IP' : ''}${r.slots ? ' · IonoSpotter\'s own bitstream' : ''}` : ''}</span> ` +
       `<span class="${r.busy ? 'warn' : 'ok'}">${r.busy ? (r.host === here ? 'streaming (this spotter, or another program)' : 'busy — another program streams from it') : 'free'}</span></button>`).join('');
   } catch (e) { msg.textContent = e.message; }
 });
@@ -4634,7 +5192,7 @@ on('#radio-list', 'click', (e) => {
 // ---- warnings where the field is (Dan, 2026-11-27: G) ----
 // A setting that needs another one says so beside itself, at once — not
 // only when Save is refused.
-// ---- Settings → Feed: where each mode goes (Dan, 2026-11-28) -----------------------
+// ---- Settings → Spots out: where each mode goes (Dan, 2026-11-28) -----------------------
 // A column a destination ([feed] telnet, rbn, pskreporter, wsprnet, archive:
 // the modes it gets, "none" = nothing), a row a mode; a cell a destination
 // cannot take is "—". /api/config gives what the file asks for (the keys of
@@ -4725,7 +5283,7 @@ function inlineWarn() {
   const val = (n) => (($(`[name="${n}"]`) || {}).value || '').trim();
   const chk = (n) => !!($(`[name="${n}"]`) || {}).checked;
   const call = val('feed.call'), loc = val('station.locator');
-  const need = !call || !loc ? `needs ${[!call ? 'Feed → Call' : '', !loc ? 'Feed → Locator' : ''].filter(Boolean).join(' and ')}` : '';
+  const need = !call || !loc ? `needs ${[!call ? 'Station → Call' : '', !loc ? 'Station → Locator' : ''].filter(Boolean).join(' and ')}` : '';
   const ups = ['pskreporter', 'wsprnet'].filter((t) => routeSet(t).size).map((t) => ROUTE_TO.find((x) => x[0] === t)[1]);
   warnAt($('#routes') && $('#routes').closest('.routes-wrap'), 'w-up', ups.length && need ? `${ups.join(' and ')}: nothing is sent — it ${need}` : '');
   const cpuSet = val('cpu.turbo') || val('cpu.max_mhz');
@@ -4733,14 +5291,14 @@ function inlineWarn() {
   warnAt(ct && ct.closest('label'), 'w-cpu', cpuSet && cfg.cpu && !cfg.cpu.writable
     ? 'IonoSpotter may not set the CPU yet — the command below, once, as root' : '');
   const rbn = $('[name="rbn.enabled"]');
-  warnAt(rbn && rbn.closest('label'), 'w-rbn', chk('rbn.enabled') && !call ? 'the RBN needs Feed → Call (the spots go out under it)' : '');
+  warnAt(rbn && rbn.closest('label'), 'w-rbn', chk('rbn.enabled') && !call ? 'the RBN needs Station → Call (the spots go out under it)' : '');
   // the matrix: a sun window without a locator
   const sun = readBands().some((b) => b.on && Object.values(b.sched || {}).some((w) => { const p = schedParse(w); return p && schedSun(p); }));
-  warnAt($('#matrix'), 'w-sun', sun && !loc ? 'a schedule follows the sun, and the sun needs Feed → Locator' : '');
+  warnAt($('#matrix'), 'w-sun', sun && !loc ? 'a schedule follows the sun, and the sun needs Station → Locator' : '');
   // SKRS without the decoder bitstream on the board
   const b = rp.d && rp.d.board, st = $('[name="rp.stream"]');
   warnAt(st && st.closest('label'), 'w-skrs', skrsOn() && rp.d && rp.d.connected && b && b.installed && b.fpga !== 'ionospotter'
-    ? 'the board runs Pavel Demin\'s bitstream — Red Pitaya → Install the agent + IonoSpotter\'s own bitstream, then save' : '');
+    ? 'the board runs Pavel Demin\'s bitstream — Install the agent (below) puts IonoSpotter\'s own bitstream there, then save' : '');
 }
 on('#settings', 'input', inlineWarn);
 on('#settings', 'change', inlineWarn);
@@ -4753,7 +5311,7 @@ on('#wz-find', 'click', async () => {
     const first = d.radios.filter((r) => !(r.agent && r.inst === 1));   // a board's second IP: not a board of its own
     msg.textContent = first.length ? 'a click takes it' : 'none answered — type its address';
     list.innerHTML = first.map((r) => `<button type="button" class="radio-row" data-host="${esc(r.host)}"><b>${esc(r.host)}</b> ` +
-      `<span class="mut">${esc(r.name)} · ${r.nrx} RX${r.agent ? ` · decoder agent ${esc(r.agent_version)}` : ''}</span> ` +
+      `<span class="mut">${esc(r.name)} · ${r.nrx} RX${r.agent ? ` · agent ${esc(r.agent_version)}` : ''}</span> ` +
       `<span class="${r.busy ? 'warn' : 'ok'}">${r.busy ? 'streaming now' : 'free'}</span></button>`).join('');
     // a board streaming to another program: the guide's next question answers itself
     const pick = (host) => {

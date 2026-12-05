@@ -1,10 +1,12 @@
 // tour.js — the "?" in the menu: a guided tour of the page open (Status,
-// Statistics, Waterfall). The page goes dim and blurred but for one part,
+// Statistics, Waterfall, and for the manager Settings). The page goes dim and blurred but for one part,
 // ringed, with a card that says what it is and how it is used; "Got it"
 // goes to the next part, "Back" to the one before, "End the tour" (or Esc)
 // ends it at once. A part the page does not show now (a mode not decoded, a
 // palette not offered) is left out. Nothing on the page is changed or
-// clicked by the tour — while it runs the page takes no clicks.
+// clicked by the tour — while it runs the page takes no clicks. In Settings
+// a part may stand on another tab of the settings (a step's "pane"): the
+// tour opens that tab for the step, and at its end the tab that was open.
 'use strict';
 
 const Tour = (() => {
@@ -13,7 +15,7 @@ const Tour = (() => {
   const STEPS = {
     status: [
       { sel: '#banner', t: 'The station',
-        x: 'The station\'s picture and a few words about it (Settings → Network → The page; without a picture, IonoSpotter\'s block diagram). <b>fold</b> folds it away — this browser remembers; the <b>▾</b> beside the call brings it back.' },
+        x: 'The station\'s picture and a few words about it (Settings → Station → The page; without a picture, IonoSpotter\'s block diagram). <b>fold</b> folds it away — this browser remembers; the <b>▾</b> beside the call brings it back.' },
       { sel: 'nav', t: 'The pages',
         x: 'Status shows what IonoSpotter hears now, Statistics its history, Waterfall one band live. The <b>?</b> starts this guide on each of these pages.' },
       { sel: '.strip', t: 'IonoSpotter at a glance',
@@ -31,13 +33,13 @@ const Tour = (() => {
       { sel: ['#ladder .legend-row', '#ladder button[data-band]', '#ladder th.hm'], t: 'The eyes: one filter for the page',
         x: 'Every eye is a filter, and they all filter the whole page at once: the map, the bands\' numbers, the heat map and the DX cluster. The eyes of the <b>modes</b> (above), of the <b>bands</b> (left of each band) and of the <b>continents</b> (over the heat map). A click opens a small menu: <b>OFF</b> leaves it out (ON brings it back), <b>ONLY</b> keeps it alone in its group, <b>ALL</b> brings the whole group back. A left-out one stays grey.' },
       { sel: '#ladder .lad-clear', t: 'Clear filters',
-        x: 'Every filter off at once — the eyes, the age, the DX cluster\'s column filters: the page shows everything again. Grey while nothing is filtered.' },
+        x: 'While anything is filtered, a line says what: a chip per filter, each with its own × — and <b>clear all</b> takes every one off at once: the eyes, the age, the DX cluster\'s column filters.' },
       { sel: '#ladder', t: 'The bands',
         x: 'A row a band, the highest on top: the spots of the age chosen and the decoders active now, each mode its part of the bar, and what a worker or the thermal guard does with the band.' },
       { sel: ['#ladder th.hm', '#ladder th.hm:nth-last-child(3)', '#ladder tr:last-child td.hm:nth-last-child(3)'], t: 'Where the bands go: the continents',
         x: 'A heat map, a column a continent (EU, NA, SA, AS, AF, OC): the stations heard on each band from there in the age chosen — brighter = more and louder stations. It says how open a band is, not how busy: two loud stations make an open band.' },
       { sel: '#readouts', t: 'The numbers',
-        x: 'The decoders reading a signal now, the spots of the age chosen, and everything since the start.' },
+        x: 'The spots, the stations and the countries of the age chosen. The engine\'s own counters are under Details.' },
       { sel: '#dxc .dxc-bar', t: 'The DX cluster',
         x: 'The newest spots of this spotter, as a DX cluster shows them. <b>columns</b> picks the columns shown.' },
       { sel: '#dxc table', t: 'Filters and listening',
@@ -72,28 +74,60 @@ const Tour = (() => {
     waterfall: [
       { sel: ['#wf-band', '#wf-span'], t: 'Which band, how wide',
         x: 'The band shown and the span: the whole band, or zoomed in on a part of it.' },
-      { sel: '#wf-rate', t: 'The speed',
-        x: 'Rows a second IonoSpotter sends. A slow line gets fewer rows by itself.' },
-      { sel: ['#wf-range', '#wf-floor', '#wf-auto'], t: 'Contrast',
-        x: 'RANGE is how many dB the colours span, FLOOR where black starts. <b>auto</b> puts both back on the noise.' },
-      { sel: ['#wf-spec', '#wf-calls', '#wf-fast'], t: 'Spectrum, calls, fast top',
-        x: '<b>spectrum</b> adds the signal level above the picture; <b>calls</b> writes the calls spotted on the band where they were heard; <b>fast top</b> draws the newest rows taller, as Quisk does — a new signal shows at once, then slows to the normal speed. It asks for up to 4 times the rows (more data on the line), so it is off until you switch it on.' },
+      { sel: '#wf-view-more', t: 'The picture\'s settings',
+        x: 'Under ⚙: the speed (rows a second), the contrast — RANGE is how many dB the colours span, FLOOR where black starts, <b>auto</b> puts both back on the noise — the <b>spectrum</b> above the picture, the <b>calls</b> written where they were heard, and the <b>fast top</b> that draws the newest rows taller.' },
       { sel: ['#wf-audio', '#wf-freq', '#wf-bw', '#wf-smeter'], t: 'Listening',
         x: 'The speaker plays the frequency heard; type a frequency in kHz and press Enter to tune there; the passband beside it; the S-meter shows the signal.' },
       { sel: ['#wf-cw', '#wf-rtty', '#wf-ft8', '#wf-js8', '#wf-wsprp'], t: 'The palettes',
         x: '<b>CW</b> and <b>RTTY</b> decode the frequency heard in the browser — CW with e04\'s DeepCW network. <b>FT8</b>, <b>JS8</b> and <b>WSPR</b> show what IonoSpotter decodes on the band\'s frequency of that mode — JS8\'s messages put back together, WSPR as WSJT-X lists it — and narrow the picture to it (JS8 and WSPR: the window on the left, the palette on the right). They are always there: on a band where the mode is not decoded the palette shows its window and says so.' },
-      { sel: '#wf-phase-ctl', t: 'Phasing',
-        x: 'This band comes from both antennas. <b>Φ</b> names how they are combined (MRC, MVDR, Fixed) and opens the phasing panel: the mode — for decoding too, while you watch the band — a fixed weight set by hand (or taken from MVDR), the tuned channel\'s phasor, three memories and Save. The list beside it puts a line over the spectrum: per channel the interference taken off the floor, a station\'s gain over the better antenna, or the deepest null the coherence allows.' },
+      { sel: '#wf-phase', t: 'Phasing: one number',
+        x: 'This band comes from both antennas. <b>Φ</b> says what combining them gives over the better antenna alone, measured on the stations\' own keying: green — it pays, grey — nothing either way, red — it costs. A click opens the panel: the station you listen to on antenna A, on antenna B and combined; for a manager a try of another method on this band; and, folded, the expert\'s fixed weight and phasor.' },
+      { sel: '#wf-mon', t: 'Σ, A or B: compare by ear',
+        x: 'What this waterfall shows and plays: <b>Σ</b> the band as it is decoded, <b>A</b> or <b>B</b> one antenna alone. It changes only your picture and sound, never the decoding. Hold the <b>A</b> or <b>B</b> key for a quick listen; a coloured edge marks the rows of one antenna.' },
       { sel: '#wf-scale', t: 'The scale',
         x: 'The frequency in kHz. Coloured feet mark the windows the digital decoders listen to (FT8 violet, JS8 gold, WSPR red).' },
       { sel: '#wf-box', t: 'The waterfall',
         x: 'Time runs down. A click listens there; the mouse wheel zooms around the cursor (over the spectrum it tunes, Shift: 10 Hz steps); drag moves the view; a double click centres it. The calls near the mouse show in a tip.' },
     ],
+    // the manager's Settings: a step with "pane" stands on that tab of the settings
+    settings: [
+      { sel: '#set-tabs', t: 'Seven tabs, seven questions',
+        x: '<b>Station</b>: who you are — the call, the locator, the antennas\' names. <b>Receiver</b>: the Red Pitaya. <b>Bands &amp; modes</b>: which bands, on which antenna, decoding what and when. <b>Decoders</b>: how. <b>Spots out</b>: where the spots go, and which calls never do. <b>Visitors</b>: who may look. <b>System</b>: the machine. A dot on a tab is an edit not saved yet, a red one a field that is not right.' },
+      { sel: '#wz-open', t: 'The setup guide',
+        x: 'A few plain questions — your call, the receiver, the antennas, the bands, what to decode — and the guide fills the tabs in. Its last step saves and starts, or only fills in for you to look over. Run it again at any time: it starts from what is set now.' },
+      { sel: '.adv-tg', t: 'Advanced settings',
+        x: 'Off, each tab shows what a station needs to run. On, the expert settings appear too — threads, the callsign filter, recording, workers. A hidden setting keeps its value. This browser remembers the switch.' },
+      { pane: 'station', sel: '#settings label:has([name="station.locator"])', t: 'A field and its note',
+        x: 'One sentence under a field says what it is. <b>more</b> opens the rest — the details, the limits, an example — and <b>less</b> folds it again. The grey text in an empty field is its default, or an example.' },
+      { pane: 'bands', sel: '.bands-edit', t: 'The bands',
+        x: 'A row per band: tick <b>on</b> to receive it. <b>antenna</b> is what the band listens to — IN1, IN2, or <b>both — combined Φ</b>, which takes a second receiver and about twice the band\'s CPU. The line over the table counts the receivers taken.' },
+      { pane: 'bands', sel: '#phase-mode-l', t: 'Two antennas combined',
+        x: 'Shown while a band is on both antennas. <b>Auto</b> takes each station from both antennas in the proportion they hear it, puts a null only on a steady interferer, and leaves a station on its better antenna where combining measures worse. The expert methods are for trying things out.' },
+      { pane: 'bands', sel: '#matrix', t: 'What each band decodes',
+        x: 'A tick per band and mode. <b>⏱</b> sets a schedule — a band\'s own beside its name, a mode\'s in its cell: night, day, grayline, or hours in UTC. The small name under a CW or RTTY tick is the engine: a click picks that band\'s own (the default for every band is in Decoders).' },
+      { sel: ['#set-save', '#set-reset'], t: 'Save and restart',
+        x: 'Nothing takes effect until <b>Save and restart</b>. It first lists what changed — each field, before → now — then IonoSpotter restarts with it: reception pauses for a few seconds. <b>Discard changes</b> puts the form back as the file has it. Every save keeps the file of before (System → Earlier configs, with advanced settings on).' },
+    ],
   };
 
-  let el = null, steps = [], i = 0, prevFocus = null;
+  let el = null, steps = [], i = 0, prevFocus = null, prevPane = '';
   const visible = (n) => n && !n.hidden && n.offsetParent !== null && n.getBoundingClientRect().width > 0;
   const targets = (s) => (Array.isArray(s.sel) ? s.sel : [s.sel]).map((q) => document.querySelector(q)).filter(visible);
+  // Settings: the tab a step stands on (app.js showPane), and whether the step's part would show there —
+  // nothing hidden between the part and its tab (an advanced setting while those are off, a list not offered)
+  const paneBtn = (name) => document.querySelector(`#set-tabs button[data-pane="${name}"]`);
+  const paneOpen = () => { const b = document.querySelector('#set-tabs button.on'); return b ? b.dataset.pane : ''; };
+  const openPane = (name) => { if (name && name !== paneOpen() && typeof showPane === 'function') showPane(name); };
+  function offered(s) {
+    if (!s.pane) return targets(s).length > 0;
+    const pane = document.querySelector(`.set-pane[data-pane="${s.pane}"]`), b = paneBtn(s.pane);
+    if (!pane || !b || getComputedStyle(b).display === 'none') return false;
+    return (Array.isArray(s.sel) ? s.sel : [s.sel]).some((q) => {
+      const n = pane.querySelector(q.replace(/^#settings /, ''));
+      for (let x = n; x && x !== pane; x = x.parentElement) if (getComputedStyle(x).display === 'none') return false;
+      return !!n;
+    });
+  }
 
   function build() {
     el = document.createElement('div');
@@ -151,7 +185,14 @@ const Tour = (() => {
   function go(k) {
     if (k < 0 || k >= steps.length) return;
     i = k;
-    const s = steps[i], ts = targets(s);
+    const s = steps[i];
+    openPane(s.pane);
+    const ts = targets(s);
+    if (!ts.length) {                                // not there after all: without this step
+      steps.splice(i, 1);
+      if (steps.length) go(Math.min(i, steps.length - 1)); else end();
+      return;
+    }
     // the part into view (the tallest one in the middle), then the ring around it
     const tall = ts.reduce((a, t) => (t.getBoundingClientRect().height > a.getBoundingClientRect().height ? t : a), ts[0]);
     const r = tall.getBoundingClientRect();
@@ -167,10 +208,11 @@ const Tour = (() => {
   function next() { if (i >= steps.length - 1) end(); else go(i + 1); }
   function start(page) {
     // the parts this page shows now
-    steps = (STEPS[page] || []).filter((s) => targets(s).length);
+    steps = (STEPS[page] || []).filter(offered);
     if (!steps.length) return;
     if (!el) build();
     prevFocus = document.activeElement;
+    prevPane = paneOpen();
     el.hidden = false;
     document.body.classList.add('touring');
     go(0);
@@ -179,6 +221,8 @@ const Tour = (() => {
     if (!el) return;
     el.hidden = true;
     document.body.classList.remove('touring');
+    openPane(prevPane);
+    prevPane = '';
     if (prevFocus && prevFocus.focus) prevFocus.focus();
   }
 

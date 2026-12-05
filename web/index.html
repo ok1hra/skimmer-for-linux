@@ -52,7 +52,7 @@
   <div class="strip">
     <span id="radio" class="radio"><span class="dot"></span><span id="radio-text">…</span></span>
     <span id="hdr-stats"></span>
-    <!--admin--><a id="hdr-update" class="hdr-update" href="#" hidden title="Settings → Updates"></a><!--/admin-->
+    <!--admin--><a id="hdr-update" class="hdr-update" href="#" hidden title="Settings → System → Updates"></a><!--/admin-->
   </div>
   <nav>
     <button data-tab="status" class="on">Status</button>
@@ -76,7 +76,7 @@
   </div><!--/admin-->
 </header>
 
-<!-- the page's top, unfolded (Dan, 2026-11-30): the station's picture (Settings → Network → The page; the block
+<!-- the page's top, unfolded (Dan, 2026-11-30): the station's picture (Settings → Station → The page; the block
      diagram while none is uploaded) and its words, at most 2/3 of the window — folded, the page as before -->
 <div id="banner" class="banner" hidden>
   <div class="banner-fill" aria-hidden="true"></div>
@@ -124,6 +124,11 @@
 <div id="overlay" hidden><div><b id="overlay-text">Restarting…</b><p class="mut" id="overlay-sub"></p></div></div>
 <main>
   <section id="tab-status">
+    <!-- one sentence of what this page is, for a visitor's first look (Dan, 2026-12-05; renderWhatIs in app.js):
+         never a manager's, gone for good on its × (this browser) -->
+    <div id="whatis" class="whatis" hidden><span id="whatis-text"></span>
+      <button type="button" id="whatis-more" class="whatis-more" title="what IonoSpotter is, and whose it is">what is IonoSpotter?</button>
+      <button type="button" id="whatis-close" class="whatis-x" title="hide this line (this browser remembers)" aria-label="hide this line">×</button></div>
     <div id="rollback" class="warnbox" hidden></div>
     <div id="dcw-warn" class="warnbox" hidden></div>
     <div id="rmem-warn" class="warnbox" hidden></div>
@@ -152,7 +157,7 @@
     <div id="dxc" class="pad"></div>
     <div class="pad">
       <details class="more">
-        <summary>Details — every band and mode, the feed policy, the learned gate, switches</summary>
+        <summary>Details — every band and mode, the receiver and the engine's counters, the feed policy, the learned gate, switches</summary>
         <div class="wrap"><table id="bands" class="grid"></table></div>
         <p class="mut note">decoders = channel decoders in the band · active = decoding running
           text now (noise fragments don't count) · stations = calls tracked now · spots, drops =
@@ -229,6 +234,7 @@
       <p class="sub mut" id="rp-card-note"></p></div>
     <div class="chart-card" id="card-phase" hidden><h2>Phasing <span class="mut" id="phase-card-sub"></span></h2>
       <p class="sub mut">what the two antennas gave, channel by channel (a pixel a channel) and in time (the newest on top): <b>interference</b> — what the combination takes off antenna A's floor; <b>gain</b> — a station's SNR over the better antenna alone. On the right the band's medians, the same rows. Grey stripes: antenna A or B alone (what phasing would give); black: nothing read, B missing.</p>
+      <div id="phase-verdict" class="phase-verdict"></div>
       <div class="phase-ctl"><label>band <select id="phase-band"></select></label> <label>show <select id="phase-plane"><option value="drop">interference off the floor</option><option value="gain">gain over the better antenna</option></select></label> <span class="mut" id="phase-legend"></span></div>
       <canvas id="phase-cv" class="phase-cv"></canvas>
       <p class="sub mut" id="phase-note"></p></div>
@@ -251,8 +257,11 @@
 
   <section id="tab-waterfall" hidden>
     <div class="wf-bar">
+      <span class="wf-grp" data-grp="view"><span class="wf-grp-l">View</span><span class="wf-grp-c">
       <label>band <select id="wf-band"></select></label>
       <label>span <select id="wf-span" title="the width shown — or the mouse wheel over the waterfall"></select></label>
+      <span class="wf-pop-wrap"><button type="button" class="wf-auto wf-gear" id="wf-view-more" aria-expanded="false" aria-controls="wf-view-pop" title="the picture: its speed, range and floor, the spectrum, the calls, the fast top">⚙</button>
+        <span class="wf-pop" id="wf-view-pop" hidden>
       <label>speed <select id="wf-rate" title="rows a second: how fast it flows (and the data it takes)"></select></label>
       <label title="the dB from black to white">range <input type="range" id="wf-range" min="20" max="90" step="5"></label>
       <label title="brightness: the floor above or below the noise">floor <input type="range" id="wf-floor" min="-20" max="30" step="1"></label>
@@ -260,6 +269,8 @@
       <label class="chk"><input type="checkbox" id="wf-spec"> spectrum</label>
       <label class="chk" title="the calls spotted on the band while the picture below was drawn (15 min at most)"><input type="checkbox" id="wf-calls"> calls</label>
       <label class="chk" title="the newest rows drawn taller (as Quisk does): a new signal shows at once, then slows to the normal speed over about the spectrum's height — IonoSpotter then sends up to 4 times the rows for it (20 rows/s at most), so the link carries that much more"><input type="checkbox" id="wf-fast"> fast top</label>
+        </span></span></span></span>
+      <span class="wf-grp" data-grp="listen"><span class="wf-grp-l">Listen</span><span class="wf-grp-c">
       <span class="wf-listen"><button type="button" id="wf-audio" class="wf-spk" aria-label="listen"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 7.5h3.2L10.5 4v12L6.2 12.5H3z" fill="currentColor"/><path d="M13 6.5l5 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M13 13.5l5-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         <input id="wf-freq" class="wf-freq" inputmode="decimal" placeholder="kHz" autocomplete="off" spellcheck="false"
           aria-label="the frequency heard, kHz" title="the frequency heard (kHz; Enter tunes there, on any band shown here) — or the wheel over the spectrum"><span class="wf-unit">kHz</span>
@@ -267,33 +278,51 @@
         <select id="wf-pitch" title="CW pitch: the tone a carrier is heard at"></select>
         <canvas id="wf-smeter" class="wf-smeter" width="232" height="34" aria-label="S-meter"></canvas>
         <button type="button" id="wf-rec" class="wf-rec" disabled title="record what is heard to a WAV file (while listening)"><span class="dot"></span><span id="wf-rec-t">REC</span></button></span>
+      </span></span>
+      <span class="wf-grp" data-grp="decode"><span class="wf-grp-l">Decode here</span><span class="wf-grp-c">
       <button type="button" class="wf-auto wf-cwp" id="wf-cw" title="the CW palette: DeepCW (e04's neural decoder) decodes the frequency heard, in this browser">CW</button>
       <button type="button" class="wf-auto wf-rtty" id="wf-rtty" title="the RTTY palette: decodes the frequency heard">RTTY</button>
       <button type="button" class="wf-auto wf-ft8" id="wf-ft8" hidden title="the FT8 palette: what IonoSpotter decodes on this band's FT8/FT4 dial (the view narrows to it)">FT8</button>
       <button type="button" class="wf-auto wf-js8" id="wf-js8" hidden title="the JS8 palette: what IonoSpotter decodes on this band's JS8 dial, every submode, the frames put back into messages (the dial's window in the left half, the palette in the right)">JS8</button>
       <button type="button" class="wf-auto wf-wsprp" id="wf-wsprp" hidden title="the WSPR palette: what IonoSpotter decodes on this band's WSPR dial, as WSJT-X lists it (the dial's window in the left half, the palette in the right)">WSPR</button>
       <button type="button" class="wf-auto wf-jtty" id="wf-jtty" hidden title="the JTTY palette: what IonoSpotter decodes on this band's JTTY dial (WSJT-X 3.3's receiver), its messages growing as they arrive (the dial's window in the left half, the palette in the right)">JTTY</button>
-      <span class="wf-phase-ctl" id="wf-phase-ctl" hidden><button type="button" class="wf-auto wf-phase" id="wf-phase" title="phasing: this band from both antennas (IN1 + IN2), combined — a click opens the phasing panel">Φ</button><span class="wf-phase-ant" id="wf-phase-ant"></span><select id="wf-phase-line" title="Φ line — a line over the spectrum that shows, channel by channel (each a few tens of Hz), what phasing the two antennas does here. It does not change the decoding, only what you see.&#10;&#10;gain — how much stronger a station is in the combination than on the better antenna alone (dB; yellow above 0 = phasing helps, red below = it hurts).&#10;interference — how far the noise and interference floor went down against the better antenna alone (dB; the higher, the more it was suppressed).&#10;coherence — the deepest null the two antennas would allow: how much of the noise comes from one source both hear (dB, blue; near 0 = diffuse noise, nothing to null).&#10;&#10;The scale fits what the view shows; the label at the top right names its top and bottom in dB."><option value="" title="no line over the spectrum">no line</option><option value="gain" title="each channel: the station&#39;s SNR in the combination minus on the better antenna alone (dB) — above 0 phasing helps">gain</option><option value="drop" title="each channel: how far the noise and interference floor fell against the better antenna alone (dB) — what MVDR nulled">interference</option><option value="dmax" title="each channel: the deepest null the two antennas allow, −10·log10(1 − |γ|²) of the quiet channels (dB) — high = one interferer both antennas hear, worth MVDR; near 0 = diffuse noise">coherence</option></select></span>
+      </span></span>
+      <span class="wf-grp wf-phase-ctl" data-grp="ant" id="wf-phase-ctl" hidden><span class="wf-grp-l">Antennas</span><span class="wf-grp-c">
+        <button type="button" class="wf-auto wf-phase" id="wf-phase" title="phasing: this band from both antennas (IN1 + IN2), combined — a click opens the phasing panel">Φ</button>
+        <span class="wf-mon" id="wf-mon" role="group" aria-label="what this waterfall shows and plays"><button type="button" data-src="s">Σ</button><button type="button" data-src="a">A</button><button type="button" data-src="b">B</button></span>
+        <span class="wf-phase-ant" id="wf-phase-ant"></span></span></span>
       <span class="wf-net mut" id="wf-net"></span>
     </div>
-    <div class="wf-phase-panel" id="wf-phase-panel" hidden>
-      <div class="pp-row pp-scope" id="pp-scope"></div>
-      <div class="pp-row"><span class="pp-lbl">mode</span><span id="pp-modes" class="pp-modes"></span><span class="mut" id="pp-now"></span></div>
-      <div class="pp-row pp-vec-row" id="pp-vec-row"><canvas id="pp-vec" class="pp-vec" width="220" height="220"></canvas>
-        <div class="pp-vec-side"><div id="pp-vec-info" class="mut"></div>
-          <div class="pp-grp"><button type="button" id="pp-chan-auto" title="this channel back to the mode's weight (MRC, MVDR or Fixed)">this channel: auto</button>
-          <button type="button" id="pp-chan-all" title="every channel of the band back to the mode's weight">all channels: auto</button></div></div></div>
-      <div class="pp-row" id="pp-fixed"><span class="pp-lbl" title="mode Fixed: y = A + g·e^{jφ}·B, one weight for the whole band (Linrad's phasing): equalise the noise with the gain, then turn the phase towards the null">B against A</span>
+    <div class="wf-phase-panel" id="wf-phase-panel" hidden role="dialog" aria-label="phasing">
+      <div class="pp-head" id="pp-head" title="drag to move"><b>Φ phasing <span id="pp-band"></span></b><span class="pp-try" id="pp-try" hidden>TRY</span><span class="pp-sp"></span><button type="button" class="ab-close" id="pp-close" title="close" aria-label="close">×</button></div>
+      <div class="pp-sec">
+        <div class="pp-bars" id="pp-bars"></div>
+        <div class="pp-now" id="pp-now"></div>
+        <label class="pp-line">Φ line over the spectrum <select id="wf-phase-line" title="Φ line — a line over the spectrum that shows, channel by channel (each a few tens of Hz), what phasing the two antennas does here. It does not change the decoding, only what you see.&#10;&#10;gain — how much stronger a station is in the combination than on the better antenna alone (dB; yellow above 0 = phasing helps, red below = it hurts). A thick line: measured on the station&#39;s own keying; a thin one: the combiner&#39;s estimate.&#10;interference — how far the noise and interference floor went down against the better antenna alone (dB; the higher, the more it was suppressed).&#10;coherence — the deepest null the two antennas would allow: how much of the noise comes from one source both hear (dB, blue; near 0 = diffuse noise, nothing to null).&#10;&#10;The scale fits what the view shows; the label at the top right names its top and bottom in dB."><option value="" title="no line over the spectrum">no line</option><option value="gain" title="each channel: the station&#39;s SNR in the combination minus on the better antenna alone (dB) — above 0 phasing helps">gain</option><option value="drop" title="each channel: how far the noise and interference floor fell against the better antenna alone (dB) — what a null took out (nothing to show while no null is steered: MRC, or Auto without a steady interferer)">interference</option><option value="dmax" title="each channel: the deepest null the two antennas allow, −10·log10(1 − |γ|²) of the quiet channels (dB) — high = one interferer both antennas hear, worth MVDR; near 0 = diffuse noise">coherence</option></select></label>
+      </div>
+      <div class="pp-sec" id="pp-try-sec">
+        <div class="pp-row"><span class="pp-lbl">try on this band</span><span id="pp-modes" class="pp-modes"></span></div>
+        <div class="pp-scope" id="pp-scope"></div>
+      </div>
+      <details class="pp-expert" id="pp-expert"><summary>Expert: a fixed weight, memories, the tuned channel's phasor</summary>
+      <div class="pp-row" id="pp-fixed"><span class="pp-lbl" title="mode Fixed: y = A + g·e^{jφ}·B, one weight for the whole band (Linrad's phasing): equalise the noise with the gain, then turn the phase towards the null — the wheel over a field steps it (Shift: ten times)">B against A</span>
         <span class="pp-grp">gain <button type="button" data-g="-1">−1</button><button type="button" data-g="-0.1">−.1</button><input id="pp-gain" type="number" step="0.1" min="-40" max="40" inputmode="decimal"> dB<button type="button" data-g="0.1">+.1</button><button type="button" data-g="1">+1</button></span>
         <span class="pp-grp">phase <button type="button" data-p="-10">−10</button><button type="button" data-p="-1">−1</button><input id="pp-phase" type="number" step="0.5" min="-180" max="180" inputmode="decimal">°<button type="button" data-p="1">+1</button><button type="button" data-p="10">+10</button></span>
-        <button type="button" id="pp-adapt" title="adapt, then fix: MVDR's band-level weight (the mean over the channels) as the fixed one">from MVDR</button></div>
+        <button type="button" id="pp-adapt">Find the null</button></div>
       <div class="pp-row"><span class="pp-lbl">memories</span><button type="button" class="pp-m" data-m="0">M1</button><button type="button" class="pp-m" data-m="1">M2</button><button type="button" class="pp-m" data-m="2">M3</button>
         <label class="chk" title="ticked: a memory button stores the fixed weight now instead of recalling it"><input type="checkbox" id="pp-store"> store</label>
-        <button type="button" id="pp-save" title="the mode, the fixed weight and the memories into the config — the band starts so next time">Save</button><span class="mut" id="pp-msg"></span></div>
+        <button type="button" id="pp-save" title="the fixed weight and the memories into the config — the mode is every band's, set in Settings → Bands &amp; modes">Save</button></div>
+      <div class="pp-row pp-vec-row" id="pp-vec-row"><canvas id="pp-vec" class="pp-vec" width="220" height="220"></canvas>
+        <div class="pp-vec-side"><div id="pp-vec-info" class="mut"></div>
+          <div class="pp-grp"><label class="chk" title="ticked: a click in the picture puts Σ there — this channel alone takes that weight, for decoding too (unticked, a click does nothing)"><input type="checkbox" id="pp-edit"> edit by a click</label>
+          <button type="button" id="pp-chan-auto" title="this channel back to the mode's weight">this channel: auto</button>
+          <button type="button" id="pp-chan-all" title="every channel of the band back to the mode's weight">all channels: auto</button></div></div></div>
+      </details>
+      <div class="pp-msg mut" id="pp-msg"></div>
     </div>
     <canvas id="wf-spec-cv" class="wf-spec" hidden title="wheel: tune (Shift: 10 Hz steps) · a call: listen there (RTTY: the palette decodes it)"></canvas>
     <canvas id="wf-scale" class="wf-scale"></canvas>
-    <div id="wf-box" class="wf-box"><canvas id="wf-cv"></canvas><div id="wf-wspr" class="wf-wspr"></div><div id="wf-pass" class="wf-pass" hidden></div><div id="wf-tip" class="wf-tip" hidden></div></div>
+    <div id="wf-box" class="wf-box"><canvas id="wf-cv"></canvas><div id="wf-mon-badge" class="wf-mon-badge" hidden></div><div id="wf-hint" class="wf-hint" hidden><span><b>click</b> a signal to listen</span><span><b>wheel</b> to zoom</span><span><b>drag</b> to move</span><button type="button" id="wf-hint-ok" class="small">got it</button></div><div id="wf-wspr" class="wf-wspr"></div><div id="wf-pass" class="wf-pass" hidden></div><div id="wf-tip" class="wf-tip" hidden></div></div>
     <p class="mut note">click: listen there (CW, the passband chosen beside the speaker; RTTY: the palette decodes it) · wheel: zoom around the cursor —
       over the spectrum it tunes (Shift: 10 Hz) · the frequency field: type it, Enter · drag: move · double click: centre · computed by IonoSpotter
       only while this tab is open, and sent at the speed chosen</p>
@@ -304,113 +333,122 @@
     <div id="set-error" class="warnbox" hidden></div>
     <div class="wz-start" id="wz-start"><span>New here, or a new antenna, another band?</span>
       <button type="button" class="small primary" id="wz-open">Setup guide</button>
-      <span class="mut">a few questions — it fills the settings in, you check them and save</span>
+      <span class="mut">a few questions — it fills the settings in and saves them, or leaves them for you to check first</span>
       <label class="adv-tg" title="show every setting — the expert ones too (they keep their values while hidden)"><input type="checkbox" id="adv-on"> advanced settings</label></div>
     <form id="settings" autocomplete="off">
+      <!-- seven tabs by the manager's questions (2026-12-05): who am I, what receives, which bands, how it is
+           decoded, where the spots go, who may look, the machine. Old pane names map to these in app.js (PANE_WAS). -->
       <div class="set-tabs" id="set-tabs" role="tablist">
-        <button type="button" role="tab" data-pane="radio">Radio</button>
-        <button type="button" role="tab" data-pane="rp" class="rp-only">Red Pitaya</button>
-        <button type="button" role="tab" data-pane="bands">Bands</button>
-        <button type="button" role="tab" data-pane="decoding">CW · RTTY</button>
-        <button type="button" role="tab" data-pane="digital">FT8 · JS8 · WSPR</button>
-        <button type="button" role="tab" data-pane="feed">Feed</button>
-        <button type="button" role="tab" data-pane="filters">Filters</button>
-        <button type="button" role="tab" data-pane="network">Network</button>
+        <button type="button" role="tab" data-pane="station">Station</button>
+        <button type="button" role="tab" data-pane="receiver">Receiver</button>
+        <button type="button" role="tab" data-pane="bands">Bands &amp; modes</button>
+        <button type="button" role="tab" data-pane="decoders">Decoders</button>
+        <button type="button" role="tab" data-pane="spots">Spots out</button>
+        <button type="button" role="tab" data-pane="visitors">Visitors</button>
         <button type="button" role="tab" data-pane="system">System</button>
       </div>
-      <div class="set-pane" data-pane="radio" role="tabpanel" hidden>
+      <div class="set-pane" data-pane="station" role="tabpanel" hidden>
         <div class="set-grid">
           <fieldset>
-            <legend>Radio</legend>
+            <legend>Station</legend>
+            <label>Call <input name="feed.call" class="upper" placeholder="YOURCALL" autocapitalize="characters">
+              <small>The call the spots go out under — on the telnet feed, to the RBN, PSK Reporter and WSPRnet.</small></label>
+            <label>Locator <input name="station.locator" class="upper" placeholder="JN18EU" maxlength="6" autocapitalize="characters">
+              <small>Where the station is: the centre of the map on Status, the distances and the bearings. The public pages
+              show its first four characters only (JN18); empty = the centre is your call's DXCC. Its first four characters
+              are also what PSK Reporter and WSPRnet get, and where the schedules' sun rises and sets.</small></label>
+            <label>Telnet address <input name="feed.address" placeholder="ionospotter.example.net:7300" spellcheck="false" autocomplete="off">
+              <small>How the world reaches the spot feed, shown in the page's header to everyone (empty: not shown).
+              Write host:port, or a telnet:// or http(s):// URL; the feed's own port is in Spots out → Telnet feed.</small></label>
+          </fieldset>
+          <fieldset id="ant-card" class="rp-only">
+            <legend>Antennas</legend>
+            <div class="ant-grid">
+            <label>IN1 — the rightmost input <input name="rp.in1_name" maxlength="24" placeholder="e.g. Beverage NE" spellcheck="false" autocomplete="off">
+              <small>the antenna on IN1 (antenna A where a band combines both)</small></label>
+            <label>IN2 — the second from the right <input name="rp.in2_name" maxlength="24" placeholder="e.g. wideband RX loop" spellcheck="false" autocomplete="off">
+              <small>the antenna on IN2 (antenna B)</small></label>
+            </div>
+            <small class="note-s">Names only, at most 24 characters, for the two inputs of the Red Pitaya. They label the
+              inputs wherever an antenna is chosen or shown — Bands &amp; modes, the waterfall's Φ and its panel,
+              Statistics, the board's diagram. Empty = IN1, IN2. Which antenna a band listens to, or both combined:
+              Bands &amp; modes → antenna.</small>
+          </fieldset>
+          <fieldset>
+            <legend>The page</legend>
+            <div class="bn-set"><div class="bn-prev" id="bn-prev"></div>
+              <div><input type="file" id="bn-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+                <button type="button" class="small" id="bn-up">Upload a picture…</button>
+                <button type="button" class="small" id="bn-del" hidden>Remove it</button>
+                <p class="mut small" id="bn-msg"></p></div></div>
+            <small>The picture over the top of the page and behind the sign-in — it takes effect at once, without Save.
+              PNG, JPEG, WebP or GIF, 4 MB at most; the visitor can fold it away. Without one, IonoSpotter's block
+              diagram.</small>
+            <label class="wide">Words over it <textarea name="page.banner_text" rows="3" maxlength="600" placeholder="e.g. OK1HRA's spotter&#10;a 40 m vertical and a loop, JO70"></textarea>
+              <small>A few words about the station, for everyone — the sign-in too. 600 characters at most, lines kept:
+              the first line is a title, the lines after it are smaller.</small></label>
+          </fieldset>
+        </div>
+      </div>
+      <div class="set-pane" data-pane="receiver" role="tabpanel" hidden>
+        <div class="set-grid">
+          <fieldset>
+            <legend>Source</legend>
             <label>Source <select name="radio.type">
               <option value="hpsdr-p1">Red Pitaya (HPSDR P1)</option>
               <option value="mock">mock — synthetic CW, no radio</option>
               <option value="hub">a hub — decode bands another spotter passes on (worker)</option></select>
-              <small>worker: the hub assigns the bands (its Settings → Bands → decoded by) and the decoding policy;
-              this spotter's bands below are then not used</small></label>
+              <small>Where the signal comes from. As a worker, the hub assigns the bands (its Settings → Bands &amp; modes →
+              decoded by) and the decoding policy; this spotter's own bands are then not used.</small></label>
             <div class="find-r"><button type="button" class="small" id="radio-find" title="a broadcast on this network: every Red Pitaya that answers (one on another subnet does not — type its address)">Find Red Pitayas</button>
               <span class="mut" id="radio-find-msg"></span><div id="radio-list" class="radio-list"></div></div>
             <label class="wide">Hosts <input name="radio.host" placeholder="auto">
-              <small>auto = the first idle Red Pitaya on the LAN (<i>Find Red Pitayas</i> above lists them, a click puts one here);
-              or addresses tried in order, address@ppm = that radio's clock correction. A worker: auto = the hub that
-              names it, or the hub's address[:port]</small></label>
+              <small>auto = the first idle Red Pitaya on the LAN. <i>Find Red Pitayas</i> above lists them, a click puts
+              one here; or type addresses tried in order, address@ppm = that radio's clock correction. A worker: auto =
+              the hub that names it, or the hub's address[:port].</small></label>
           </fieldset>
-          <fieldset class="adv">
-            <legend>Recording raw IQ</legend>
-            <label class="check"><input type="checkbox" name="record.enabled"> record the bands' raw IQ to disk</label>
-            <small class="note-s">From Save (the restart) or the start time below: a file a UTC hour,
-              <code>YYYYMMDD-&lt;band&gt;-HHMMZ.cf32</code> with a <code>.meta</code> beside it (a phased band: a
-              <code>-b</code> file for antenna B too). Each Save restarts IonoSpotter, and with it the recording.</small>
-            <div class="set-grid">
-              <label>Bands <input name="record.bands" placeholder="20m, 40m"><small>names from Settings → Bands, comma separated</small></label>
-              <label>Length, minutes <input name="record.minutes" inputmode="decimal" placeholder="10"><small>of the whole
-                recording, over its hourly files (1440 = a day); then it stops</small></label>
-              <label>Directory <input name="record.dir" placeholder="/var/tmp/ionospotter-iq"><small>a 96 kHz band takes
-                ~2.8 GB an hour</small></label>
-              <label>Start (UTC) <input name="record.start_utc" placeholder="HH:MM"><small>empty = at once; a time
-                already past today = tomorrow</small></label>
-            </div>
-          </fieldset>
-          <fieldset class="adv">
-            <legend>Data for development</legend>
-            <label class="check"><input type="checkbox" name="datalog.enabled"> keep what the decoders saw and decided</label>
-            <small class="note-s">Beside the IQ or without it, for analysis later: each start a directory
-              <code>YYYYMMDD-HHMMSSZ</code> with the metadata (the config, the status a minute), the CW v4 and DeepRTTY
-              words and the evidence extractor's decisions, the text extractors' input, the raw decodes, every spot sent
-              and the RBN's own telnet feed — each line written at once. Nothing is deleted: the words take a few GB a
-              day on busy bands.</small>
-            <div class="set-grid">
-              <label>Directory <input name="datalog.dir" placeholder="/var/tmp/ionospotter-data"></label>
-              <label>What <input name="datalog.what" placeholder="everything" spellcheck="false"><small>meta, words, trace,
-                tap, decodes, spots, rbn — comma separated; empty = all</small></label>
-              <label class="wide">The RBN's feed <input name="datalog.rbn" placeholder="telnet.reversebeacon.net:7000" spellcheck="false">
-                <small>host:port, comma separated (7001: the RBN's FT8/FT4 feed); logged in under Feed → Call</small></label>
-            </div>
-          </fieldset>
-        </div>
-      </div>
-      <div class="set-pane rp-only" data-pane="rp" role="tabpanel" hidden>
-        <div class="set-grid">
-          <fieldset>
-            <legend>Receiver</legend>
+          <fieldset class="rp-only">
+            <legend>Stream and rate</legend>
             <label>Stream <select name="rp.stream" data-default="p1">
-              <option value="p1">Original from Pavel Demin (Protocol 1) — 8 receivers an IP, one rate an IP</option>
-              <option value="skrs">IonoSpotter's own bitstream — 24 slots, each band its own input and rate</option></select>
-              <small>what the board runs and sends: <b>Original</b> = Pavel Demin's receiver, 16 receivers on two IPs, the stream
-              CW Skimmer Server and other SDR programs read too; <b>IonoSpotter's own bitstream</b> = this spotter's own FPGA: 24 slots, each
-              with its own input (IN1 or IN2), frequency and rate, all of them in one stream from IP A (Radio → Hosts); a phased
-              band takes two slots, one on each input. <i>Install the agent</i> below puts the bitstream this choice needs on the
-              board.</small></label>
+              <option value="p1">Original from Pavel Demin (Protocol 1) — 8 receivers per IP, one rate per IP</option>
+              <option value="skrs">IonoSpotter's own bitstream — 24 slots, each band its own antenna and rate</option></select>
+              <small>What the board runs and sends. <b>Original</b> = Pavel Demin's receiver, 16 receivers on two IPs, the
+              stream CW Skimmer Server and other SDR programs read too; <b>IonoSpotter's own bitstream</b> = this
+              spotter's own FPGA: 24 slots, each with its own antenna (IN1 or IN2), frequency and rate, all of them in one
+              stream from the first address in Hosts; a band on both antennas takes two slots. <i>Install the agent</i>
+              below puts the bitstream this choice needs on the board.</small></label>
             <label>Rate <select name="radio.rate" data-default="96000">
               <option value="48000">48 kHz</option><option value="96000">96 kHz</option>
-              <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select>
-              <small>how wide a band is: its centre ± half of this. Original: every receiver of IP A (and of IP B unless Rate IP B
-              says otherwise); IonoSpotter's own bitstream: the bands without a rate of their own (Settings → Bands, column rate)</small></label>
+              <option value="192000">192 kHz</option><option value="384000" title="4 receivers per IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select>
+              <small>How wide a band is: its centre ± half of this. Original: every receiver of IP A (and of IP B unless
+              Rate IP B says otherwise); IonoSpotter's own bitstream: the bands without a rate of their own (Bands &amp;
+              modes, column rate).</small></label>
             <label>Clock ppm <input name="radio.clock_ppm" inputmode="decimal" placeholder="0">
-              <small>the board's clock is a few ppm off, so every spot is a few Hz off — this corrects it (for the hosts in Radio →
-              Hosts without their own <code>address@ppm</code>).</small>
-              <details class="more"><summary>how to measure it</summary><small>Against the RBN: compare this skimmer's spots with
-              other skimmers' spots of the same calls on <a href="https://www.reversebeacon.net" target="_blank" rel="noopener">reversebeacon.net</a>
+              <small>Corrects the board's clock, which is a few ppm off — so every spot would be a few Hz off. It applies
+              to the hosts above without their own <code>address@ppm</code>.</small>
+              <details class="more"><summary>how to measure it</summary><small>Against the RBN: compare this spotter's spots with
+              the RBN's other spotters' spots of the same calls on <a href="https://www.reversebeacon.net" target="_blank" rel="noopener">reversebeacon.net</a>
               (a few dozen calls, one band). If this spotter's are on average D Hz <i>low</i> at F kHz, add D / F × 1000 to the
               value here (53 Hz low at 14 045 kHz = +3.77); D Hz high: subtract it. Or with a carrier of a known exact frequency:
               (true − shown) / true × 10⁶. Check again after a change of season: the crystal drifts with temperature by a
               fraction of a ppm.</small></details></label>
-            <div class="ppm-m"><button type="button" class="small" id="ppm-start" title="logs in to the RBN's telnet (telnet.reversebeacon.net:7000) under Feed → Call and compares this skimmer's CW and RTTY spots with the other skimmers' spots of the same calls">Measure against the RBN</button>
+            <div class="ppm-m"><button type="button" class="small" id="ppm-start" title="logs in to the RBN's telnet (telnet.reversebeacon.net:7000) under Station → Call and compares this spotter's CW and RTTY spots with the RBN's other spotters' spots of the same calls">Measure against the RBN</button>
               <select id="ppm-min" class="small" title="how long: more minutes, more pairs, a closer figure"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="20">20 min</option></select>
               <button type="button" class="small" id="ppm-stop" hidden>Stop</button>
               <button type="button" class="small primary" id="ppm-use" hidden></button>
               <span class="mut" id="ppm-state"></span></div>
             <label class="p1-only">Inputs <select name="rp.mode" data-default="p1">
-              <option value="p1">Custom — each band picks its input (IN1 or IN2) in Settings → Bands</option>
+              <option value="p1">Custom — each band picks its antenna (Bands &amp; modes → antenna)</option>
               <option value="extended">Split — every band on IP A hears IN1, every band on IP B hears IN2</option></select>
-              <small>which antenna each receiver hears. Custom: the column input in Settings → Bands (needs the decoder agent on
-              the board); Split: the band's IP decides (A = IN1, B = IN2), as Pavel Demin's two IPs do without the agent</small></label>
+              <small>Which antenna each receiver hears. Custom: the column antenna in Bands &amp; modes (needs the agent
+              on the board); Split: the band's IP decides (A = IN1, B = IN2), as Pavel Demin's two IPs do without the
+              agent.</small></label>
             <label class="adv p1-only">Rate IP B <select name="rp.b_rate" data-default="">
               <option value="">as IP A</option><option value="48000">48 kHz</option><option value="96000">96 kHz</option>
-              <option value="192000">192 kHz</option><option value="384000" title="4 receivers an IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select>
-              <small>the receivers 9–16 (the board's second IP); a band phased over both IPs (A+B Φ) needs one rate on both</small></label>
+              <option value="192000">192 kHz</option><option value="384000" title="4 receivers per IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select>
+              <small>the receivers 9–16 (the board's second IP); a band combined over both IPs (A + B) needs one rate on both</small></label>
             <label class="adv p1-only">Address IP B <input name="rp.b_host" placeholder="the agent names it" autocomplete="off" spellcheck="false">
-              <small>the board's second address; empty = the one the decoder agent reports</small></label>
+              <small>the board's second address; empty = the one the agent reports</small></label>
           </fieldset>
         </div>
         <fieldset id="rp-card" class="rp-only">
@@ -420,61 +458,58 @@
           <div class="rp-actions">
             <input type="password" id="rp-pw" placeholder="root password (once)" autocomplete="new-password" hidden
               title="the board's root password, used once and never stored — filled in with changeme, the default of Pavel Demin's image; type over it if the board has another">
-            <button type="button" class="small" id="rp-connect" title="with the decoder's own key; the first time the board's root password, never stored">Connect</button>
-            <button type="button" class="small" id="rp-install" title="the decoder agent in place of Pavel Demin's two servers (his start.sh kept)">Install the agent</button>
+            <button type="button" class="small" id="rp-connect" title="with IonoSpotter's own key; the first time the board's root password, never stored">Connect</button>
+            <button type="button" class="small" id="rp-install" title="IonoSpotter's agent in place of Pavel Demin's two servers (his start.sh kept)">Install the agent</button>
             <button type="button" class="small" id="rp-uninstall" title="Pavel Demin's start.sh back, and run">Uninstall</button>
             <label class="rp-take"><input type="checkbox" id="rp-take"> even while another client streams</label>
           </div>
           <div id="rp-ext" class="rp-ext" hidden>
-            <div class="mut">Inputs for another client (an IP this decoder does not take — e.g. CW Skimmer Server), kept on the board:</div>
+            <div class="mut">Inputs for another client (an IP IonoSpotter does not take — e.g. CW Skimmer Server), kept on the board:</div>
             <div id="rp-ext-rows"></div>
             <button type="button" class="small" id="rp-ext-apply">Apply on the board</button>
           </div>
-          <small class="note-s">The decoder talks to its board over SSH with its own key. Connect asks once for the board's
+          <small class="note-s">IonoSpotter talks to its board over SSH with its own key. Connect asks once for the board's
             root password (it is never stored) and puts the key there. <i>Install</i> replaces Pavel Demin's two servers with
-            the decoder agent, on the bitstream Stream above asks for — Pavel Demin's original, or IonoSpotter's own bitstream. Both
+            IonoSpotter's agent, on the bitstream Stream above asks for — Pavel Demin's original, or IonoSpotter's own bitstream. Both
             serve Protocol 1 on both IPs as before (CW Skimmer Server and others work unchanged); the agent adds each receiver's
-            input and the board's state for Statistics. <i>Uninstall</i> puts Pavel Demin's start back. Nothing changes on the
+            antenna and the board's state for Statistics. <i>Uninstall</i> puts Pavel Demin's start back. Nothing changes on the
             board without one of these buttons.</small>
         </fieldset>
-        <div class="set-grid">
-          <fieldset id="ant-card" class="rp-only">
-            <legend>Antennas</legend>
-            <div class="ant-grid">
-            <label>IN1 — the rightmost input <input name="rp.in1_name" maxlength="24" placeholder="e.g. Beverage NE" spellcheck="false" autocomplete="off">
-              <small>the antenna on IN1 (antenna A when a band is phased)</small></label>
-            <label>IN2 — the second from the right <input name="rp.in2_name" maxlength="24" placeholder="e.g. wideband RX loop" spellcheck="false" autocomplete="off">
-              <small>the antenna on IN2 (antenna B)</small></label>
-            <label>Phasing <select name="phase.mode" data-default="mrc">
-              <option value="mrc">MRC — the most signal (default)</option>
-              <option value="mvdr">MVDR — interference down</option>
-              <option value="fixed">Fixed — one weight for the band ([phase] fixed_gain_db, fixed_phase_deg)</option>
-              <option value="a">A alone — IN1, unphased</option>
-              <option value="b">B alone — IN2, unphased</option></select>
-              <small>how a phased band combines the two antennas, channel by channel. MRC adds them for the most signal;
-              MVDR keeps the station and nulls what comes from elsewhere. The waterfall's Φ panel changes it for one band
-              while you watch it there — 15 s after nobody watches the band, it is back to this (or to the band's own,
-              saved by the panel's Save)</small></label>
-            </div>
-            <small class="note-s">Names only, at most 24 characters: they label the inputs wherever phasing is switched or shown —
-              the waterfall's Φ and its panel, Statistics, the bands' input, the board's diagram. Empty = IN1, IN2.</small>
-          </fieldset>
-        </div>
       </div>
       <div class="set-pane" data-pane="bands" role="tabpanel" hidden>
         <fieldset>
           <legend>Bands <span class="mut" id="band-count"></span></legend>
           <div id="bands-diagram" class="rp-diag rp-only"></div>
           <div class="wrap"><table class="grid bands-edit">
-            <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the board's IP: A = receivers 1–8, B = 9–16 (8 each)">IP</th><th class="rp-only" title="the ADC input (needs the decoder agent on the board)">input</th><th class="skrs-only" title="the band's own rate (IonoSpotter's own bitstream); empty = the Rate above">rate</th><th class="adv" title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th></th></tr></thead>
+            <thead><tr><th>RX</th><th title="received — an unticked band stays in the list, off">on</th><th>name</th><th>centre kHz</th><th title="what the receiver takes in: its centre ± half the rate">kHz from – to</th><th class="rp-only" title="the antenna this band listens to — IN1, IN2, or both combined (phasing; needs the agent on the board)">antenna</th><th class="rp-only p1-only" title="where the band's receivers are taken on the board: IP A = receivers 1–8, IP B = 9–16 (8 each)">IP</th><th class="skrs-only" title="the band's own rate (IonoSpotter's own bitstream); empty = Receiver → Rate">rate</th><th class="adv" title="empty = this PC; a worker's name = received here, its IQ passed to that worker, which decodes it">decoded by</th><th></th></tr></thead>
             <tbody id="band-rows"></tbody>
           </table></div>
           <datalist id="worker-names"></datalist>
+          <label id="phase-mode-l" class="phase-mode rp-only" hidden>Combining the two antennas <select name="phase.mode" data-default="auto">
+            <option value="auto">Auto (recommended)</option>
+            <optgroup class="adv" label="Expert — one method for every band">
+            <option value="mrc">MRC — always the most signal, no nulls</option>
+            <option value="mvdr">MVDR — nulls what both antennas hear alike</option>
+            <option value="fixed">Fixed — one weight for the band ([phase] fixed_gain_db, fixed_phase_deg)</option>
+            <option value="a">A alone — IN1, not combined</option>
+            <option value="b">B alone — IN2, not combined</option></optgroup></select>
+            <small>How a band on both antennas combines them: each station is taken from both antennas in the proportion
+            they hear it; a station nobody holds yet and the digital modes listen on the antenna that is better on that
+            band. Where combining measures worse for a station than its better antenna alone, Auto puts it on that antenna;
+            a null is steered only where a steady interferer both antennas hear sits in a part of the band. The waterfall's Φ
+            shows what it gives, measured, and Statistics → Phasing whether it pays over a week. The Φ panel changes the way for one band while
+            you watch it there — 15 s after nobody watches the band, it is back to this. The expert choices (advanced
+            settings) hold every band to one method: MRC adds the antennas for the most signal, MVDR keeps the station
+            and nulls what comes from elsewhere, Fixed is one weight set by hand, A or B alone is one antenna.</small></label>
           <button type="button" id="band-add" class="small">Add band</button>
           <button type="button" id="band-skimsrv" class="small" title="the bands CW Skimmer Server uses: its rate and the segments ticked there, from its SkimSrv.ini — found on this PC (wine), or a file you choose">From CW Skimmer</button>
           <input type="file" id="band-skimsrv-file" accept=".ini" hidden>
           <div id="band-from" class="band-from"></div>
-          <small class="mut">the Rate (Red Pitaya) sets the segments, as CW Skimmer has them: 45.5, 91 or 182 kHz each from a band's low edge — tick up to 8 a Red Pitaya IP (16 with IP B), one receiver each, in frequency order; a segment's centre can be moved (empty = its own); <i>Add band</i> = a band of your own anywhere. The Mb/s are the IQ the radio sends this PC over the network.</small>
+          <small class="note-s">Tick the bands to receive: each takes one receiver of the board, a band on both antennas
+            two. The Rate (Receiver) sets the segments, as CW Skimmer has them: 45.5, 91 or 182 kHz each from a band's
+            low edge — up to 8 per Red Pitaya IP (16 with IP B), in frequency order; a segment's centre can be moved
+            (empty = its own); <i>Add band</i> = a band of your own anywhere. The Mb/s are the IQ the radio sends this PC
+            over the network.</small>
         </fieldset>
         <fieldset id="mx-card">
           <legend>Modes and schedules <span class="mut" id="mx-sub"></span></legend>
@@ -489,55 +524,60 @@
             <div class="mut mx-pop-sun" id="mx-pop-sun"></div>
             <div class="bad" id="mx-pop-err"></div>
           </div>
-          <small class="note-s">What each band decodes: a tick, and a click on <b>⏱</b> (a schedule — the band's own beside its name, a
-            mode's in its cell; for CW also the engine). A band whose modes are all off — by a tick or by their schedules — is not
-            received, and on IonoSpotter's own bitstream its slot is off. The sun is at the station's locator (Feed → Locator, its 4
-            characters). FT8, FT4, JS8 and WSPR decode where the band holds their frequency; they report to PSK Reporter and WSPRnet
-            under Feed → Call and Locator.</small>
+          <small class="note-s">What each band decodes: a tick per mode. A click on <b>⏱</b> sets a schedule — the band's
+            own beside its name, a mode's in its cell — and a click on the engine's name under a CW or RTTY tick picks
+            that band's own engine (the default for every band: Decoders). A band whose modes are all off — by a tick or
+            by their schedules — is not received, and on IonoSpotter's own bitstream its slot is off. The sun is at the
+            station's locator (Station → Locator, its 4 characters). FT8, FT4, JS8 and WSPR decode where the band holds
+            their frequency; they report to PSK Reporter and WSPRnet under Station → Call and Locator.</small>
         </fieldset>
       </div>
-      <div class="set-pane" data-pane="decoding" role="tabpanel" hidden>
+      <div class="set-pane" data-pane="decoders" role="tabpanel" hidden>
+        <h3 class="set-h">CW and RTTY</h3>
         <div class="set-grid">
           <fieldset>
             <legend>CW</legend>
             <label>CW engine <select name="decode.engine">
               <option value="v3">v3.1 (classical, weak-signal, precision rules)</option><option value="v4">v4.1 DeepCW (neural, on the CPU)</option><option class="adv" value="v2">v2 (classical, v0.7)</option></select>
-              <small>for the bands that do not name one</small>
+              <small data-nofold>The CW decoder of every band that does not name its own. A band's own engine: <a href="#" class="set-link" data-goto="mx">Bands
+              &amp; modes → Modes and schedules</a>, the engine's name under its CW tick.</small>
               <small class="warn" id="v4-warn">v4.1 DeepCW reads 3–5 dB deeper than v3 and far better in fading, at about three times its CPU on a busy band — see its compute check below</small></label>
             <label>CW v4 extractor <select name="decode.extractor" data-default="balanced">
-              <option value="fast">Fast · q13 · held 2.3 %</option><option value="balanced">Balanced · q12 · held 1.7 %</option><option value="strict">Strict · q10 · held 1.7 %</option></select>
-              <small>who decides a v4 band's spots. The evidence extractor follows each station's voice (its own frequency
-              and level) and turns, weighs a call over its repeats and spots only the station that owns the frequency
-              (CQ, TEST, TU); its presets differ in how long a call read once waits for its proof. <b>held</b> = spots of
-              a pileup's caller on the runner's frequency, as a share of the stations spotted (CQ WW 2026, 160 band-hours,
-              against RBN; CW Skimmer 1.1 %).</small></label>
+              <option value="fast" title="q13 · held 2.3 %">Fast — spots sooner, a few more wrong calls</option><option value="balanced" title="q12 · held 1.7 %">Balanced (recommended)</option><option value="strict" title="q10 · held 1.7 %">Strict — waits for a second read</option></select>
+              <small>How sure CW v4 must be of a call before it spots it. The evidence extractor follows each station's
+              voice (its own frequency and level) and turns, weighs a call over its repeats and spots only the station
+              that owns the frequency (CQ, TEST, TU); its presets differ in how long a call read once waits for its
+              proof. Measured on CQ WW 2026 (160 band-hours, against the RBN) as <b>held</b> = spots of a pileup's caller on
+              the runner's frequency, as a share of the stations spotted: Fast 2.3 % (q13), Balanced 1.7 % (q12), Strict
+              1.7 % (q10); CW Skimmer 1.1 %.</small></label>
             <label class="adv">v4 threads <input name="decode.v4_workers" inputmode="numeric" placeholder="0">
               <small>CW v4's inference threads; 0 = half the CPUs</small></label>
-            <label class="adv">Threads a band <input name="decode.engine_threads" inputmode="numeric" placeholder="0">
-              <small>the threads one band's channels share, CW and RTTY each (the channelizers of both antennas,
-              the phasing and every channel's decoder); 0 = by the band's width: 1 up to 192 kHz, 2 at 384 kHz,
-              4 at 384 kHz phased. More when a wide band drops IQ in the Losses table while the CPU has room.</small></label>
+            <label class="adv">Threads per band <input name="decode.engine_threads" inputmode="numeric" placeholder="0">
+              <small>The threads one band's channels share, CW and RTTY each; 0 = by the band's width. They carry the
+              channelizers of both antennas, the combining and every channel's decoder: 1 up to 192 kHz, 2 at 384 kHz,
+              4 at 384 kHz on both antennas. More when a wide band drops IQ in the Losses table while the CPU has room.</small></label>
             <label class="adv check"><input type="checkbox" name="decode.v4_guard" data-default="true"> v4 load guard — when v4
               cannot keep up, the v4 band with the fewest spots is paused (one always stays)</label>
             <div id="v4" class="dcw adv"></div>
             <label class="adv check"><input type="checkbox" name="decode.log"> raw decode logs per band</label>
-            <small class="note-s">The engine for every band; a band of its own in Settings → Bands → Modes (⏱ in its CW cell).</small>
           </fieldset>
           <fieldset>
             <legend>RTTY</legend>
             <label>RTTY engine <select name="decode.rtty_engine" data-default="classic">
               <option value="classic">classic (demodulator, framers)</option><option value="deep">DeepRTTY (neural, on the CPU)</option></select>
-              <small>for the bands that do not name one (a band's own: ⏱ in its RTTY cell). DeepRTTY is e04's network:
+              <small>The RTTY decoder of every band that does not name its own (a band's own: the engine's name under its
+              RTTY tick in <a href="#" class="set-link" data-goto="mx">Bands &amp; modes</a>). DeepRTTY is e04's network:
               about 4 dB deeper than the classic decoder in noise, about 1/75 of a CPU core for each station it reads
-              (a busy contest band: one to two cores)</small></label>
+              (a busy contest band: one to two cores).</small></label>
             <label class="adv">DeepRTTY window step <input name="decode.rtty_deep_hop" inputmode="decimal" placeholder="8">
               <small>seconds between the network's readings of a station (4 to 10.5): longer = less CPU, its spot about
               that much later</small></label>
             <label>DeepRTTY extractor <select name="decode.rtty_extractor" data-default="balanced">
-              <option value="fast">Fast · held 4.7 %</option><option value="balanced">Balanced · held 4.0 %</option><option value="strict">Strict · held 4.5 %</option><option value="current">Current · text · held 29 %</option></select>
-              <small>who decides a DeepRTTY band's spots — the CW v4 extractor's way, on RTTY's words ("TU DE call",
-              "call DE call2"). <b>held</b> as for CW v4 (JARTS 2026, 40 m, 13 band-hours, against RBN). Current
-              spots more of the callers RBN spots from one or two skimmers — on the runner's frequency too.</small></label>
+              <option value="fast" title="held 4.7 %">Fast — spots sooner</option><option value="balanced" title="held 4.0 %">Balanced (recommended)</option><option value="strict" title="held 4.5 %">Strict — waits longer for proof</option><option value="current" title="text · held 29 %">Text — more callers, many on the runner's frequency</option></select>
+              <small>How sure DeepRTTY must be of a call before it spots it — the CW v4 extractor's way, on RTTY's words
+              ("TU DE call", "call DE call2"). Measured on JARTS 2026 (40 m, 13 band-hours, against the RBN) as <b>held</b>,
+              as for CW v4: Fast 4.7 %, Balanced 4.0 %, Strict 4.5 %, Text 29 %. Text spots more of the callers the RBN
+              spots from one or two stations — on the runner's frequency too.</small></label>
             <label class="adv check"><input type="checkbox" name="decode.suppress_cw_on_rtty"> CW off the RTTY stations
               (bands with CW and RTTY)</label>
             <label class="adv check"><input type="checkbox" name="decode.rtty_adaptive"> adaptive RTTY — the RTTY
@@ -546,8 +586,8 @@
               <small>more than this, all bands together …</small></label>
             <label class="adv">in minutes <input name="decode.rtty_adaptive_minutes" inputmode="numeric" placeholder="2">
               <small>… in the first minutes of each full hour (and of a start) keeps RTTY on until the next hour; fewer turn it off till then</small></label>
-            <small class="note-s">45.45 Bd, 170 Hz shift, on the bands Settings → Bands → Modes ticks for RTTY; its palette below
-              decodes in the browser what the waterfall plays.</small>
+            <small class="note-s">45.45 Bd, 170 Hz shift, on the bands <a href="#" class="set-link" data-goto="mx">Bands &amp; modes</a>
+              ticks for RTTY; its palette below decodes in the browser what the waterfall plays.</small>
           </fieldset>
           <fieldset>
             <legend>RTTY palette</legend>
@@ -557,19 +597,21 @@
               its ⚙, kept in each browser.</small>
           </fieldset>
         </div>
-      </div>
-      <div class="set-pane" data-pane="digital" role="tabpanel" hidden>
+        <h3 class="set-h">FT8 · FT4 · JS8 · WSPR</h3>
         <!-- the file's keys of before: the page keeps them in step with the matrix (formBody) -->
         <input type="hidden" name="ft8.enabled"><input type="hidden" name="ft8.ft8"><input type="hidden" name="ft8.ft4">
         <input type="hidden" name="ft8.bands"><input type="hidden" name="ft8.call"><input type="hidden" name="ft8.locator">
         <input type="hidden" name="js8.enabled"><input type="hidden" name="js8.bands">
         <input type="hidden" name="wspr.enabled"><input type="hidden" name="wspr.call"><input type="hidden" name="wspr.locator">
-        <p class="mut note">Which bands decode FT8, FT4, JS8 and WSPR, and when: Settings → Bands → Modes and schedules.
-          Where their spots go — the telnet feed, PSK Reporter, WSPRnet, the archive: Settings → Feed, the matrix. The reports
-          go under Feed → Call and the first 4 characters of Feed → Locator.</p>
+        <p class="mut note" data-nofold>These decode by themselves wherever a band holds their frequency — nothing to set up here.
+          Which bands, and when: <a href="#" class="set-link" data-goto="mx">Bands &amp; modes → Modes and schedules</a>.
+          Where their spots go — the telnet feed, PSK Reporter, WSPRnet, the archive:
+          <a href="#" class="set-link" data-goto="routes">Spots out → Where the spots go</a>. The reports go under
+          Station → Call and the first 4 characters of Station → Locator.</p>
         <div class="set-grid">
           <fieldset>
             <legend>FT8 / FT4</legend>
+            <div class="dig-now" id="ft8-note"></div>
             <label class="adv">Depth <select name="ft8.depth" data-default="2">
               <option value="1">1 — Fast: one pass</option>
               <option value="2">2 — Normal: subtraction, three passes</option>
@@ -580,20 +622,21 @@
               <small>from 200–1000, to 2000–4000</small></label>
             <label class="adv">Decoders <input name="ft8.threads" inputmode="numeric" placeholder="0" size="4">
               <small>side by side (0 = as many as the CPUs); a cycle they are still behind on when its next is done is skipped</small></label>
-            <small class="note-s" id="ft8-note"></small>
-            <small class="note-s">WSJT-X's own FT8 and FT4 decoders (built in) on its dial frequencies, every cycle — the radio's IQ,
-              no extra receiver. Each station that sends (a CQ, a report, an RR73…) is a spot once a band and mode in 10 min at its
-              own frequency, "FT8 -12 dB CQ" (DE for one not calling CQ) — never on the RBN Aggregator's port; hashed calls
-              &lt;…&gt; and a-priori decodes never. PSK Reporter gets each station once an hour a band and mode, with its
-              locator when it sent one, in a datagram every 5 minutes — as WSJT-X reports. FT8 in the waterfall's bar (or a
-              click on an FT8 spot) opens the FT8 palette: every message of the last 15 min, as WSJT-X's Band Activity.
-              Not on a worker (its hub decodes FT8); a band the thermal guard has off decodes no FT8 either.</small>
+            <small class="note-s">WSJT-X's own FT8 and FT4 decoders (built in) on its dial frequencies, every cycle — from
+              the radio's IQ, no extra receiver. Each station that sends (a CQ, a report, an RR73…) is a spot once per band
+              and mode in 10 min at its own frequency, "FT8 -12 dB CQ" (DE for one not calling CQ) — never on the RBN
+              Aggregator's port; hashed calls &lt;…&gt; and a-priori decodes never. PSK Reporter gets each station once
+              per hour, band and mode, with its locator when it sent one, in a datagram every 5 minutes — as WSJT-X
+              reports. FT8 in the waterfall's bar (or a click on an FT8 spot) opens the FT8 palette: every message of the
+              last 15 min, as WSJT-X's Band Activity. Not on a worker (its hub decodes FT8); a band the thermal guard has
+              off decodes no FT8 either.</small>
           </fieldset>
           <fieldset>
             <legend>JS8</legend>
+            <div class="dig-now" id="js8-note"></div>
             <label class="adv">Submodes <input name="js8.submodes" placeholder="normal,fast,turbo,slow" spellcheck="false">
               <small>normal (15 s), fast (10 s), turbo (6 s), slow (30 s, the deepest: −28 dB) — all decoded at once from the same audio; empty = all four</small></label>
-            <label class="adv check"><input type="checkbox" name="js8.serve" data-default="true"> one decoder a frequency kept running <small>(it combines a repeated frame across periods, and costs a tenth of the CPU of one run a period)</small></label>
+            <label class="adv check"><input type="checkbox" name="js8.serve" data-default="true"> one decoder per frequency kept running <small>(it combines a repeated frame across periods, and costs a tenth of the CPU of one run per period)</small></label>
             <label class="adv">Clean from quality <input name="js8.clean" inputmode="decimal" placeholder="0.80" size="5">
               <small>0.50–1.00: the decoder's quality (1 − hard errors/60) from which a frame is clean; under it a frame is deep and its call waits for a confirmation before the feed</small></label>
             <label class="adv">Audio from <input name="js8.lo_hz" inputmode="numeric" placeholder="200" size="6"> to
@@ -601,65 +644,61 @@
               <small>from 200–1000, to 2000–4000</small></label>
             <label class="adv">Decoders <input name="js8.threads" inputmode="numeric" placeholder="0" size="4">
               <small>side by side (0 = as many as the CPUs); a period they are still behind on when its next is done is skipped</small></label>
-            <small class="note-s" id="js8-note"></small>
-            <small class="note-s">JS8Call-improved's own JS8 decoder (built in) on JS8Call's dial frequencies, every submode every
-              period — the radio's IQ, no extra receiver. A heartbeat, a CQ, a directed frame names its sender: a spot once a band in
-              10 min at its own frequency. JS8 has only a 12-bit check, so a frame read with many errors is deep: its call is on this
-              page at once, on the telnet feed once confirmed — a second decode within 30 min, MASTER.SCP, or confirmed on JS8 in the
-              last 90 days. The JS8 palette over the waterfall shows what the frames say.</small>
+            <small class="note-s">JS8Call-improved's own JS8 decoder (built in) on JS8Call's dial frequencies, every
+              submode every period — from the radio's IQ, no extra receiver. A heartbeat, a CQ, a directed frame names its
+              sender: a spot once per band in 10 min at its own frequency. JS8 has only a 12-bit check, so a frame read
+              with many errors is deep: its call is on this page at once, on the telnet feed once confirmed — a second
+              decode within 30 min, MASTER.SCP, or confirmed on JS8 in the last 90 days. The JS8 palette over the
+              waterfall shows what the frames say.</small>
           </fieldset>
           <fieldset>
             <legend>WSPR</legend>
+            <div class="dig-now" id="wspr-note"></div>
             <label class="adv check"><input type="checkbox" name="wspr.deep"> Deeper candidate search <small>(wsprd -d: slower, a few more decodes)</small></label>
             <label class="adv check"><input type="checkbox" name="wspr.subtract" data-default="true"> Subtract decoded signals <small>(decoded ones are taken out and the rest decoded again — WSJT-X's default; off = one pass, wsprd -s)</small></label>
-            <small class="note-s" id="wspr-note"></small>
-            <small class="note-s">WSPR-2 on WSJT-X's dial frequencies (USB, the signals 1400–1600 Hz above), each even UTC minute,
-              WSJT-X's own decoder (wsprd) one band after the other — the radio's IQ, no extra receiver. A frequency counts when
-              its 300 Hz lie inside 45 % of the rate around a band's centre (Bands below). The stations heard in the last 24 h:
-              Statistics, under the bands' table.</small>
+            <small class="note-s">WSPR-2 on WSJT-X's dial frequencies (USB, the signals 1400–1600 Hz above), each even UTC
+              minute — from the radio's IQ, no extra receiver. WSJT-X's own decoder (wsprd) runs one band after the
+              other. A frequency counts when its 300 Hz lie inside 45 % of the rate around a band's centre (Bands &amp;
+              modes). The stations heard in the last 24 h: Statistics, under the bands' table.</small>
           </fieldset>
         </div>
       </div>
-      <div class="set-pane" data-pane="feed" role="tabpanel" hidden>
+      <div class="set-pane" data-pane="spots" role="tabpanel" hidden>
         <div class="set-grid">
           <fieldset class="routes-fs">
             <legend>Where the spots go</legend>
             <input type="hidden" name="feed.telnet"><input type="hidden" name="feed.rbn"><input type="hidden" name="feed.pskreporter">
             <input type="hidden" name="feed.wsprnet"><input type="hidden" name="feed.archive">
             <div class="routes-wrap"><table class="routes" id="routes"></table></div>
-            <small class="note-s">Each mode to each destination that takes it (— : it cannot go there): the telnet feed (its port under Station and feed below)
-              (FT8, FT4, JS8 and WSPR as "FT8 -12 dB CQ", DE for a station not calling CQ); the RBN Aggregator's port below — CW and
+            <small class="note-s">Each mode goes to each destination ticked for it (— : it cannot go there); a click on a
+              destination's name ticks or clears its column. The telnet feed (its port below) carries FT8, FT4, JS8 and
+              WSPR as "FT8 -12 dB CQ", DE for a station not calling CQ; the RBN Aggregator's port below — CW and
               RTTY, the RBN takes the digital modes its own way; PSK Reporter (pskreporter.info) — FT8, FT4 and JS8 by default (a deep JS8 frame's
               call once confirmed), CW, RTTY and WSPR too when ticked (the CW and RTTY spots this spotter and its workers
-              send, never a peer's), each station once an hour a band and mode, with its locator when it sent one, in a datagram every
-              5 minutes, as WSJT-X reports; WSPRnet (wsprnet.org) — WSPR, each spot; the spot archive below. A click on a
-              destination's name ticks or clears its column. The web page — map, DX cluster — shows every spot whatever is ticked here.
-              PSK Reporter and WSPRnet get the reports under Call and the first 4 characters of Locator: without both, nothing is
-              sent.</small>
+              send, never a peer's), each station once per hour, band and mode, with its locator when it sent one, in a datagram every
+              5 minutes, as WSJT-X reports; WSPRnet (wsprnet.org) — WSPR, each spot; the spot archive below.
+              The web page — map, DX cluster — shows every spot whatever is ticked here.
+              PSK Reporter and WSPRnet get the reports under Station → Call and the first 4 characters of Station → Locator:
+              without both, nothing is sent.</small>
           </fieldset>
           <fieldset>
-            <legend>Station and feed</legend>
-            <label>Call <input name="feed.call" class="upper" placeholder="YOURCALL" autocapitalize="characters">
-              <small>the feed's call, and the receiver's on PSK Reporter and WSPRnet</small></label>
-            <label>Locator <input name="station.locator" class="upper" placeholder="JN18EU" maxlength="6" autocapitalize="characters">
-              <small>the centre of the map on Status, the distances and bearings; the public pages show its first four characters only (JN18) — empty: the centre is your call's DXCC. Its first four characters are also what PSK Reporter and WSPRnet get, and where the schedules' sun rises and sets</small></label>
+            <legend>Telnet feed</legend>
             <label>Port <input name="feed.port" inputmode="numeric" placeholder="7300">
-              <small>0 = off</small></label>
-            <label>Telnet address <input name="feed.address" placeholder="ionospotter.example.net:7300" spellcheck="false" autocomplete="off">
-              <small>how the world reaches the feed — host:port, or a telnet:// or http(s):// URL; shown in the header of the page to everyone (empty: not shown)</small></label>
+              <small>The port loggers and cluster clients connect to for the spots; 0 = off. The address shown to visitors
+              is Station → Telnet address.</small></label>
           </fieldset>
           <fieldset>
             <legend>Reverse Beacon Network</legend>
             <p class="mut note">The RBN takes spots only through its own program, the
-              <a href="https://www.reversebeacon.net" target="_blank" rel="noopener">RBN Aggregator</a>: the skimmer offers
+              <a href="https://www.reversebeacon.net" target="_blank" rel="noopener">RBN Aggregator</a>: IonoSpotter offers
               its spots on the port below and the Aggregator, connected to it, relays them to reversebeacon.net. Without a
               connected Aggregator no spot reaches the RBN (Status → "RBN now" counts who is connected). In the Aggregator:
-              Skimmer IP = this machine, Skimmer Port = the port below, Skimmer Call = the call under Station and feed. One
-              Aggregator serves one skimmer — beside CW Skimmer Server it takes a second Aggregator.</p>
+              Skimmer IP = this machine, Skimmer Port = the port below, Skimmer Call = Station → Call. One
+              Aggregator serves one program — beside CW Skimmer Server it takes a second Aggregator.</p>
             <label class="check"><input type="checkbox" name="rbn.enabled"> offer the spots to the RBN Aggregator</label>
             <label>Aggregator port <input name="rbn.port" inputmode="numeric" placeholder="7550">
-              <small>the RBN Aggregator connects here; the feed's spots, under its call. With the Aggregator on this machine
-              not 7550 — that is the Aggregator's own port for loggers (Local User)</small></label>
+              <small>The RBN Aggregator connects here and gets the feed's spots, under its call. With the Aggregator on
+              this machine not 7550 — that is the Aggregator's own port for loggers (Local User).</small></label>
             <label class="adv">Delay <input name="rbn.delay_s" inputmode="numeric" placeholder="0" data-max="99">
               <small>seconds each spot is held before it goes to the RBN, 0–99</small></label>
           </fieldset>
@@ -667,15 +706,14 @@
             <legend>Spot archive</legend>
             <label class="check"><input type="checkbox" name="archive.enabled" data-tile> keep every spot on disk</label>
             <label>Directory <input name="archive.dir" placeholder="off — e.g. ~/ionospotter-spots" spellcheck="false" autocomplete="off">
-              <small>every spot the feed sends is kept here, a gzip file a UTC day: <code>YYYYMMDD-spots.gz</code>
-              (<code>zcat</code> or <code>zless</code> reads it), a tab-separated line a spot — time, kHz, call,
+              <small>Every spot the feed sends is kept here, one gzip file per UTC day: <code>YYYYMMDD-spots.gz</code>.
+              <code>zcat</code> or <code>zless</code> reads it: one tab-separated line per spot — time, kHz, call,
               mode, dB, WPM/baud, band, source. Written once a minute. Empty = <code>~/ionospotter-spots</code>;
-              <code>~/</code> = the home of the user IonoSpotter runs as</small></label>
+              <code>~/</code> = the home of the user IonoSpotter runs as.</small></label>
             <div class="arch" id="archive-state"></div>
           </fieldset>
         </div>
-      </div>
-      <div class="set-pane" data-pane="filters" role="tabpanel" hidden>
+        <h3 class="set-h">Filters — which calls are spotted at all</h3>
         <div class="set-grid">
           <fieldset class="adv">
             <legend>Callsign filter</legend>
@@ -694,12 +732,11 @@
               <input name="filter.mycall_diff" id="filter-mycall-diff" inputmode="numeric" placeholder="2" size="2" maxlength="1">
               <span class="mut">characters off it</span>
             </div>
-            <small class="note-s">Compared place by place: a letter other, or missing at the end (a cut call),
-              counts one change; the letters keep their places, so a call read backwards differs in all of them.
-              These are the busts IonoSpotter makes of this station's own signal. A call MASTER.SCP knows passes
+            <small class="note-s">These are the busts IonoSpotter makes of this station's own signal. Compared place by
+              place: a letter other, or missing at the end (a cut call), counts one change; the letters keep their
+              places, so a call read backwards differs in all of them. A call MASTER.SCP knows passes
               all the same (a real neighbour), only my call itself never: for OK1HRA, two changes drop OK1HRB,
-              OK1HR, OK1H, OK2HRB, while OK1BR and OK1RR (known) pass; 0 = the call itself. My call = Station and
-              feed → Call.</small>
+              OK1HR, OK1H, OK2HRB, while OK1BR and OK1RR (known) pass; 0 = the call itself. My call = Station → Call.</small>
             <small class="note-s">Only the calls that pass go anywhere; empty = all. The rest are dropped right
               where they are decoded: no spot on the telnet feed or to the RBN, no dot on the map, not in the
               DX cluster nor the statistics — peers' and workers' spots too.</small>
@@ -726,61 +763,29 @@
               <input type="file" id="good-file" accept=".scp,.txt,text/plain" hidden>
               <span class="mut small" id="good-state"></span>
             </div>
-            <small class="note-s">Calls you expect to hear right — your club, a contest's regulars, a DXpedition — added to
-              IonoSpotter's call database (MASTER.SCP, a known call is spotted sooner and a misread one is set right
-              against it). Typed here (saved with Save), or a file of them: a call a line as MASTER.SCP, <code>#</code> a
+            <small class="note-s">Calls you expect to hear right — your club, a contest's regulars, a DXpedition. They are
+              added to IonoSpotter's call database (MASTER.SCP, a known call is spotted sooner and a misread one is set right
+              against it). Typed here (saved with Save), or a file of them: one call per line as MASTER.SCP, <code>#</code> a
               comment — it is taken at once, no restart, and kept when MASTER.SCP updates itself. They pass no filter
               of their own: a good call that is a bad call above stays dropped.</small>
           </fieldset>
         </div>
       </div>
-      <div class="set-pane" data-pane="network" role="tabpanel" hidden>
+      <div class="set-pane" data-pane="visitors" role="tabpanel" hidden>
         <div class="set-grid">
-          <fieldset class="adv">
-            <legend>Other spotters: workers and peers</legend>
-            <label class="check"><input type="checkbox" name="hub.enabled" data-default="true"> a hub: other PCs (workers) decode bands of this radio</label>
-            <label>Name on the LAN <input name="hub.name" placeholder="host name">
-              <small>how other spotters list this one (Spotters on the LAN, below); a worker asks its hub for bands under it</small></label>
-            <label>Hub port <input name="hub.port" inputmode="numeric" placeholder="7380">
-              <small>workers connect here for the bands Bands → decoded by names after them</small></label>
-            <label class="check"><input type="checkbox" name="peers.enabled"> take the spots of other spotters' feeds</label>
-            <label class="wide">Their feeds <input name="peers.hosts" placeholder="192.168.1.30, pc2:7300">
-              <small>telnet feeds of other spotters (ours or CW Skimmer Server), host or host:port; their CQ spots go out
-              on this feed and to the RBN under this call, duplicates dropped — fine for skimmers on this station's antennas,
-              not for someone else's</small></label>
-          </fieldset>
-          <fieldset class="adv">
-            <legend>Web port and console</legend>
-            <label>Web port <input name="status.http_port" inputmode="numeric" placeholder="8074">
-              <small>the port of this web page (http://this-pc:8074); after Save the page moves to the new one</small></label>
-            <label class="check"><input type="checkbox" name="status.console" data-default="true"> a status line on the terminal</label>
-            <label>Every <input name="status.console_s" inputmode="numeric" placeholder="10">
-              <small>seconds — only when IonoSpotter is started by hand in a terminal (the bands, spots, CPU); as a
-              service it is never printed (the log: Log tab, journalctl)</small></label>
-          </fieldset>
-          <fieldset>
-            <legend>The page</legend>
-            <div class="bn-set"><div class="bn-prev" id="bn-prev"></div>
-              <div><input type="file" id="bn-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-                <button type="button" class="small" id="bn-up">Upload a picture…</button>
-                <button type="button" class="small" id="bn-del" hidden>Remove it</button>
-                <p class="mut small" id="bn-msg"></p></div></div>
-            <small>over the top of the page (unfolded, the visitor can fold it away) and behind the sign-in: PNG, JPEG, WebP or
-              GIF, 4 MB at most — it takes effect at once; without one, IonoSpotter's block diagram</small>
-            <label class="wide">Words over it <textarea name="page.banner_text" rows="3" maxlength="600" placeholder="e.g. OK1HRA's spotter&#10;a 40 m vertical and a loop, JO70"></textarea>
-              <small>for everyone, the sign-in too; 600 characters at most, lines kept — the first line a title, the lines after it smaller</small></label>
-          </fieldset>
           <fieldset>
             <legend>Visitors</legend>
             <label class="check"><input type="checkbox" name="visitors.login" data-default="true"> visitors from outside sign in with their callsign</label>
             <label class="wide">Free from <input name="visitors.free_from" placeholder="the private networks" spellcheck="false">
-              <small>the addresses or networks (a.b.c.d/n, comma separated) that see the page without signing in; empty = the private networks (10/8, 172.16/12, 192.168/16, loopback, link-local). Through a proxy everyone signs in. The visits are in the Log tab.</small></label>
+              <small>The addresses or networks that see the page without signing in (a.b.c.d/n, comma separated). Empty =
+              the private networks (10/8, 172.16/12, 192.168/16, loopback, link-local). Through a proxy everyone signs in.
+              The visits are in the Log tab.</small></label>
           </fieldset>
           <fieldset>
             <legend>Access</legend>
             <label class="check"><input type="checkbox" name="access.enabled" data-tile data-default="true"> limit the visitors from outside</label>
-            <small>How many windows of this page visitors from outside may hold at once — the manager and the addresses
-              in Free from are never counted. A visitor turned away sees why, and the page tries again by itself.</small>
+            <small>How many windows of this page visitors from outside may hold at once. The manager and the addresses
+              in Free from are never counted; a visitor turned away sees why, and the page tries again by itself.</small>
             <label>From one address <input name="access.per_ip" inputmode="numeric" placeholder="1">
               <small>windows (web page and waterfall stream) from one address; 0 = no limit</small></label>
             <label>Visitors in all <input name="access.users" inputmode="numeric" placeholder="20">
@@ -793,7 +798,7 @@
             <div class="speed">
               <button type="button" class="small" id="speed-run">Measure the connection</button>
               <span id="speed-state"></span>
-              <small>About 25 s: the download, then the upload of this PC, with
+              <small>Measures this PC's download and upload in about 25 s, with
                 <a href="https://www.measurementlab.net/" target="_blank" rel="noopener">M-Lab</a>'s ndt7 at its nearest
                 server. The upload is what the visitors share: a window with the waterfall and the sound takes about
                 0.4 Mbit/s, so Visitors in all becomes what three quarters of the upload carries (and From one address
@@ -801,16 +806,6 @@
                 address with it.</small>
             </div>
           </fieldset>
-        </div>
-        <details class="adv more" id="lan">
-          <summary>Spotters on the LAN</summary>
-          <p class="mut note">Other ionospotter instances answer a broadcast (UDP 8075). This one is
-            <b id="lan-self"></b>. <button type="button" class="small" id="lan-find">Search</button> <span id="lan-msg" class="mut"></span></p>
-          <div class="wrap"><table class="grid" id="lan-list"></table></div>
-        </details>
-      </div>
-      <div class="set-pane" data-pane="system" role="tabpanel" hidden>
-        <div class="set-grid">
           <fieldset class="mgr-set">
             <legend>Manager</legend>
             <input type="text" class="pw-user" autocomplete="username" value="manager" tabindex="-1" aria-hidden="true">
@@ -821,9 +816,14 @@
             <div class="mgr-row"><button type="button" id="mgr-change">Change the password</button>
               <button type="button" id="mgr-out" title="this browser signs out; Settings and Log need the password again">Sign out</button></div>
             <p class="small" id="mgr-chg-msg" role="status"></p>
-            <small class="note-s">Not part of Save: the password changes at once. It is kept hashed (scrypt) in the state
-              directory's manager.pw; <code>ionospotter --set-password</code> sets it on the machine.</small>
+            <small class="note-s">The manager's password opens Settings and Log; it changes at once, it is not part of
+              Save. It is kept hashed (scrypt) in the state directory's manager.pw; <code>ionospotter --set-password</code>
+              sets it on the machine.</small>
           </fieldset>
+        </div>
+      </div>
+      <div class="set-pane" data-pane="system" role="tabpanel" hidden>
+        <div class="set-grid">
           <fieldset>
             <legend>CPU</legend>
             <label>Turbo <select name="cpu.turbo"><option value="">left as it is</option><option value="on">on</option>
@@ -832,8 +832,8 @@
             <label>Top frequency <input name="cpu.max_mhz" inputmode="numeric" placeholder="left as it is" size="8">
               <small id="cpu-range">MHz; 0 = the CPU's own top; empty = left as it is</small></label>
             <div class="cpu-state" id="cpu-state"></div>
-            <small class="note-s">IonoSpotter sets them at its start (so: Save) and leaves them so when it stops — they are
-              the machine's settings. The switches are the kernel's (intel_pstate's no_turbo, else cpufreq's boost; each
+            <small class="note-s">The CPU's turbo and top frequency, set by IonoSpotter at its start (so: Save) and left so
+              when it stops — they are the machine's settings. The switches are the kernel's (intel_pstate's no_turbo, else cpufreq's boost; each
               cpufreq policy's scaling_max_freq) and belong to root: once, as root, a systemd-tmpfiles rule lets this
               user write them at every boot — the command is below when it is still needed (--install-service offers it
               too).</small>
@@ -850,16 +850,20 @@
             <label>Test every min <input name="thermal.probe_every_min" inputmode="numeric" placeholder="30">
               <small>a band paused this long is tested in place of the band with the fewest spots; 0 = never (10 at least)</small></label>
             <label>Test for min <input name="thermal.probe_min" inputmode="numeric" placeholder="5">
-              <small>with more spots a minute than that band had (2 at least) the two change places, else each goes back</small></label>
+              <small>with more spots per minute than that band had (2 at least) the two change places, else each goes back</small></label>
             <label>Red Pitaya FPGA °C <input name="thermal.fpga_limit_c" inputmode="decimal" placeholder="82">
-              <small>the same guard on the board's FPGA (its agent's reading) — on IonoSpotter's own bitstream only, where a paused band's slots go off and the board cools; on Pavel Demin's original a pause would not cool it, so there it is off. On whether the box above is ticked or not. The Zynq is specified to 85 °C; empty = 82, 0 = off</small></label>
-            <small class="note-s">Over the limit now and for 3 of the last 5 min (a dip under it does not start the count again): the band with the fewest spots in the last 30 min stops decoding (CW and RTTY); still hot 10 min later, the next — one band always stays. A paused band has no spots, so it is tested now and then: a band that opened takes the place of the quietest. The drop each pause brought is shown on Status.</small>
+              <small>The same guard on the board's FPGA (its agent's reading); empty = 82, 0 = off. It works on IonoSpotter's
+              own bitstream only, where a paused band's slots go off and the board cools; on Pavel Demin's original a pause
+              would not cool it, so there it is off. On whether the box above is ticked or not. The Zynq is specified to
+              85 °C.</small></label>
+            <small class="note-s">Pauses the band with the fewest spots while the CPU stays over the limit, so the PC cools. Over the limit now and for 3 of the last 5 min (a dip under it does not start the count again): the band with the fewest spots in the last 30 min stops decoding (CW and RTTY); still hot 10 min later, the next — one band always stays. A paused band has no spots, so it is tested now and then: a band that opened takes the place of the quietest. The drop each pause brought is shown on Status.</small>
           </fieldset>
           <fieldset class="adv">
             <legend>Closed bands</legend>
             <label class="check"><input type="checkbox" name="idle.enabled"> park a band that spots nothing</label>
             <label>After min <input name="idle.after_min" inputmode="numeric" placeholder="60">
-              <small>a band that decodes without a single CW or RTTY spot this long is parked — off, and on IonoSpotter's own bitstream its slots too, so it costs neither this PC nor the Red Pitaya (10 at least)</small></label>
+              <small>A band that decodes without a single CW or RTTY spot this long is parked (10 at least). Parked = off,
+              and on IonoSpotter's own bitstream its slots too, so it costs neither this PC nor the Red Pitaya.</small></label>
             <label>Test every min <input name="idle.probe_every_min" inputmode="numeric" placeholder="30">
               <small>a parked band is switched on for a test this often (10 at least)</small></label>
             <label>Test for min <input name="idle.probe_min" inputmode="numeric" placeholder="5">
@@ -883,13 +887,13 @@
             <label class="adv">Lowest angle ° <input name="voacap.min_angle" inputmode="decimal" placeholder="3">
               <small>the lowest take-off angle the antennas radiate at</small></label>
             <label class="adv">CW needs SNR dB <input name="voacap.req_snr" inputmode="decimal" placeholder="24">
-              <small>in 1 Hz: 24 dB-Hz is a CW signal about −3 dB in 500 Hz — what a skimmer still copies</small></label>
+              <small>in 1 Hz: 24 dB-Hz is a CW signal about −3 dB in 500 Hz — what a spotter still copies</small></label>
             <label class="adv">Sunspot number <input name="voacap.ssn" inputmode="decimal" placeholder="NOAA">
               <small>empty = NOAA SWPC's predicted smoothed SSN for the month (fetched once a month; without the internet the one built into this release)</small></label>
-            <small class="note-s">VOACAP (NTIA/ITS, the Voice of America's program) predicts how reliably a CW signal from each DXCC reaches this
-              station, hour by hour, for a median day of the month — on Status the map's VOACAP layer and, after a call in the DX
-              cluster, its DXCC's day. It needs the system's voacapl (<code>sudo apt install voacapl</code>) and the station's
-              locator; it runs once a day, about 5 s.</small>
+            <small class="note-s">Predicts how reliably a CW signal from each DXCC reaches this station, hour by hour, for
+              a median day of the month. On Status it is the map's VOACAP layer and, after a call in the DX cluster, its
+              DXCC's day. VOACAP is NTIA/ITS's program (the Voice of America's); it needs the system's voacapl
+              (<code>sudo apt install voacapl</code>) and the station's locator, and runs once a day, about 5 s.</small>
           </fieldset>
           <fieldset>
             <legend>Updates</legend>
@@ -902,13 +906,74 @@
               <small>0–23: a newer release is downloaded and checked at once, swapped in and restarted into at this hour — a few seconds without spots</small></label>
             <div id="upd" class="upd"></div>
             <small class="note-s">A new version is checked against the sha256 GitHub publishes for it and run once on this
-              config before it replaces the running AppImage; the old file stays beside it as <code>….AppImage.prev</code>
+              config before it replaces the running AppImage. The old file stays beside it as <code>….AppImage.prev</code>
               (<i>Back to</i> puts it back). A version that crashes three times right after the update goes back by
               itself (under the systemd service). Only a release AppImage replaces itself — a development build, or a
               program from a build tree, only reports. Name the file without a version
               (<code>ionospotter-x86_64.AppImage</code>): it keeps its name across updates.</small>
           </fieldset>
+          <fieldset class="adv">
+            <legend>Recording raw IQ</legend>
+            <label class="check"><input type="checkbox" name="record.enabled"> record the bands' raw IQ to disk</label>
+            <small class="note-s">Records the bands named below, from Save (the restart) or from the start time. One
+              file per UTC hour: <code>YYYYMMDD-&lt;band&gt;-HHMMZ.cf32</code> with a <code>.meta</code> beside it (a band on
+              both antennas: a <code>-b</code> file for antenna B too). Each Save restarts IonoSpotter, and with it the
+              recording.</small>
+            <div class="set-grid">
+              <label>Bands <input name="record.bands" placeholder="20m, 40m"><small>names from Bands &amp; modes, comma separated</small></label>
+              <label>Length, minutes <input name="record.minutes" inputmode="decimal" placeholder="10"><small>of the whole
+                recording, over its hourly files (1440 = a day); then it stops</small></label>
+              <label>Directory <input name="record.dir" placeholder="/var/tmp/ionospotter-iq"><small>a 96 kHz band takes
+                ~2.8 GB per hour</small></label>
+              <label>Start (UTC) <input name="record.start_utc" placeholder="HH:MM"><small>empty = at once; a time
+                already past today = tomorrow</small></label>
+            </div>
+          </fieldset>
+          <fieldset class="adv">
+            <legend>Data for development</legend>
+            <label class="check"><input type="checkbox" name="datalog.enabled"> keep what the decoders saw and decided</label>
+            <small class="note-s">Keeps, for analysis later, what the decoders worked with — beside the IQ or without it.
+              Each start makes a directory <code>YYYYMMDD-HHMMSSZ</code> with the metadata (the config, the status once a
+              minute), the CW v4 and DeepRTTY words and the evidence extractor's decisions, the text extractors' input,
+              the raw decodes, every spot sent and the RBN's own telnet feed — each line written at once. Nothing is
+              deleted: the words take a few GB per day on busy bands.</small>
+            <div class="set-grid">
+              <label>Directory <input name="datalog.dir" placeholder="/var/tmp/ionospotter-data"></label>
+              <label>What <input name="datalog.what" placeholder="everything" spellcheck="false"><small>meta, words, trace,
+                tap, decodes, spots, rbn — comma separated; empty = all</small></label>
+              <label class="wide">The RBN's feed <input name="datalog.rbn" placeholder="telnet.reversebeacon.net:7000" spellcheck="false">
+                <small>host:port, comma separated (7001: the RBN's FT8/FT4 feed); logged in under Station → Call</small></label>
+            </div>
+          </fieldset>
+          <fieldset class="adv">
+            <legend>Other spotters: workers and peers</legend>
+            <label class="check"><input type="checkbox" name="hub.enabled" data-default="true"> a hub: other PCs (workers) decode bands of this radio</label>
+            <label>Name on the LAN <input name="hub.name" placeholder="host name">
+              <small>how other spotters list this one (Spotters on the LAN, below); a worker asks its hub for bands under it</small></label>
+            <label>Hub port <input name="hub.port" inputmode="numeric" placeholder="7380">
+              <small>workers connect here for the bands Bands &amp; modes → decoded by names after them</small></label>
+            <label class="check"><input type="checkbox" name="peers.enabled"> take the spots of other spotters' feeds</label>
+            <label class="wide">Their feeds <input name="peers.hosts" placeholder="192.168.1.30, pc2:7300">
+              <small>Telnet feeds of other spotters (ours or CW Skimmer Server), host or host:port. Their CQ spots go out
+              on this feed and to the RBN under this call, duplicates dropped — fine for spotters on this station's
+              antennas, not for someone else's.</small></label>
+          </fieldset>
+          <fieldset class="adv">
+            <legend>Web port and console</legend>
+            <label>Web port <input name="status.http_port" inputmode="numeric" placeholder="8074">
+              <small>the port of this web page (http://this-pc:8074); after Save the page moves to the new one</small></label>
+            <label class="check"><input type="checkbox" name="status.console" data-default="true"> a status line on the terminal</label>
+            <label>Every <input name="status.console_s" inputmode="numeric" placeholder="10">
+              <small>seconds — only when IonoSpotter is started by hand in a terminal (the bands, spots, CPU); as a
+              service it is never printed (the log: Log tab, journalctl)</small></label>
+          </fieldset>
         </div>
+        <details class="adv more" id="lan">
+          <summary>Spotters on the LAN</summary>
+          <p class="mut note">Other IonoSpotters answer a broadcast (UDP 8075). This one is
+            <b id="lan-self"></b>. <button type="button" class="small" id="lan-find">Search</button> <span id="lan-msg" class="mut"></span></p>
+          <div class="wrap"><table class="grid" id="lan-list"></table></div>
+        </details>
         <details class="more adv">
           <summary>Not editable here — set in the config file or by a start switch</summary>
           <dl class="kv" id="set-ro"></dl>
@@ -953,7 +1018,16 @@
     <span class="ab-ver mut" id="wz-step-n"></span>
     <button type="button" class="ab-close" id="wz-close" title="close — nothing changes" aria-label="close">×</button></div>
   <div class="ab-body" id="wz-body">
-    <section class="wz-step" data-step="radio">
+    <section class="wz-step" data-step="station">
+      <h3>Your station</h3>
+      <label class="wz-f">Call <input id="wz-call" class="upper" placeholder="YOURCALL" autocapitalize="characters">
+        <small>the spots go out under it (the telnet feed, the RBN, PSK Reporter, WSPRnet)</small></label>
+      <label class="wz-f">Locator <input id="wz-loc" class="upper" maxlength="6" placeholder="JN79" autocapitalize="characters">
+        <small>the centre of the map, the distances; its first 4 characters go to PSK Reporter and WSPRnet, and give sunrise and sunset for the schedules</small></label>
+      <p class="mut small">A few questions follow — the receiver, the antennas, the bands and what to decode. Nothing changes
+        until the last step, and every answer can be changed in Settings later.</p>
+    </section>
+    <section class="wz-step" data-step="radio" hidden>
       <h3>Where does the signal come from?</h3>
       <label class="wz-opt"><input type="radio" name="wz-src" value="hpsdr-p1" checked> <b>A Red Pitaya</b> on this network
         <small>the SDR this spotter runs on (STEMlab 122.88-16 SDR with Pavel Demin's image)</small></label>
@@ -973,9 +1047,12 @@
         <label class="wz-f" id="wz-n2-l">IN2 is <input id="wz-n2" maxlength="24" placeholder="e.g. RX loop"></label></div>
       <div id="wz-phase-q">
         <h3>Combine the two antennas on each band (phasing)?</h3>
-        <label class="wz-opt"><input type="radio" name="wz-ph" value="1" checked> <b>Yes</b> — weak stations come up, noise and interference that differ between
-          the antennas are cancelled, channel by channel <small>each band then takes two receivers (one per antenna)</small></label>
-        <label class="wz-opt"><input type="radio" name="wz-ph" value="0"> <b>No</b> — each band listens to one antenna <small>you pick which one per band later (Bands → input)</small></label>
+        <label class="wz-opt"><input type="radio" name="wz-ph" value="1" checked> <b>Yes</b> <span class="rec">recommended</span> — each station is taken
+          from both antennas in the proportion they hear it: up to +3 dB on a station both hear alike, more against a
+          steady interferer; a station that combining measures worse for stays on its better antenna. Statistics → Phasing
+          says after a week whether it pays on each band
+          <small>the cost: a second receiver per band and about twice that band's CPU</small></label>
+        <label class="wz-opt"><input type="radio" name="wz-ph" value="0"> <b>No</b> — each band listens to one antenna <small>you pick which one per band later (Bands &amp; modes → antenna)</small></label>
       </div>
     </section>
     <section class="wz-step" data-step="share" hidden>
@@ -987,13 +1064,13 @@
     </section>
     <section class="wz-step" data-step="stream" hidden>
       <h3>Which receiver on the Red Pitaya?</h3>
-      <label class="wz-opt"><input type="radio" name="wz-stream" value="p1" checked> <b>Pavel Demin's original</b> (HPSDR Protocol 1)
+      <label class="wz-opt"><input type="radio" name="wz-stream" value="p1" checked> <b>Pavel Demin's original</b> (HPSDR Protocol 1) <span class="rec" id="wz-rec-p1">recommended</span>
         <small>nothing to install — the Red Pitaya as it comes; 8 receivers on each of its two IPs (16; at 384 kHz 4 each), one width for
           every band; another program can take the second IP</small></label>
-      <label class="wz-opt" id="wz-skrs-l"><input type="radio" name="wz-stream" value="skrs"> <b>IonoSpotter's own bitstream</b>
+      <label class="wz-opt" id="wz-skrs-l"><input type="radio" name="wz-stream" value="skrs"> <b>IonoSpotter's own bitstream</b> <span class="rec" id="wz-rec-skrs" hidden>recommended</span>
         <small>24 receivers ("slots"), each band its own width (48–384 kHz) and either antenna; a band IonoSpotter does not use now
           costs the board nothing; the ADC's levels and clipping in Statistics. It has to be installed on the board once: the guide does it at its end (the root password once, never kept);
-          <i>Uninstall</i> in Settings → Red Pitaya puts Pavel Demin's back</small></label>
+          <i>Uninstall</i> in Settings → Receiver puts Pavel Demin's back</small></label>
       <p class="mut small" id="wz-stream-note"></p>
     </section>
     <section class="wz-step" data-step="bands" hidden>
@@ -1001,14 +1078,14 @@
       <div class="wz-bands" id="wz-bands"></div>
       <div id="wz-skw-q" hidden>
         <h3>The width of each band</h3>
-        <label class="wz-opt"><input type="radio" name="wz-skw" value="fit" checked> <b>Each band as wide as its CW and digital part</b>
+        <label class="wz-opt"><input type="radio" name="wz-skw" value="fit" checked> <b>Each band as wide as its CW and digital part</b> <span class="rec">recommended</span>
           <small>160, 17 and 12 m 48 kHz · 40 and 30 m 96 kHz · 80, 20 and 15 m 192 kHz · 10 and 6 m 384 kHz — the whole CW and digital
             segment, no more CPU than it needs</small></label>
         <label class="wz-opt"><input type="radio" name="wz-skw" value="one"> <b>One width for every band</b> <small>as below</small></label>
       </div>
       <div id="wz-rate-q">
         <h3>How wide on each band?</h3>
-        <div class="wz-row"><label class="wz-opt"><input type="radio" name="wz-rate" value="96000" checked> <b>96 kHz</b> <small>the CW and digital part of a band — the usual</small></label>
+        <div class="wz-row"><label class="wz-opt"><input type="radio" name="wz-rate" value="96000" checked> <b>96 kHz</b> <span class="rec">recommended</span> <small>the CW and digital part of a band — the usual</small></label>
           <label class="wz-opt"><input type="radio" name="wz-rate" value="192000"> <b>192 kHz</b> <small>more of the band; twice the CPU</small></label></div>
       </div>
       <div class="wz-cap" id="wz-cap"></div>
@@ -1017,16 +1094,9 @@
       <h3>What to decode on them?</h3>
       <div class="wz-modes" id="wz-modes"></div>
       <h3>CW decoder</h3>
-      <label class="wz-opt"><input type="radio" name="wz-eng" value="v3"> <b>v3.1</b> — classical, light on the CPU</label>
-      <label class="wz-opt"><input type="radio" name="wz-eng" value="v4" checked> <b>v4.1 DeepCW</b> — a neural network: 3–5 dB deeper, far better in fading, about 3× the CPU of v3</label>
+      <label class="wz-opt"><input type="radio" name="wz-eng" value="v4" checked> <b>v4.1 DeepCW</b> <span class="rec">recommended</span> — a neural network: 3–5 dB deeper, far better in fading, about 3× the CPU of v3</label>
+      <label class="wz-opt"><input type="radio" name="wz-eng" value="v3"> <b>v3.1</b> — classical, light on the CPU <small>for a small or hot PC</small></label>
       <div class="wz-cap" id="wz-cpu"></div>
-    </section>
-    <section class="wz-step" data-step="station" hidden>
-      <h3>Your station</h3>
-      <label class="wz-f">Call <input id="wz-call" class="upper" placeholder="YOURCALL" autocapitalize="characters">
-        <small>the spots go out under it (the telnet feed, the RBN, PSK Reporter, WSPRnet)</small></label>
-      <label class="wz-f">Locator <input id="wz-loc" class="upper" maxlength="6" placeholder="JN79" autocapitalize="characters">
-        <small>the centre of the map, the distances; its first 4 characters go to PSK Reporter and WSPRnet, and give sunrise and sunset for the schedules</small></label>
     </section>
     <section class="wz-step" data-step="plan" hidden>
       <h3>The plan</h3>
@@ -1035,17 +1105,31 @@
       <div id="wz-fpga" class="wz-fpga" hidden>
         <p id="wz-fpga-what"></p>
         <label class="wz-opt"><input type="checkbox" id="wz-fpga-do" checked> <b>Install it now</b>
-          <small>the decoder agent with that bitstream, in place of Pavel Demin's servers (his start.sh is kept, Uninstall puts
-          it back); the streams stop for a moment. Settings → Red Pitaya shows how it goes — then Save and restart.</small></label>
+          <small>IonoSpotter's agent with that bitstream, in place of Pavel Demin's servers (his start.sh is kept, Uninstall puts
+          it back); the streams stop for a moment. Settings → Receiver shows how it goes; <b>Save and start</b> waits for it.</small></label>
         <label id="wz-fpga-pw-l">The board's root password <input type="password" id="wz-fpga-pw" value="changeme" autocomplete="new-password">
-          <small>sent once to put the decoder's key on the board, never kept; Pavel Demin's image comes with changeme</small></label>
+          <small>sent once to put IonoSpotter's key on the board, never kept; Pavel Demin's image comes with changeme</small></label>
       </div>
-      <p class="mut">"Put it in the settings" fills the tabs in — nothing is saved yet. Look them over (Bands has the details),
-        then <b>Save and restart</b>.</p>
+      <p class="mut"><b>Save and start</b> fills the settings in, shows what changes and — once you confirm — saves and
+        restarts IonoSpotter with them. <b>Review first</b> only fills the tabs in: nothing is saved until you press
+        Save and restart yourself.</p>
     </section>
   </div>
   <div class="wz-foot"><button type="button" id="wz-back" class="small">Back</button>
-    <button type="button" id="wz-next" class="small primary">Next</button></div>
+    <span class="wz-foot-r"><button type="button" id="wz-review" class="small" hidden title="fill the tabs in and look them over — nothing is saved yet">Put it in the settings — review first</button>
+    <button type="button" id="wz-next" class="small primary">Next</button></span></div>
+</dialog>
+<!-- Save and restart: what will change, before it does (2026-12-05) -->
+<dialog id="save-sum" class="about save-sum" aria-labelledby="ss-title">
+  <div class="ab-head"><span id="ss-title" class="ab-title">Save and restart</span>
+    <button type="button" class="ab-close" id="ss-close" title="back — nothing is saved" aria-label="back">×</button></div>
+  <div class="ab-body">
+    <p id="ss-lead"></p>
+    <ul id="ss-list" class="ss-list"></ul>
+    <p class="mut" id="ss-note">IonoSpotter restarts — reception pauses for a few seconds.</p>
+  </div>
+  <div class="wz-foot"><button type="button" id="ss-back" class="small">Back</button>
+    <button type="button" id="ss-go" class="small primary">Save and restart</button></div>
 </dialog>
 <dialog id="mgr" class="about mgr" aria-labelledby="mgr-title">
   <div class="ab-head"><span id="mgr-title" class="ab-title">Manager</span>
@@ -1078,21 +1162,8 @@
     </form>
   </div>
 </dialog>
-<!-- two tips for a newcomer, once a browser (Dan, 2026-12-04): the eye filters, the speaker listens -->
-<dialog id="hints" class="about hints" aria-labelledby="hints-title">
-  <div class="ab-head"><span id="hints-title" class="ab-title">Two tips to start</span>
-    <button type="button" class="ab-close" id="hints-close" title="close" aria-label="close">×</button></div>
-  <div class="ab-body">
-    <div class="hint"><span class="hint-ico" id="hint-eye"></span><div><b>The eye filters.</b> Click an eye beside a
-      mode, a band or a continent: <i>OFF</i> leaves it out, <i>ONLY</i> keeps it alone, <i>ALL</i> brings everything
-      back. The map, the bands, the heat map and the DX cluster all follow one filter.</div></div>
-    <div class="hint"><span class="hint-ico" id="hint-spk"></span><div><b>The speaker listens.</b> The speaker beside a
-      spot in the DX cluster opens the waterfall and plays that spot's frequency — CW and RTTY are decoded in the
-      browser too.</div></div>
-    <div class="hint-btns"><button type="button" id="hints-tour">The guided tour</button>
-      <button type="button" class="primary" id="hints-ok">Got it</button></div>
-  </div>
-</dialog>
+<!-- the two tips for a newcomer (the eye filters, the speaker listens) are callouts at the eye and the speaker
+     themselves since 2026-12-05 — built by app.js (COACH), no dialog here -->
 <!-- a click on the logo or the call: the sign-in's card, the logo whole, the tip's words (Dan, 2026-12-04) -->
 <dialog id="brand-card" class="brand-card" aria-label="IonoSpotter" autofocus>
   <img class="signin-logo" src="logo/ionospotter-logo-dark.svg" alt="IonoSpotter" width="317" height="64">
@@ -1158,7 +1229,7 @@
         <code>sdr_receiver_hpsdr</code> by <b>Pavel Demin</b> — the Red Pitaya's stock receiver bitstream and its Protocol 1 servers (MIT)</dd>
       <dt>IonoSpotter's own bitstream</dt><dd>our modification of Pavel Demin's receiver: 24 slots, each its own input, frequency and rate,
         a DMA ring with a hardware index in every word, ADC peaks and clips — built on <b>Pavel Demin</b>'s red-pitaya-notes cores and
-        build (MIT), by <b>Dan OK1HRA</b> (GPL-3.0); the decoder agent on the board replaces his servers</dd>
+        build (MIT), by <b>Dan OK1HRA</b> (GPL-3.0); the agent on the board replaces his servers</dd>
     </dl>
     <p class="ab-dev">Developed by <b>Dan OK1HRA</b> with the generous support of <b>Vojta OK1IAK</b>.</p>
     <p class="mut">GPL-3.0-or-later ·

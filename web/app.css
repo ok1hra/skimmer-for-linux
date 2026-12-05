@@ -190,6 +190,15 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 .warnbox { border: 1px solid var(--warn); border-left-width: 4px; padding: 8px 12px; margin: 12px 18px;
            background: #1d1708; }
 .warnbox code { font-family: var(--mono); font-size: 13px; color: var(--warn); }
+/* one sentence of what the page is, a visitor's first look (index.html #whatis): a slim line, × for good */
+.whatis { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; padding: 6px 18px;
+          background: var(--panel); border-bottom: 1px solid var(--ln); font-size: 14px; color: var(--fg); }
+.whatis b { color: var(--hot); }
+.whatis #whatis-text { flex: 1 1 28em; min-width: 0; }
+.whatis-more, .whatis-x { font: inherit; border: 0; background: transparent; cursor: pointer; padding: 0; }
+.whatis-more { color: var(--cq); font-size: 13px; text-decoration: underline; }
+.whatis-x { color: var(--mut); font-size: 19px; line-height: 1; padding: 0 4px; }
+.whatis-x:hover { color: var(--bad); }
 
 /* ---- segmented switches and chips ---- */
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; }
@@ -335,6 +344,16 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 .ladder .lg.x svg { color: var(--faint); }
 .ladder .lad-clear { margin: 0 0 0 6px; padding: 1px 8px; font-size: 11px; line-height: 1.3; }
 .ladder .lad-clear:disabled { opacity: .35; cursor: default; }
+/* what is filtered now, in words, under the legend (Dan, 2026-12-05): a chip a
+   restriction with its ×, "clear all" at their end; no row while nothing is */
+.ladder .lad-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; padding: 3px 0 4px;
+  text-transform: none; letter-spacing: .02em; cursor: default; }
+.ladder .lad-chips .lc-h { color: var(--warn); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; margin-right: 2px; }
+.ladder .fchip { display: inline-flex; align-items: center; gap: 1px; padding: 0 2px 0 7px; font-size: 12px; line-height: 1.5;
+  color: var(--fg); border: 1px solid var(--warn); border-radius: 10px; background: #1d1708; white-space: nowrap; cursor: help; }
+.ladder .fchip button { font: inherit; font-size: 14px; line-height: 1; border: 0; background: transparent; color: var(--warn);
+  cursor: pointer; padding: 0 4px; }
+.ladder .fchip button:hover { color: var(--fg); }
 /* the map's age: 5, 10, 15 or 30 min, in the heading */
 .age-seg { vertical-align: 2px; gap: 2px; margin: 0 2px; }
 .age-seg button { font-size: 12px; padding: 1px 6px; letter-spacing: .04em; }
@@ -454,7 +473,7 @@ table.dxc { border-collapse: collapse; width: 100%; background: var(--well); fon
 .cpu-state code { display: block; margin: 4px 0; padding: 6px 8px; background: var(--deep); border: 1px solid var(--ln2);
   font: 12px var(--mono), monospace; white-space: pre-wrap; word-break: break-all; color: var(--fg); user-select: all; }
 .cpu-state button { font: inherit; font-size: 12px; padding: 1px 8px; border: 1px solid var(--ln2); background: none; color: var(--fg); cursor: pointer; }
-/* Settings → Feed: where each mode goes (a column a destination) */
+/* Settings → Spots out: where each mode goes (one column per destination) */
 .routes-fs { grid-column: 1 / -1; }
 .routes-wrap { overflow-x: auto; }
 .routes { border-collapse: collapse; font-size: 13px; }
@@ -487,12 +506,23 @@ legend { font-weight: 700; padding: 0 6px; font-size: 12px; letter-spacing: .14e
 .set-tabs button.err::after { background: var(--bad); }
 .set-pane .set-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .ant-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 420px)); gap: 0 18px; }
-/* a long explanation under a fieldset: folded (app.js), so a tab fits a page */
-#settings details.note-d { margin: 6px 0 0; font-size: 12px; color: var(--faint); }
-#settings details.note-d > summary { cursor: pointer; color: var(--mut); letter-spacing: .06em; list-style: none; }
-#settings details.note-d > summary::before { content: '▸ '; }
-#settings details.note-d[open] > summary::before { content: '▾ '; }
-#settings details.note-d > small.note-s { margin-top: 4px; }
+/* a note under a field or a tile: its first sentence in sight, the rest under "(i) more" (app.js noteFold);
+   the i in its circle is drawn here — a symbol font may not be there */
+#settings a.note-more::before { content: 'i'; display: inline-block; width: 1.2em; height: 1.2em; line-height: 1.15em; margin-right: .35em;
+  text-align: center; font-size: .82em; font-weight: 700; font-style: normal; letter-spacing: 0; border: 1px solid currentColor; border-radius: 50%; }
+#settings a.note-more { margin-left: 3px; color: var(--mut); text-decoration: none; white-space: nowrap; letter-spacing: .04em; }
+#settings a.note-more:hover, #settings a.note-more:focus-visible { color: var(--hot); }
+#settings a.note-more[aria-expanded=true] { margin-right: 3px; }
+/* a link from one part of the settings to another (the matrix, the routes) */
+#settings a.set-link { white-space: nowrap; }
+/* a tab with two groups of tiles: each group's heading */
+.set-h { margin: 6px 0 8px; font-size: 12px; font-weight: 400; letter-spacing: .14em; text-transform: uppercase; color: var(--mut); }
+/* Decoders → FT8 / JS8 / WSPR: where each decodes now, for everyone; under it how it runs */
+.dig-now { margin: 2px 0 6px; font-size: 13px; line-height: 1.4; color: var(--fg); }
+.dig-now .dig-run { display: block; margin-top: 2px; font-size: 12px; color: var(--mut); }
+/* Bands & modes: how two antennas combine, under the table while a band is on both */
+#settings label.phase-mode { max-width: 660px; margin: 10px 0 4px; padding: 8px 10px; border: 1px solid var(--ln); background: var(--deep); }
+#settings label.phase-mode select { max-width: 100%; }
 #settings .actions { position: sticky; bottom: 0; z-index: 2; background: var(--bg); margin: 0; padding: 10px 0 12px;
   border-top: 1px solid var(--ln); }
 #settings label { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; font-size: 12px; color: var(--mut);
@@ -644,7 +674,7 @@ td.bad, .bad { color: var(--bad); } .ok { color: var(--ok); }
 .filter-row.mycall input:not([type=checkbox]) { width: 2.6em; text-align: center; }
 
 /* ---- waterfall ---- */
-#tab-waterfall { padding: 8px 18px 0; }
+#tab-waterfall { padding: 8px 18px 0; position: relative; }
 .wf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 6px 0 8px; font-size: 12px;
           letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
 .wf-bar label { display: inline-flex; align-items: center; gap: 6px; }
@@ -876,13 +906,52 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .jtty-rx .jtty-tok:hover { text-decoration: underline; }
 .jtty-rx .jtty-tok.hl { color: var(--jtty); font-weight: 700; }
 .jtty-rx .jtty-rx-empty { color: var(--muted); font: 12px RC, sans-serif; padding-top: 6px; }
-.wf-bar .wf-phase-ctl { display: inline-flex; gap: 4px; align-items: center; }
+.wf-bar .wf-phase-ctl { display: inline-flex; }
 .wf-bar .wf-phase-ctl[hidden] { display: none; }
 .wf-bar .wf-phase-ant { font-size: 12px; color: #ffd24a; text-transform: none; letter-spacing: .02em; white-space: nowrap; max-width: 22em; overflow: hidden; text-overflow: ellipsis; }
 .wf-bar .wf-phase { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: #ffd24a;
   border-color: rgba(255,210,74,.5); min-width: 52px; }
 .wf-bar .wf-phase:hover:not(:disabled) { color: var(--fg); background: rgba(255,210,74,.2); }
 .wf-bar .wf-phase.on { color: var(--hot-ink); background: #ffd24a; border-color: #ffd24a; }
+/* Φ as a number: what combining gives over the better antenna, measured */
+.wf-bar .wf-phase { text-transform: none; font-variant-numeric: tabular-nums; }
+.wf-bar .wf-phase.good { color: var(--hot-ink); background: var(--ok); border-color: var(--ok); }
+.wf-bar .wf-phase.bad { color: #fff; background: #b3262b; border-color: var(--bad); }
+.wf-bar .wf-phase.flat { color: var(--fg); border-color: var(--ln2); }
+.wf-bar .wf-phase.warn { color: #1b1203; background: var(--warn); border-color: var(--warn); }
+.wf-bar .wf-phase.off { color: var(--mut); border-color: var(--ln2); }
+.wf-phase .wf-try { margin-left: 5px; font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+  color: #1b1203; background: var(--warn); padding: 0 3px; border-radius: 2px; }
+.wf-phase .wf-man { margin-left: 5px; font-size: 10px; opacity: .85; }
+/* the monitor: Σ | A | B, this viewer's picture and sound */
+.wf-mon { display: inline-flex; }
+.wf-mon button { font: inherit; font-size: 12px; font-weight: 700; min-width: 24px; padding: 1px 6px; cursor: pointer;
+  background: transparent; color: var(--mut); border: 1px solid var(--ln2); margin-left: -1px; }
+.wf-mon button:first-child { margin-left: 0; }
+.wf-mon button:hover:not(:disabled) { color: var(--fg); }
+.wf-mon button.on { color: var(--hot-ink); background: var(--c, #ffd24a); border-color: var(--c, #ffd24a); position: relative; }
+.wf-mon button:disabled { opacity: .45; cursor: default; }
+.wf-mon-badge { position: absolute; left: 8px; top: 6px; z-index: 5; font-size: 12px; font-weight: 700; padding: 2px 7px;
+  background: #05090ed9; border: 1px solid; pointer-events: none; }
+.wf-mon-badge[hidden] { display: none; }
+/* the bar's groups: what the picture is, what is heard, what decodes here, the antennas */
+.wf-grp { display: inline-flex; flex-direction: column; gap: 1px; padding-left: 14px; border-left: 1px solid var(--ln); }
+.wf-bar > .wf-grp:first-child { padding-left: 0; border-left: 0; }
+.wf-grp[hidden] { display: none; }
+.wf-grp-l { font-size: 9px; letter-spacing: .16em; color: var(--faint); line-height: 1.1; }
+.wf-grp-c { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 26px; }
+.wf-pop-wrap { position: relative; display: inline-flex; }
+.wf-bar .wf-gear { font-size: 17px; padding: 0 5px; letter-spacing: 0; color: var(--fg); }
+.wf-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; min-width: 250px; padding: 10px 12px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 9px; background: var(--panel); border: 1px solid var(--ln2);
+  box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+.wf-pop[hidden] { display: none; }
+/* the first look at the waterfall: what the mouse does */
+.wf-hint { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 6; display: flex; flex-wrap: wrap;
+  align-items: center; justify-content: center; gap: 8px 22px; padding: 12px 18px; background: #05090ee6; border: 1px solid var(--ln2);
+  font-size: 15px; color: var(--mut); max-width: 90%; }
+.wf-hint b { color: var(--fg); }
+.wf-hint[hidden] { display: none; }
 .wf-bar .wf-phase:disabled { cursor: default; opacity: .85; }
 .wf-bar .wf-phase.open { box-shadow: 0 0 0 2px rgba(255,210,74,.55); }
 
@@ -947,7 +1016,7 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .grid th.sort.on { color: var(--fg); }
 .wspr-t td { white-space: nowrap; }
 
-/* Settings → Updates, and the header's note of a newer release (managers) */
+/* Settings → System → Updates, and the header's note of a newer release (managers) */
 .upd { margin-top: 6px; display: grid; gap: 4px; }
 .upd .k { font-size: 12px; color: var(--mut); margin-right: 4px; }
 .upd small { overflow-wrap: anywhere; }
@@ -975,17 +1044,33 @@ b.temp.cool { color: var(--ok); } b.temp.warm { color: var(--warn); } b.temp.hot
 .ab-dev { border-top: 1px solid var(--ln); padding-top: 10px; }
 @media (max-width: 560px) { .ab-list { grid-template-columns: 1fr; } .ab-list dd { margin-bottom: 4px; } }
 
-/* ---- two tips for a newcomer (index.html #hints) ---- */
-.hints { max-width: min(520px, calc(100vw - 32px)); }
-.hint { display: flex; gap: 16px; align-items: center; margin: 12px 0; }
-.hint-ico { flex: none; width: 64px; height: 64px; display: grid; place-items: center; color: var(--hot);
-            border: 1px solid var(--ln2); border-radius: 50%; background: var(--deep); }
-.hint-ico svg { width: 40px; height: 40px; }
-.hint i { color: var(--hot); font-style: normal; font-weight: 700; }
-.hint-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-.hint-btns button { font: inherit; font-size: 13px; letter-spacing: .06em; padding: 6px 14px; cursor: pointer;
-                    color: var(--fg); background: var(--deep); border: 1px solid var(--ln2); }
-.hint-btns button.primary { background: var(--hot); border-color: var(--hot); color: var(--hot-ink); font-weight: 700; }
+/* ---- two tips for a newcomer, each at its place (app.js COACH): a callout
+   under the first band's eye, then under the DX cluster's first speaker, a
+   ring around the thing itself — in the page, under the top bar ---- */
+.coach { position: absolute; z-index: 4; display: flex; gap: 12px; align-items: flex-start; width: max-content;
+         max-width: min(380px, calc(100vw - 16px)); padding: 10px 8px 10px 12px; background: var(--panel); color: var(--fg);
+         border: 1px solid var(--hot); box-shadow: 0 8px 24px rgba(0,0,0,.6); font-size: 14px; line-height: 1.4;
+         letter-spacing: .01em; text-transform: none; }
+.coach::before { content: ''; position: absolute; top: -7px; left: calc(var(--arrow, 30px) - 6px); width: 12px; height: 12px;
+                 background: var(--panel); border-left: 1px solid var(--hot); border-top: 1px solid var(--hot); transform: rotate(45deg); }
+.coach-ico { flex: none; width: 34px; height: 34px; display: grid; place-items: center; color: var(--hot);
+             border: 1px solid var(--ln2); border-radius: 50%; background: var(--deep); }
+.coach-ico svg { width: 22px; height: 22px; }
+.coach-txt { min-width: 0; }
+.coach-txt b { color: var(--hot); }
+.coach-txt i { color: var(--hot); font-style: normal; font-weight: 700; }
+.coach-btns { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.coach-btns .mut { margin-right: auto; font-size: 12px; }
+.coach-btns button { font: inherit; font-size: 13px; letter-spacing: .06em; padding: 3px 12px; cursor: pointer;
+                     color: var(--fg); background: var(--deep); border: 1px solid var(--ln2); }
+.coach-btns button.primary { background: var(--hot); border-color: var(--hot); color: var(--hot-ink); font-weight: 700; }
+.coach-x { flex: none; align-self: flex-start; margin-top: -4px; background: none; border: 0; color: var(--mut);
+           font: 20px/1 RC, sans-serif; cursor: pointer; padding: 0 4px; }
+.coach-x:hover { color: var(--bad); }
+.coach-ring { position: absolute; z-index: 4; border: 2px solid var(--hot); border-radius: 50%; pointer-events: none;
+              box-shadow: 0 0 8px var(--hot); animation: coach-pulse 1.6s ease-in-out infinite; }
+@keyframes coach-pulse { 0%, 100% { opacity: .95; transform: scale(1); } 50% { opacity: .45; transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .coach-ring { animation: none; } }
 
 /* ---- the guided tour (tour.js): the "?" in the menu, the page dimmed and
    blurred around one part, a card with what it is ---- */
@@ -1012,7 +1097,7 @@ nav .tour-q:hover { background: var(--accent); color: var(--hot-ink); }
 .tour-btns .primary { background: var(--accent); color: var(--hot-ink); border-color: var(--accent); font-weight: 700; }
 body.touring { overflow: hidden; }
 
-/* Settings → Red Pitaya: the board's diagram, its state, the buttons */
+/* Settings → Receiver → Red Pitaya: the board's diagram, its state, the buttons */
 .rp-diagram { width: 100%; max-width: 660px; height: auto; display: block; margin: 4px 0 8px; }
 .rp-diagram .box { fill: var(--deep); stroke: var(--ln2); }
 .rp-diagram .box.on { stroke: var(--accent); }
@@ -1034,7 +1119,7 @@ body.touring { overflow: hidden; }
 .rp-ext-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 4px 0; font-size: 13px; }
 .rp-ext-row b { width: 3.5em; }
 #settings.no-rp .rp-only, .no-rp .rp-only { display: none; }
-/* SKRS (the skimmer's own bitstream): a rate a band, no IP B */
+/* SKRS (IonoSpotter's own bitstream): each band its own rate, no IPs */
 .skrs-only { display: none; }
 body.skrs .skrs-only { display: table-cell; }
 body.skrs .p1-only, body.skrs #settings label.p1-only { display: none; }
@@ -1042,23 +1127,70 @@ td.rxl { white-space: nowrap; }
 /* Statistics → Phasing: the coarse waterfall of what phasing gave */
 .phase-ctl { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 4px 0 8px; font-size: 13px; }
 .phase-cv { display: block; width: 100%; image-rendering: pixelated; }
+/* Statistics → Phasing: does it pay, band by band */
+.phase-verdict { margin: 4px 0 10px; }
+.phase-verdict table { width: auto; }
+.phase-verdict td, .phase-verdict th { padding: 3px 10px 3px 0; font-size: 13px; text-align: right; white-space: nowrap; }
+.phase-verdict td.l, .phase-verdict th.l { text-align: left; white-space: normal; }
+.phase-verdict .good { color: var(--ok); } .phase-verdict .bad { color: var(--bad); } .phase-verdict .flat { color: var(--mut); }
+/* Status: the measured gain beside ΦAuto stays as quiet as the mode's name
+   (Dan, 2026-12-04) — only a band that phasing costs says so in colour */
+.ph-mode b { font-weight: 400; } .ph-mode b.bad { color: var(--bad); }
 /* Waterfall → the phasing panel */
 .wf-bar .wf-phase-set { font-size: 13px; padding: 0 6px; }
 .wf-bar .wf-phase-set.on { color: var(--hot-ink); background: #ffd24a; border-color: #ffd24a; }
-.wf-phase-panel { border: 1px solid rgba(255,210,74,.35); background: rgba(255,210,74,.05); padding: 6px 10px; margin: 6px 0;
-  display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+/* the phasing palette: over the waterfall's right side (it takes no room
+   of the picture's), moved by its head */
+.wf-phase-panel { position: absolute; right: 18px; z-index: 30; width: min(470px, calc(100vw - 36px));
+  max-height: min(78vh, 760px); overflow: auto; border: 1px solid rgba(255,210,74,.45); background: #0f1722f2;
+  box-shadow: 0 10px 30px rgba(0,0,0,.55); padding: 0 10px 8px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.wf-phase-panel .pp-head { display: flex; align-items: center; gap: 8px; padding: 6px 0 5px; cursor: move; user-select: none;
+  position: sticky; top: 0; background: #0f1722; border-bottom: 1px solid rgba(255,210,74,.25); color: #ffd24a; touch-action: none; }
+.wf-phase-panel .pp-head .pp-sp { flex: 1; }
+.wf-phase-panel .pp-sec { display: flex; flex-direction: column; gap: 6px; }
+.wf-phase-panel .pp-sec[hidden] { display: none; }
+.wf-phase-panel .pp-sec + .pp-sec, .wf-phase-panel .pp-expert { border-top: 1px solid var(--ln); padding-top: 7px; }
+.pp-try { font-size: 10px; font-weight: 700; letter-spacing: .1em; color: #1b1203; background: var(--warn); padding: 0 5px; border-radius: 2px; }
+.pp-try[hidden] { display: none; }
+.wf-phase-panel .pp-now { font-size: 12px; line-height: 1.4; color: var(--mut); }
+.wf-phase-panel .pp-now b { color: var(--fg); } .wf-phase-panel .pp-now b.warn { color: var(--warn); }
+.wf-phase-panel .pp-line { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mut); }
+.wf-phase-panel .pp-expert summary { cursor: pointer; color: var(--mut); font-size: 12px; }
+.wf-phase-panel .pp-expert[open] summary { margin-bottom: 6px; color: var(--fg); }
+.wf-phase-panel .pp-expert .pp-row + .pp-row { margin-top: 6px; }
+.wf-phase-panel #pp-fixed.on .pp-lbl::after { content: ' ●'; }
+.wf-phase-panel .pp-msg { font-size: 12px; min-height: 1em; }
+.pp-bars { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.pp-bars-h b { font-variant-numeric: tabular-nums; }
+.pp-bar { display: grid; grid-template-columns: 96px 1fr 64px; align-items: center; gap: 8px; }
+.pp-bar-l { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-bar-t { height: 10px; background: var(--well); border: 1px solid var(--ln); }
+.pp-bar-f { display: block; height: 100%; opacity: .85; }
+.pp-bar-v { font-variant-numeric: tabular-nums; white-space: nowrap; width: 64px; text-align: right; }
+.pp-bars-g { color: var(--mut); }
+.pp-g.good { color: var(--ok); } .pp-g.bad { color: var(--bad); } .pp-g.flat { color: var(--mut); font-weight: 400; }
 .wf-phase-panel[hidden] { display: none; }
 .wf-phase-panel .pp-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .wf-phase-panel .pp-lbl { min-width: 84px; color: #ffd24a; font-weight: 700; letter-spacing: .04em; }
 .wf-phase-panel .pp-grp { display: inline-flex; gap: 3px; align-items: center; }
 .wf-phase-panel input[type=number] { width: 64px; }
-.wf-phase-panel button { padding: 1px 7px; }
+.wf-phase-panel button { font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; color: var(--fg); background: var(--well);
+  border: 1px solid var(--ln2); }
+.wf-phase-panel button:hover:not(:disabled) { border-color: var(--mut); }
+.wf-phase-panel button:disabled { opacity: .45; cursor: default; }
+.wf-phase-panel .pp-head button { background: none; border: 0; font-size: 18px; padding: 0 4px; color: var(--mut); }
+.wf-phase-panel .pp-modes { display: inline-flex; }
+.wf-phase-panel .pp-modes button { padding: 3px 12px; margin-left: -1px; font-weight: 700; }
+.wf-phase-panel .pp-grp { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.wf-phase-panel #pp-fixed .pp-lbl { flex-basis: 100%; }
+.wf-phase-panel #pp-fixed .pp-grp { min-width: 100%; }
 .wf-phase-panel .pp-modes button.on, .wf-phase-panel .pp-m.set { color: var(--hot-ink); background: #ffd24a; border-color: #ffd24a; }
 .wf-phase-panel .pp-m.empty { opacity: .55; }
 .wf-phase-panel .pp-vec-row { align-items: flex-start; margin: 4px 0; }
 .wf-phase-panel .pp-vec { width: 220px; height: 220px; background: #05090e; border: 1px solid rgba(200,210,230,.15); cursor: crosshair; }
 .wf-phase-panel .pp-vec.off { cursor: default; }
-.wf-phase-panel .pp-vec-side { display: flex; flex-direction: column; gap: 6px; max-width: 420px; font-size: 12px; line-height: 1.4; }
+.wf-phase-panel .pp-vec-side { display: flex; flex-direction: column; gap: 6px; flex: 1 1 180px; min-width: 0; font-size: 12px; line-height: 1.4; }
+.wf-phase-panel .pp-vec-row { flex-wrap: nowrap; }
 .wf-phase-panel .pp-scope { color: var(--mut, #9aa7b8); font-size: 12px; line-height: 1.35; margin-bottom: 4px; display: block; }
 
 /* Statistics → Red Pitaya: the bands' slots on the board (SKRS) */
@@ -1066,7 +1198,7 @@ td.rxl { white-space: nowrap; }
 .rp-slot { white-space: nowrap; }
 .rp-slot.on { color: var(--ok); }
 
-/* ---- Settings → Bands → Modes and schedules: the band × mode matrix ---- */
+/* ---- Settings → Bands & modes → Modes and schedules: the band × mode matrix ---- */
 #mx-card { position: relative; }
 table.mx { border-collapse: collapse; }
 table.mx th, table.mx td { padding: 4px 8px; border-bottom: 1px solid var(--ln); text-align: center; vertical-align: middle; }
@@ -1086,6 +1218,9 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 .mx-t { background: none; border: 0; color: var(--faint); cursor: pointer; font-size: 13px; padding: 0 2px; margin-left: 4px; }
 .mx-t.set { color: var(--accent); }
 .mx-t:hover:not(:disabled) { color: var(--fg); }
+/* the engine's name under a CW / RTTY tick: the way to that band's own engine (app.js drawMatrix) */
+.mx-t.mx-eng { display: block; margin: 2px auto 0; padding: 0 2px; font-size: 11px; color: var(--mut); border-bottom: 1px dotted var(--faint); }
+.mx-t.mx-eng.own { color: var(--accent); border-bottom-color: var(--accent); }
 .mx-pop { position: absolute; z-index: 20; width: min(380px, calc(100% - 16px)); background: var(--deep); border: 1px solid var(--ln2);
   box-shadow: 0 6px 24px rgba(0, 0, 0, .45); padding: 8px 12px 10px; display: grid; gap: 6px; }
 .mx-pop[hidden] { display: none; }
@@ -1152,7 +1287,20 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 .wz-modes label small { display: block; color: var(--mut); font-size: 11px; }
 .wz-cap { margin: 10px 0 0; font-size: 13px; color: var(--mut); }
 .wz-cap .bad { color: var(--bad); }
-.wz-foot { display: flex; justify-content: space-between; padding: 8px 16px; border-top: 1px solid var(--ln); background: var(--deep); }
+.wz-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--ln);
+  background: var(--deep); }
+.wz-foot-r { display: inline-flex; flex-wrap: wrap; gap: 0 8px; justify-content: flex-end; }
+.wz-foot button.primary { background: var(--hot); border-color: var(--hot); color: var(--hot-ink); font-weight: 700; }
+/* the guide's own advice beside a choice */
+.rec { display: inline-block; margin-left: 4px; padding: 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--ok); border: 1px solid var(--ok); vertical-align: 1px; }
+/* Save and restart: what changes, before it does (app.js saveAsk) */
+.save-sum { width: min(640px, calc(100vw - 32px)); max-width: none; }
+.ss-list { margin: 6px 0 10px; padding: 0; list-style: none; border: 1px solid var(--ln); background: var(--deep); }
+.ss-list li { padding: 5px 10px; border-bottom: 1px solid var(--ln); font-size: 13px; overflow-wrap: anywhere; }
+.ss-list li:last-child { border-bottom: 0; }
+.ss-list .ss-k { display: block; font-size: 12px; letter-spacing: .04em; color: var(--mut); }
+.ss-list .ss-a { color: var(--mut); }
 #wz-plan ul { margin: 4px 0; padding-left: 18px; }
 #wz-plan li { margin: 3px 0; }
 .ppm-m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; font-size: 12px; }
@@ -1278,7 +1426,15 @@ header.has-banner nav, header.has-banner .brand-tip { cursor: auto; }
 .dxc tbody tr td.mc-jtty { background: color-mix(in srgb, var(--m-jtty) 80%, transparent); }
 .dxc td.c-msg { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: ui-monospace, monospace; font-size: .85em; color: var(--mut); }
+/* … over the one phasing column a first look shows (Φ dB): narrower, the whole message in its tip */
+.dxc td.c-msg[colspan="1"] { max-width: 12em; text-align: left; }
+.dxc th.c-msgh { text-align: left; }
+.dxc tr.dxc-none td { white-space: normal; cursor: default; }
+.dxc tr.dxc-none .dxc-clearall { margin: 0 0 0 8px; }
 .dxc .c-ab .ph-mrc path, .dxc .c-ab .ph-mvdr path { fill: none; stroke: currentColor; stroke-width: 1.5;
   stroke-linecap: round; stroke-linejoin: round; }
 .dxc .c-ab .ph-mvdr path:first-child { fill: currentColor; fill-opacity: .25; }
 .dxc .c-ab text.ph-l { font-size: 10px; font-weight: 700; fill: currentColor; }
+
+/* a row another page sent you to (Statistics → Phasing: "run it on one antenna alone") */
+.bands-edit tr.flash td { background: rgba(242,179,61,.18); transition: background .4s; }

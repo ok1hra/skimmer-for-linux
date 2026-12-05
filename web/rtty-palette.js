@@ -7,7 +7,7 @@
 // VENDOR.md); this file is what differs here — the audio comes from the
 // waterfall (waterfall.js hands every packet over), tuning moves the
 // waterfall's listening frequency instead of a radio's dial, and the
-// settings are the config's [rtty_palette] (Settings → RTTY palette, in
+// settings are the config's [rtty_palette] (Settings → Decoders, in
 // status.json), not a page of their own.
 //
 // DeepRTTY (⚙ Decoder, the default since 2026-12-04 — Dan: the palettes on

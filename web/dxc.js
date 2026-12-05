@@ -25,8 +25,11 @@ const Dxc = (() => {
     ['db', 'SNR'], ['phase', 'Φ dB'], ['mix', 'A|B %'], ['ab', 'A↔B'], ['speed', 'WPM'], ['band', 'Band'], ['mode', 'Mode'], ['country', 'Country'],
   ];
   // Φ dB: what phasing gave a phased band's spot (its SNR over the better
-  // antenna alone; over antenna A — the band unphased — in the tip); the
-  // column is there only while a spot of a phased band is
+  // antenna alone); the column is there only while a spot of a phased band
+  // is. Of the three phasing columns it is the one a first look shows (Dan,
+  // 2026-12-05: "one column, the one that tells the most, stays") — A|B % and
+  // A↔B are off until switched on under "columns", and what they say is in
+  // the Φ dB cell's tip
   // after the call: the VOACAP wheel of its DXCC, while the server has a prediction
   const VOA_ICON = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
     '<circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 1.5V5.4M8 10.6v3.9M1.5 8h3.9M10.6 8h3.9" stroke="currentColor" stroke-width="1.2"/></svg>';
@@ -58,13 +61,18 @@ const Dxc = (() => {
   const sgn = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}`;
   const antA = () => (typeof antIn === 'function' ? antIn(0) : 'IN1');
   const antB = () => (typeof antIn === 'function' ? antIn(1) : 'IN2');
+  // an antenna in a sentence: its name where it has one ("RX Loop"), else its input
+  const antShort = (k) => (typeof antName === 'function' && antName(k)) || `IN${k + 1}`;
   const DEF = { bands: {}, call: '', regex: false, kmMin: 0, kmMax: 20000, azMin: 0, azMax: 360,
                 dbMin: -30, dbMax: 60, spMin: 0, spMax: 99,
                 // on a page's first look the keyboard modes (Dan, 2026-12-05): CW, RTTY, JTTY, JS8 —
                 // WSPR, FT8 and FT4 a click away (they would bury the rest)
                 modes: { CW: true, RTTY: true, JTTY: true, JS8: true, WSPR: false, FT8: false, FT4: false }, country: '',
                 src: { here: true, worker: true, peer: true }, conts: {}, age: 30,
-                hidden: { src: true, speed: true, band: true }, nocq: false };
+                hidden: { src: true, speed: true, band: true, mix: true, ab: true }, nocq: false };
+  // every mode on: what "clear", ALL and a column's reset mean — DEF.modes is
+  // only a page's first look
+  const ALL_MODES = Object.fromEntries(Object.keys(DEF.modes).map((m) => [m, true]));
   const load = () => { try { return JSON.parse(localStorage.getItem('skdxc') || '{}'); } catch (e) { return {}; } };
   const F = { ...JSON.parse(JSON.stringify(DEF)), ...load() };
   if (!(F.age > 0 && F.age <= 30)) F.age = 30;            // the status page keeps half an hour
@@ -84,7 +92,10 @@ const Dxc = (() => {
     F.modes = { ...DEF.modes };
     F.hidden = { ...(F.hidden || {}), ...DEF.hidden };
   }
-  F.v = 5;
+  // v6 (Dan, 2026-12-05): one phasing column — Φ dB stays (shown again where
+  // it was off), A|B % and A↔B go off once; every other choice stays
+  if (!(F.v >= 6)) F.hidden = { ...(F.hidden || {}), phase: false, mix: true, ab: true };
+  F.v = 6;
   // every change is the user's: the ladder and the map's age buttons follow
   const save = () => {
     try { localStorage.setItem('skdxc', JSON.stringify(F)); } catch (e) { /* private window */ }
@@ -259,7 +270,7 @@ const Dxc = (() => {
   function resetCol(c) {
     const keys = { khz: ['bands'], band: ['bands'], call: ['call', 'regex'], km: ['kmMin', 'kmMax', 'azMin', 'azMax'],
                    db: ['dbMin', 'dbMax'], speed: ['spMin', 'spMax'], mode: ['modes'], country: ['country', 'conts'], src: ['src'], time: ['age'] }[c] || [];
-    for (const k of keys) F[k] = JSON.parse(JSON.stringify(DEF[k]));
+    for (const k of keys) F[k] = k === 'modes' ? { ...ALL_MODES } : JSON.parse(JSON.stringify(DEF[k]));
   }
   function menuEvent(e) {
     if (!menu || !menu.contains(e.target)) return;
@@ -285,6 +296,30 @@ const Dxc = (() => {
   }
 
   // ---- the table ------------------------------------------------------------------------
+  // The Φ dB cell's tip: the one phasing column a first look shows says in
+  // words what the other two (A↔B, A|B %) draw — what the combination gave,
+  // which antenna heard the station better and by how much, whose signal went
+  // out, and the gain over antenna A alone (the band unphased)
+  function phaseTip(s) {
+    const A = antShort(0), B = antShort(1), g = s.phase, ga = s.phase_a, r = s.ab_db, a = s.share_a;
+    const t = [g != null ? `the two antennas together gave this station ${sgn(g)} dB over the better one alone`
+                           + (s.meas ? ' — measured on its own keying' : ' — the combiner\'s estimate (not measured on its keying)')
+                         : 'no reading over the better antenna alone'];
+    if (r != null) {
+      t.push(Math.abs(r) < 0.5 ? `${A} and ${B} heard it alike`
+        : `${r > 0 ? B : A} heard it ${Math.abs(r).toFixed(1)} dB better than ${r > 0 ? A : B}`);
+    }
+    if (a != null && s.held === false) {
+      t.push(`the combiner did not hold this station when it was spotted${a >= 0.995 ? ` — what went out was ${A} alone` : ''}`);
+    } else if (a != null) {
+      const pa = Math.round(100 * a), pb = 100 - pa;
+      t.push(pa === pb ? 'half of what went out came from each antenna'
+        : Math.min(pa, pb) === 0 ? `what went out came from ${pb > pa ? B : A} alone`
+        : `${Math.max(pa, pb)} % of what went out came from ${pb > pa ? B : A}, ${Math.min(pa, pb)} % from ${pb > pa ? A : B}`);
+    }
+    if (ga != null) t.push(`over ${A} alone (the band unphased) ${sgn(ga)} dB`);
+    return `phasing: ${t.join(' · ')}`;
+  }
   function cell(c, s) {
     switch (c) {
       case 'time': return `<td class="c-time">${utc(s.t)}</td>`;
@@ -299,11 +334,9 @@ const Dxc = (() => {
       case 'phase': {
         if (!('phase' in s) && !('phase_a' in s)) return '<td class="c-phase"></td>';
         const g = s.phase, ga = s.phase_a;
-        const tip = [g != null ? `${sgn(g)} dB over the better antenna alone` : 'no reading over the better antenna',
-                     ga != null ? `${sgn(ga)} dB over antenna A (${antA()}) alone — the band unphased` : ''].filter(Boolean).join('; ');
         const v = g != null ? g : ga;
         const cls = v == null || Math.abs(v) < 0.5 ? 'z' : v > 0 ? 'up' : 'dn';
-        return `<td class="c-phase ${cls}" title="${esc(`phasing: ${tip}`)}">${v == null ? '–' : sgn(Math.round(v * 10) / 10)}</td>`;
+        return `<td class="c-phase ${cls}" title="${esc(phaseTip(s))}">${v == null ? '–' : sgn(Math.round(v * 10) / 10)}</td>`;
       }
       // A|B % (Dan, 2026-12-04): each antenna's part of the station in what
       // phasing sends on — "20|80" = a fifth from A, four fifths from B
@@ -329,7 +362,8 @@ const Dxc = (() => {
         const r = s.ab_db, d = s.ab_deg;
         const tip = [r != null ? (Math.abs(r) < 0.5 ? 'both antennas hear it alike' : `${r > 0 ? `B (${antB()})` : `A (${antA()})`} hears it ${Math.abs(r).toFixed(1)} dB stronger`) : 'no level on both antennas yet',
                      d != null ? `its phase on B ${d >= 0 ? `${Math.round(d)}° ahead of` : `${Math.round(-d)}° behind`} A` : 'no phase yet (the station not locked)',
-                     s.held === true ? `the combiner's estimate, the one A|B % follows${s.ab_meter != null ? ` (the meters' longer view: ${Math.abs(s.ab_meter) < 0.5 ? 'alike' : `${s.ab_meter > 0 ? 'B' : 'A'} +${Math.abs(s.ab_meter).toFixed(1)} dB`})` : ''}`
+                     s.meas ? 'measured on the station\'s own keying'
+                     : s.held === true ? `the combiner's estimate, the one A|B % follows${s.ab_meter != null ? ` (the meters' longer view: ${Math.abs(s.ab_meter) < 0.5 ? 'alike' : `${s.ab_meter > 0 ? 'B' : 'A'} +${Math.abs(s.ab_meter).toFixed(1)} dB`})` : ''}`
                        : s.held === false ? 'the meters\' estimate (the combiner did not hold the station)' : null].filter(Boolean).join(' · ');
         const w = r == null ? 0 : Math.max(-1, Math.min(1, r / 12)) * 28;
         const bar = r == null ? '' : `<rect x="${w < 0 ? 30 + w : 30}" y="3" width="${Math.max(1.5, Math.abs(w))}" height="8" fill="${w < 0 ? '#18b0c9' : '#ffb21f'}"/>`;
@@ -370,13 +404,17 @@ const Dxc = (() => {
     const nw = rows.filter((x) => watched(x.call));
     el.querySelector('.dxc-watch-n').textContent = W.calls.length ? `${new Set(nw.map((x) => x.call)).size} of ${W.calls.length} heard` : '';
     el.querySelector('thead').innerHTML = `<tr>${vis.map(([c, n]) => c === 'play' ? '<th class="c-play"></th>' :
-      c === 'phase' ? `<th class="c-phase" title="what phasing gave the spot: its SNR over the better antenna alone (+ better, − worse); a phased band's spots only">${n}</th>` :
+      c === 'phase' ? (phaseSeen()
+        ? `<th class="c-phase" title="what combining the two antennas gave the station: its SNR over the better single antenna (+ better, − worse); a phased band's spots only. A cell's tip says which antenna heard it better and whose signal went out — A|B % and A↔B show that as columns (columns, top right). A digital mode's message is written here too">${n}</th>`
+        : '<th class="c-phase c-msgh" title="what the station sent: a digital mode\'s message (FT8, FT4, JS8, JTTY, WSPR)">message</th>') :
       c === 'mix' ? `<th class="c-mix" title="where the station came from in the combination: A's (${esc(antA())}) and B's (${esc(antB())}) part of its signal in what phasing sends on, in % — 20|80 = mostly B; a phased band's spots only">${n}</th>` :
       c === 'ab' ? `<th class="c-ab" title="how the two antennas hear the station: the bar from the middle — left ${esc(antA())} (A) stronger, right ${esc(antB())} (B) stronger, ±12 dB to the end; the triangle — its phase on B against A (up = in phase, down = opposite, turned right = B ahead); a phased band's spots only">${n}</th>` :
       `<th data-c="${c}" class="c-${c}"><span>${n}</span><button type="button" class="fbtn${active[c] && active[c]() ? ' on' : ''}" title="filter">▾</button></th>`).join('')}</tr>`;
     el.querySelector('tbody').innerHTML = shown.length ? shown.map((s) =>
       `<tr data-call="${esc(s.call)}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}${watched(s.call) ? ' watch' : ''}${s.nocq ? ' nocq' : ''}">${cells(s)}</tr>`).join('')
-      : `<tr><td colspan="${vis.length}" class="mut">${rows.length ? 'the filters leave nothing' : 'no spots in the last half hour'}</td></tr>`;
+      : `<tr class="dxc-none"><td colspan="${vis.length}" class="mut">${rows.length
+        ? `no spots pass the filters — ${rows.length} left out <button type="button" class="small dxc-clearall" title="every filter off: the modes, the bands, the continents, the age and the columns' own — the page shows everything again">clear all</button>`
+        : 'no spots in the last half hour'}</td></tr>`;
     el.querySelector('.dxc-cols').innerHTML = COLS.filter(([c]) => !PCOLS.has(c) || pcolsOn()).map(([c, n]) =>
       `<label><input type="checkbox" data-col="${c}"${F.hidden[c] ? '' : ' checked'}> ${c === 'play' ? 'listen' : c === 'km' ? 'km, bearing' : n}</label>`).join('');
     onChange(shown, marked);
@@ -387,13 +425,13 @@ const Dxc = (() => {
     onChange = cb || onChange;
     el.innerHTML = `
       <div class="dxc-bar"><h2>DX cluster <span class="mut">this spotter's spots · ▾ in a column filters it</span></h2>
-        <span class="dxc-count mut"></span>
-        <button type="button" class="small dxc-clear" title="the cluster's own column filters off: DX, km and bearing, SNR, WPM, the country's words, From — the modes, bands, continents and the age stay (they are the whole page's: its clear filters by the bands)">clear column filters</button>
+        <span class="dxc-count mut" title="the spots shown, of all the spots of the last half hour — the rest is left out by the filters (named under the bands' legend, each with its ×)"></span>
+        <button type="button" class="small dxc-clear" title="the cluster's own column filters off: DX, km and bearing, SNR, WPM, the country's words, From — the modes, bands, continents and the age stay (they are the whole page's: their chips and clear all, under the bands' legend)">clear column filters</button>
         <details class="dxc-colmenu"><summary class="small">columns</summary><div class="dxc-cols"></div></details></div>
       <div class="dxc-watch">
         <label title="calls you wait for, separated by spaces: a spot of one is marked here and on the map, and a new one sounds (a call also matches with a /P or a DL/ before it); kept in this browser">Watch calls
           <input class="dxc-watch-in upper" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="e.g. 3Y0J VP8A"></label>
-        <button type="button" class="small dxc-watch-only" title="show only the watched calls — in the cluster, on the map and in the bands' counts (one more filter; clear filters puts it off)">only these</button>
+        <button type="button" class="small dxc-watch-only" title="show only the watched calls — in the cluster, on the map and in the bands' counts (one more filter; its chip under the bands' legend, or clear all, puts it off)">only these</button>
         <button type="button" class="small dxc-watch-snd" title="a sound when a watched call is spotted anew"></button>
         <span class="dxc-watch-n mut small"></span>
         <label class="dxc-nocq small" title="CW stations heard NOT calling CQ — callers and stations in a QSO, marked ·DE: shown on this page and kept in the archive, never sent to the telnet feed, the RBN or PSK Reporter"><input type="checkbox" class="dxc-nocq-in"> not calling CQ</label>
@@ -417,6 +455,7 @@ const Dxc = (() => {
         window.dispatchEvent(new CustomEvent('sk-listen', { detail: { band: play.dataset.band, hz: Number(play.dataset.khz) * 1000, mode: play.dataset.mode } }));
         return;
       }
+      if (e.target.closest('.dxc-clearall')) { clear(); return; }
       const tr = e.target.closest('tr[data-call]');
       if (!tr) return;
       marked = marked === tr.dataset.call ? '' : tr.dataset.call;
@@ -487,7 +526,9 @@ const Dxc = (() => {
   // cluster's button, and the one beside the ladder's modes
   function clear() {
     const hidden = F.hidden;
-    Object.assign(F, JSON.parse(JSON.stringify(DEF)), { hidden });
+    // every mode on: "clear" shows everything — a first look's modes (DEF)
+    // would leave FT8, FT4 and WSPR out again and the page still filtered
+    Object.assign(F, JSON.parse(JSON.stringify(DEF)), { hidden, modes: { ...ALL_MODES } });
     W.only = false;
     wsave(); save(); closeMenu();
     if (el) draw();
@@ -540,9 +581,78 @@ const Dxc = (() => {
   function setGroup(kind, only) {
     const [g, cols] = GROUP[kind] || [];
     if (!g) return;
-    F[g] = only == null ? (g === 'modes' ? { ...DEF.modes } : {})
+    F[g] = only == null ? (g === 'modes' ? { ...ALL_MODES } : {})
       : Object.fromEntries([...new Set([...groupKeys(g), only])].map((k) => [k, k === only]));
     if (menu && cols.includes(menu.dataset.c)) closeMenu();
+    save();
+    if (el) draw();
+  }
+  // What is filtered now, as words (Dan, 2026-12-05: a first look leaves FT8,
+  // FT4 and WSPR out, and an eye or a column filter can empty the page without
+  // saying why): one entry a restriction — { id, text, tip } — for the row of
+  // chips under the bands' legend (app.js); unchip(id) lifts just that one.
+  // modesShown: the modes the page has (the ladder's legend, the spots') — a
+  // mode nobody decodes here is no chip.
+  function chips(modesShown) {
+    const out = [], db = (v) => String(v).replace('-', '−');
+    const group = (kind, keys, isOn, label, every) => {
+      const off = keys.filter((k) => !isOn(k)), onK = keys.filter((k) => isOn(k));
+      if (!off.length) return;
+      if (!onK.length) {
+        out.push({ id: `${kind}:*`, text: `${every} hidden`, tip: `${every} is left out — × brings them all back` });
+      } else if (onK.length <= 2 && onK.length < off.length) {
+        out.push({ id: `${kind}:*`, text: `only ${onK.map(label).join(', ')}`,
+                   tip: `${off.map(label).join(', ')} left out of the map, the bands' counts and the DX cluster — × brings ${every} back` });
+      } else {
+        for (const k of off) {
+          out.push({ id: `${kind}:${k}`, text: `${label(k)} hidden`,
+                     tip: `${label(k)} is left out of the map, the bands' counts and the DX cluster — × brings it back` });
+        }
+      }
+    };
+    const modes = Object.keys(DEF.modes).filter((m) => !modesShown || modesShown.includes(m));
+    group('mode', modes, (m) => F.modes[m] !== false, (m) => m, 'every mode');
+    const bands = [...new Set([...bandsKnown, ...rows.map((s) => s.band)].filter(Boolean))];
+    group('band', bands, (b) => F.bands[b] !== false, (b) => b, 'every band');
+    group('cont', CONTS.map(([c]) => c), (c) => F.conts[c] !== false, (c) => CONTS.find(([k]) => k === c)[1], 'every continent');
+    if (F.age !== 30) out.push({ id: 'age', text: `last ${F.age} min`, tip: `only the spots of the last ${F.age} min — × back to 30 min` });
+    if (W.only && W.calls.length) out.push({ id: 'watch', text: 'only watched calls', tip: `only ${W.calls.join(', ')} — × shows every call again` });
+    if (F.call) out.push({ id: 'call', text: F.regex ? `DX /${F.call}/` : `DX “${F.call}”`, tip: 'the DX column\'s filter: only calls that match — × shows every call' });
+    if (F.kmMin > 0 || F.kmMax < 20000) {
+      out.push({ id: 'km', text: F.kmMin > 0 && F.kmMax < 20000 ? `${F.kmMin}–${F.kmMax} km` : F.kmMin > 0 ? `over ${F.kmMin} km` : `under ${F.kmMax} km`,
+                 tip: 'the km column\'s filter: only this distance — × shows every distance' });
+    }
+    if (F.azMin > 0 || F.azMax < 360) out.push({ id: 'az', text: `bearing ${F.azMin}–${F.azMax}°`, tip: 'the km column\'s filter: only this sector — × shows every bearing' });
+    if (F.dbMin > DEF.dbMin || F.dbMax < DEF.dbMax) {
+      out.push({ id: 'db', text: F.dbMin > DEF.dbMin && F.dbMax < DEF.dbMax ? `SNR ${db(F.dbMin)} to ${db(F.dbMax)} dB` : F.dbMin > DEF.dbMin ? `SNR from ${db(F.dbMin)} dB` : `SNR to ${db(F.dbMax)} dB`,
+                 tip: 'the SNR column\'s filter — × shows every signal' });
+    }
+    if (F.spMin > 0 || F.spMax < 99) out.push({ id: 'speed', text: `${F.spMin}–${F.spMax} WPM`, tip: 'the WPM column\'s filter — × shows every speed' });
+    if (F.country) out.push({ id: 'country', text: `country “${F.country}”`, tip: 'the Country column\'s filter: only countries whose name has these letters — × shows every country' });
+    for (const [k, n] of [['here', 'this spotter\'s own spots'], ['worker', 'the workers\' spots'], ['peer', 'the peers\' spots']]) {
+      if (F.src[k] === false) out.push({ id: `src:${k}`, text: `${n} hidden`, tip: `the From column's filter: ${n} are left out — × brings them back` });
+    }
+    return out;
+  }
+  function unchip(id) {
+    const i = id.indexOf(':'), k = i < 0 ? id : id.slice(0, i), v = i < 0 ? '' : id.slice(i + 1);
+    const d = JSON.parse(JSON.stringify(DEF));
+    switch (k) {
+      case 'mode': if (v === '*') F.modes = { ...ALL_MODES }; else F.modes[v] = true; break;
+      case 'band': if (v === '*') F.bands = {}; else F.bands[v] = true; break;
+      case 'cont': if (v === '*') F.conts = {}; else F.conts[v] = true; break;
+      case 'age': F.age = 30; break;
+      case 'watch': W.only = false; wsave(); break;
+      case 'call': F.call = ''; F.regex = false; break;
+      case 'km': F.kmMin = d.kmMin; F.kmMax = d.kmMax; break;
+      case 'az': F.azMin = d.azMin; F.azMax = d.azMax; break;
+      case 'db': F.dbMin = d.dbMin; F.dbMax = d.dbMax; break;
+      case 'speed': F.spMin = d.spMin; F.spMax = d.spMax; break;
+      case 'country': F.country = ''; break;
+      case 'src': F.src[v] = true; break;
+      default: return;
+    }
+    closeMenu();
     save();
     if (el) draw();
   }
@@ -552,5 +662,6 @@ const Dxc = (() => {
   return { mount, update, age: () => F.age, modeOn: (m) => F.modes[m] !== false, setMode, setAge,
            bandOn: (b) => F.bands[b] !== false, setBand, contOn: (c) => F.conts[c] !== false, setCont,
            setOnly: (kind, k) => setGroup(kind, k), setAll: (kind) => setGroup(kind, null), passes,
-           clear, filtered: () => Object.values(active).some((f) => f()) || (W.only && W.calls.length > 0), watched };
+           clear, filtered: () => Object.values(active).some((f) => f()) || (W.only && W.calls.length > 0), watched,
+           chips, unchip };
 })();
