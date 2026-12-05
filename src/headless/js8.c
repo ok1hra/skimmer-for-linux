@@ -112,6 +112,15 @@ gboolean skim_js8_sender(const SkimJs8Frame *f, char *call, gsize size) {
   return TRUE;
 }
 
+const char *skim_js8_body(const SkimJs8Frame *f) {
+  const gsize n = strlen(f->from);
+  const char *t = f->text;
+  if (n && strncmp(t, f->from, n) == 0 && t[n] == ':') {
+    for (t += n + 1; *t == ' '; t++) { }
+  }
+  return t;
+}
+
 /* ---- the decoder program ---------------------------------------------------------- */
 
 char *skim_js8_find_decoder(void) {
@@ -470,7 +479,7 @@ static void take_frame(SkimHdJs8 *j, Slot *s, SkimJs8Decode *d, GArray *out) {
     Out o = { .freq_hz = s->dial_hz + d->df, .snr = d->snr, .cq = d->f.kind == SKIM_JS8_HEARTBEAT,
               .confirmed = d->confirmed, .t = d->t_ms / 1000 };
     g_strlcpy(o.call, d->call, sizeof o.call);
-    g_strlcpy(o.msg, d->f.text, sizeof o.msg);
+    g_strlcpy(o.msg, skim_js8_body(&d->f), sizeof o.msg);
     const char *g = d->f.grid[0] ? d->f.grid : g_hash_table_lookup(j->grids, d->call);
     g_strlcpy(o.grid, g ? g : "", sizeof o.grid);
     g_array_append_val(out, o);

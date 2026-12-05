@@ -119,6 +119,18 @@ static void frames(void) {
   check("a directed frame from <....> names no sender", !strcmp(f.from, "<....>") &&
                                                             !skim_js8_sender(&f, call, sizeof call));
 
+  /* a spot's message: the text without its sender */
+  skim_js8_unpack("31-QkpgqOT6W", 3, &f);
+  check("a heartbeat's message is its text without \"OK1HRA: \"",
+        g_str_has_prefix(f.text, "OK1HRA: ") && !strcmp(skim_js8_body(&f), f.text + 8) && skim_js8_body(&f)[0] == '@');
+  skim_js8_unpack("TBx2Q+APtVaJ", 3, &f);
+  check("a directed frame's message starts at its addressee",
+        g_str_has_prefix(f.text, "OK1HRA: ") && g_str_has_prefix(skim_js8_body(&f), f.to));
+  skim_js8_unpack("B801IRK2CSlu", 1, &f);
+  check("a compound frame (\"PA/OK1ABC:\") leaves no message", !strcmp(f.text, "PA/OK1ABC:") && !skim_js8_body(&f)[0]);
+  skim_js8_unpack("KkmQZSal8+Je", 2, &f);
+  check("a compound-directed frame has no sender to drop: its text whole", skim_js8_body(&f) == f.text);
+
   /* the helper's lines */
   SkimJs8Decode d;
   check("line: 143015 0 -18 0.32 1234.5 3 0.917 31-QkpgqOT6W",

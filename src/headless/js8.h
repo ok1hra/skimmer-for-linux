@@ -88,6 +88,13 @@ gboolean skim_js8_parse_line(const char *line, SkimJs8Decode *out);
  * designators kept) — not "<....>", not a group (@…). */
 gboolean skim_js8_sender(const SkimJs8Frame *f, char *call, gsize size);
 
+/* The frame's text without its sender — "OK1HRA: @HB JO70" gives "@HB JO70",
+ * a compound frame's "PA/OK1ABC:" nothing: a spot's message, which stands
+ * beside its call (the DX cluster; Dan, 2026-12-05: "not the sender's call
+ * again, it is three columns to the left"). A text that does not start with
+ * the frame's from comes back whole. Points into f. */
+const char *skim_js8_body(const SkimJs8Frame *f);
+
 /* A spot: `confirmed` FALSE = the page only (a deep call not confirmed
  * yet); `cq` = heartbeat/CQ, else DE; msg = the frame as JS8Call renders
  * it (SkimJs8Frame.text). Runs on a decoder thread. */
