@@ -216,7 +216,7 @@ here; what was done and why is in git.
   than 2 s behind drops the block, counted (`digi_dropped`). The UDP
   receive buffer asks 16 MB (SO_RCVBUFFORCE, else ≤ rmem_max), P1 and SKRS.
 - **A band's threads** (2026-12-05, Dan: "nepotřebovali by také více
-  vláken?"; `[decode] engine_threads`, Settings → CW · RTTY, advanced;
+  vláken?"; `[decode] engine_threads`, Settings → Decoders, advanced;
   `SkimPipelineConfig.threads`, `SKIM_ENGINE_THREADS` overrides): one
   `skim-engine` thread a band × mode was the ceiling — hra3 12-05 06:56Z,
   10 m opening at sunrise (384 kHz, phased, 3072 channels) dropped 21 k
@@ -246,11 +246,11 @@ here; what was done and why is in git.
   install / uninstall (Pavel's start.sh kept as start.sh.pavel),
   `/api/redpitaya` (managers), `--redpitaya CMD [HOST]`. `[rp] mode`
   p1 | extended (IN1 → IP A, IN2 → IP B), `b_host`, `b_rate`; 384 kHz
-  takes 4 receivers an IP and ~7× the PC's CPU a band. Settings → Red
-  Pitaya (diagram, buttons), Statistics → Red Pitaya. After any change on
+  takes 4 receivers an IP and ~7× the PC's CPU a band. Settings → Receiver →
+  Red Pitaya (diagram, buttons), Statistics → Red Pitaya. After any change on
   the board, re-run the new-user install check (REDPITAYA.md). Two-antenna
   phasing (`docs/PHASING.md`): the engine's combiner (`combiner.c`: per
-  channel MVDR/MRC/Fixed/A/B) and its meters (`phase_meter.c`: gain over
+  channel Auto/MVDR/MRC/Fixed/A/B) and its meters (`phase_meter.c`: gain over
   the better antenna, floor drop, coherence, estimates) are built with
   gate `phase`, P0's tool `ionospotter-phase-bench A.cf32 B.cf32` with gate
   `phase-bench`; the pipeline phases a band with `cfg.phased` and
@@ -264,7 +264,8 @@ here; what was done and why is in git.
   while B is missing; status.json bands carry `phase` (null when not
   phased). The band's own IQ (waterfall, FT8/JS8/WSPR) is the band-level
   combination (`band_combine.c`, the combiner's group canceller, w_A = 1);
-  the waterfall's Φ shows the band's mode ("Φ MRC") and opens the phasing
+  the waterfall's Φ shows what phasing gives, measured ("Φ +1.3 dB",
+  2026-12-05) and opens the phasing
   panel — it no longer turns phasing off (2026-12-04, Dan; A/B alone only
   in Settings) (`in=12` phases on ONE IP — two of its
   receivers, IN1 and IN2, the other IP left free), its line shows gain / interference /
@@ -274,15 +275,18 @@ here; what was done and why is in git.
   phasing is switched or shown. Statistics → Phasing: a coarse
   waterfall of what it gave (`phase_hist.c`, `<state>/phase-<band>.bin`,
   a minute × 7 d + a quarter hour × 90 d, `GET /api/phase_hist`). Settings
-  → Bands: IP "A+B Φ". The waterfall's Φ opens the phasing
-  panel (mode MVDR/MRC/Fixed, Fixed gain/phase, "from MVDR", M1–M3, Save →
+  → Bands & modes: antenna "both — combined Φ" (IP "A + B · 1 on each"). The waterfall's Φ opens the phasing
+  panel (a try of Auto/MRC/MVDR; folded: Fixed gain/phase, "Find the null",
+  M1–M3, Save →
   `[phase.<band>]` in the config, no restart — since 2026-12-05 (Dan) never
   the mode: every phased band runs `[phase] mode`, an old band `phase=` is
-  read and dropped; `[phase] mode` default MRC
-  since 2026-12-04, Settings → Red Pitaya → Antennas; a waterfall change
+  read and dropped; `[phase] mode` default **auto** since 2026-12-05 (MRC
+  from 2026-12-04; an explicit `mode=mrc` in a config stays MRC),
+  Settings → Bands & modes (under the bands' table); a waterfall change
   lasts while the band is watched there, 15 s after it goes back — status
-  `phase.preset`/`live`, ΦMRC in the Status table; the panel's phasor of the
-  tuned channel, a click = that channel's own weight, `chan=set`, never
+  `phase.preset`/`live`, "ΦAuto +1.3 dB" in the Status table; the panel's
+  phasor of the tuned channel, a click (with "edit by a click" ticked) =
+  that channel's own weight, `chan=set`, never
   saved — PHASING.md). `[record]` of a phased band
   writes the pair (`YYYYMMDD-<band>-HHMMZ-b.cf32`, each .meta names the other;
   since 2026-12-02 a file a UTC hour, `[record] enabled`).
@@ -292,6 +296,60 @@ here; what was done and why is in git.
   rp-f08908 runs agent 0.5 since 2026-11-26 (both FIFO resets released
   together); IN2 has a wideband RX antenna since then — P0 on the air:
   +1.5 dB over IN1 on most bands, +3 dB on 160 m (PHASING.md).
+- **Phasing that pays** (2026-12-05, Dan: "aby byla efektivní, nebyla
+  kontraproduktivní"; PHASING.md "The better antenna, Auto and the measured
+  gain"). The combiner: a **reference antenna** per noise group — the one
+  the band's stations are better on, learnt from the held stations (median
+  B/A, 30 s, 1 dB hysteresis; a group with 3 stations of its own goes by
+  them), A until learnt — for every channel nobody holds and for the
+  band's own IQ; the gate and the quiet channels each antenna against its
+  OWN noise; mode **Auto** (`SKIM_PHASE_AUTO` = 5, `[phase] mode=auto`):
+  MRC, a null only where a group's coherence held 0.4 for 2 s, until under
+  0.3; two guards per channel — by the estimates, and by the measurement
+  (1 dB under the better antenna for 5 s → that antenna for 60 s). **Measured
+  gain** (`skim_combiner_mark`, chan_info `meas_*`; status `phase.meas_db`,
+  `meas_a_db`, `meas_b_db`, `meas_n`): the power of A, B and the output on
+  the samples the channel's CW decoder called key-down and key-up — the
+  number every page leads with; it reads low on strong stations (+2.2 for
+  +3.0), CW only. The band's own IQ has two sets of coefficients
+  (`skim_combiner_band_coef` the waterfall's, `skim_combiner_digi_coef`
+  FT8/JS8/WSPR/JTTY's: never a station's weight — per-station weights
+  decoded 2–5 % fewer FT8 messages than one antenna). The **watchdog**
+  (`phase_watch_tick`): 10 measured minutes at −0.5 dB or worse → the
+  better antenna alone for 30 min (`phase.watchdog`, "Φ → IN2 alone" on
+  Status). The waterfall: Φ is the measured number, **Σ | A | B** beside it
+  is this viewer's monitor (`src=` on the socket, `skim_hd_waterfall_push3`
+  — picture and sound only, never the decoding; the A or B key held = a
+  quick listen), the panel floats in three layers (bars A/B/Σ of the tuned
+  station; a manager's try; the expert's fold). Statistics → Phasing leads
+  with the **verdict** (`GET /api/phase_hist?verdict=1`, phase history v2
+  with the measured series, v1 carried over): 7 days, does it pay, and a
+  button that sets the band to its better antenna in Settings (unsaved).
+  **Any change to the combiner goes through `tools/phase-calls-bench.sh
+  BUILDDIR PAIRDIR`** (recorded pairs as A / B / each mode: CW calls, FT8
+  messages) — eight pairs 2026-12-05: A 36 calls / 1254 messages, B 32 /
+  1224, Auto 36 / 1276, MVDR 37 / 1275, MRC 35 / 1264. The page was looked
+  at in headless Chromium (`chromium-headless-shell` on hra2, driven over
+  its DevTools port) against the simulated board, as `tests/rp-two-ip.sh`
+  starts it — Status, the waterfall's bar, panel and monitor, Statistics →
+  Phasing, the seven Settings panes; the simulated board plays noise only,
+  so the measured numbers there were put into the JSON the page fetched.
+  Not tried: the sound, dragging the panel, a phone's width.
+- **The page for a newcomer** (2026-12-05, Dan: "očima uživatele, který o
+  věci nic neví"). Status: the header says "receiving N bands" and the CPU
+  as a share of the machine (status.json `cpus`); a visitor's one-sentence
+  what-is line (`#whatis`, localStorage `skwhat`); the first-visit dialog
+  is two coach marks on the page — the eye, the speaker — shown once calm
+  (`coachSync`, `skhints`); the filters on now are chips with their own ×
+  beside "clear all" (`Dxc.chips`; clear = every mode on); the engine's
+  counters live under Details; the DX cluster shows one phasing column by
+  default (Φ dB; A|B % and the A/B bar under "columns"). Settings: seven
+  tabs (below). The waterfall's bar is four named groups — View (the
+  picture's own settings under ⚙), Listen, Decode here, Antennas — and a
+  first look gets one line on what the mouse does (`#wf-hint`,
+  `skwfhint`). A new control goes into the group whose question it
+  answers; a new setting into one of the seven panes, its note's first
+  sentence standing alone.
 - **The skimmer's own FPGA** (`docs/FPGA.md`, branch fpga 2026-11-27):
   `fpga/` (red-pitaya-notes' build, pinned; `fpga/build.sh`, Vivado 2025.2
   on hra2 with the service stopped) builds `ionospotter_rp_122_88`: 24 slots,
@@ -308,18 +366,18 @@ here; what was done and why is in git.
   (`[schedule]`, `utc=` of before) pauses it outside the window ("schedule"); `[thermal] fpga_limit_c` (82)
   is the thermal guard once more on the board's FPGA reading (a second
   governor, "fpga-hot"; the guards skip a band the other has off);
-  `[idle]` (Settings → Closed bands, off by default) parks a band without
+  `[idle]` (Settings → System → Closed bands, off by default) parks a band without
   a spot for after_min (60), tested every 30 min for 5 ("idle").
   Statistics → Red Pitaya shows each band's slots on/off (`rp_bands`) and
   the board's restarts as ↻ on its temperature chart (stats `rp_boot`: its
   uptime fell, or both IPs silent ≥ 90 s and back — 2026-12-02, four in four
   days, nothing in its temperature, load or traffic before them).
   The PC needs `net.core.rmem_max` ≥ 8 MB (16 MB in
-  /etc/sysctl.d; `--install-service` offers it, the page warns locally). Settings → Red Pitaya installs it
+  /etc/sysctl.d; `--install-service` offers it, the page warns locally). Settings → Receiver → Red Pitaya installs it
   (the .bit in `fpga/bin/`, shipped like the agent; `--redpitaya
   install-fpga|install-stock`); Statistics shows the ADC peaks and clips.
 - **The band × mode matrix** (2026-11-27 at Dan's request; Settings →
-  Bands → Modes and schedules, `drawMatrix` in app.js): a `[bands]` line
+  Bands & modes → Modes and schedules, `drawMatrix` in app.js): a `[bands]` line
   names its modes — cw[:engine], rtty, ft8, ft4, js8, wspr, `none` (only
   received); `[schedule]` `<band>=` / `<band>.<mode>=` windows
   (`src/headless/schedule.c`: HHMM-HHMM, A..B with sunrise/sunset ±N[h],
@@ -336,7 +394,7 @@ here; what was done and why is in git.
   `sched`. The default ini: every mode on every band. A new viewer's map:
   calls and SNR off. A portable call's DXCC is its shorter part (9A/OK1XYZ
   = Croatia; map.js `locate`, dxcc.c the same).
-- **Where each mode goes** (2026-11-28 at Dan's request; Settings → Feed →
+- **Where each mode goes** (2026-11-28 at Dan's request; Settings → Spots out →
   Where the spots go, `drawRoutes` in app.js): `[feed] telnet=`, `rbn=`,
   `pskreporter=`, `wsprnet=`, `archive=` — mode names (CW, RTTY, FT8, FT4,
   JS8, WSPR), `none` = nothing, blank = the default; what each can take is
@@ -354,19 +412,19 @@ here; what was done and why is in git.
   ft8_spot/js8_spot. An upload without [feed] call and [station] locator
   is no longer a config error: nothing is sent, `upload_no_station`, the
   log and the page say so. Gates `config`, `rbn-feed`.
-- **Settings → Red Pitaya, the guide, the clock** (2026-11-27, Dan's test
+- **Settings → Receiver (the Red Pitaya), the guide, the clock** (2026-11-27, Dan's test
   rounds): Stream = Original from Pavel Demin (P1) | IonoSpotter's own
   bitstream (SKRS; "Decoder bitstream" until 2026-12-04); Inputs = Custom | Split (`rp.mode` p1 | extended); *Install the
   agent* takes the bitstream Stream asks for (fpga=ionospotter|stock) and the tab
   warns when the board runs another. The board's diagram (`boardSvg` in
-  app.js, in Red Pitaya and Bands): antennas in their input's colour, a cell
+  app.js, in Receiver and Bands & modes): antennas in their input's colour, a cell
   a receiver/slot in its band's colour with the input's stripe, Φ joining a
   phased band's cells, the IPs and who takes them (another program holding
   IP B = phasing on IN1 alone, also "⚠ Φ off" in Bands and on Status); an
   IP this decoder leaves to another program (or free) is fed by a dashed
   line from the input its receivers take (`otherInputs`: Split → IN2 on B,
   else the agent's `sel=`, else Pavel's start.sh = IN1 on both IPs). The
-  setup guide (`wzOpen`/`wzPlan`/`wzApply`): source, antennas + phasing,
+  setup guide (`wzOpen`/`wzPlan`/`wzApply`/`wzFinish`): call/locator first (2026-12-05), source, antennas + phasing,
   board shared or not, the receiver (Pavel Demin's P1 or the decoder's
   bitstream SKRS — asked since 2026-11-30, Dan; SKRS only with the board
   not shared; a bitstream other than the board's is installed by the guide
@@ -374,8 +432,10 @@ here; what was done and why is in git.
   install, `wzFpga`/`wzInstallFpga`, 2026-12-04), bands + width
   (SKRS: each band as wide as its CW + digital part, `WZ_FIT` from
   FPGA.md, the centre from the band's low edge — or one width), modes +
-  CW engine (a new spotter: v4.1 DeepCW), call/locator → a plan (P1 shared: in=12 on IP A, max 4
-  phased; P1 alone: ip=ab, max 8) → the form, unsaved. The clock against the RBN
+  CW engine (a new spotter: v4.1 DeepCW) → a plan (P1 shared: in=12 on IP A, max 4
+  phased; P1 alone: ip=ab, max 8) → "Save and start" (the form filled, the
+  bitstream install awaited, then the form's own submit: checks, the summary
+  of what changes, the restart) or "review first" (the form, unsaved); "recommended" marks (`.rec`). The clock against the RBN
   (`src/headless/ppm_rbn.c`, /api/ppm, gate `ppm-rbn`): RBN telnet under
   [feed] call, pairs = same call ≤ 2 min and 1 kHz, trimmed mean → ppm to
   use (into host@ppm or clock_ppm); `SKIM_PPM_RBN_HOST=host:port` a
@@ -396,7 +456,7 @@ here; what was done and why is in git.
   without the key each reads as before (on while its value says so —
   config.c and the page's `DERIVED` in fillSettings, as `[record] enabled`);
   a tile off is dimmed (`data-tile`, `tileSwitches`). Gate `config`.
-- **The connection's speed** (2026-12-04, Dan; Settings → Network → Access
+- **The connection's speed** (2026-12-04, Dan; Settings → Visitors → Access
   → Measure the connection; `src/headless/speedtest.c`): M-Lab's ndt7 —
   locate API, a WebSocket download and upload (~10 s each, libsoup, its own
   thread; the upload's speed = the server's TCPInfo count), never Ookla
@@ -416,8 +476,8 @@ here; what was done and why is in git.
   while `feed.call` is empty (and a manager's new page goes straight to
   Settings, once a browser tab; the offline card never covers Settings —
   2026-12-02); GET `/api/radios` (managers, a broadcast, 1 s
-  on the main loop) behind Settings → Radio → Find Red Pitayas and the
-  guide's first step; a band ticked on with IP A full goes on IP B when the
+  on the main loop) behind Settings → Receiver → Find Red Pitayas and the
+  guide's receiver step; a band ticked on with IP A full goes on IP B when the
   board has one (agent or b_host) and nothing else holds it (`b8Room`);
   `inlineWarn` puts a warning beside an upload/RBN without call or
   locator, a sun schedule without a locator, SKRS on Pavel's bitstream;
@@ -426,9 +486,11 @@ here; what was done and why is in git.
   DeepCW v1 are advanced choices (DeepCW v1 left every engine list on
   2026-12-02, Dan — never tested; the backend and `cw:deepcw` in a config
   still work). Since 2026-12-02 (Dan) each column of the band × mode matrix
-  has its own switch (all bands on / off, half-checked when mixed); Feed
-  starts with Where the spots go; a band on A+B Φ shows its input fixed
-  (IN1 at A + IN2 at B) and a band on IN1+IN2 Φ cannot take A+B Φ.
+  has its own switch (all bands on / off, half-checked when mixed); Spots
+  out starts with Where the spots go; since 2026-12-05 (Dan) a band's
+  antenna is one column — IN1, IN2, both — and for both the IP column picks
+  one way (A · 2 receivers, B · 2 receivers, A + B · 1 on each), so the two
+  ways of phasing cannot be mixed.
 - **`meson test` = 58 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
   only with gfortran, `cw-palette-net` and `neteq-js` only with node, `js8` only with C++20 + Boost headers). `headless-mock` runs
@@ -513,13 +575,24 @@ here; what was done and why is in git.
   kept as `stats.bin.v3` … `.v10` for an older build; ≈ 97 MB), settings (one parser:
   `skim_hd_config_apply_form` → `skim_hd_config_parse` → save with a
   backup → restart: exit 75 under `SKIM_SUPERVISED=1`, else exec) in
-  tabs of related settings, each a page (Radio = source + hosts,
-  Red Pitaya = stream, rate, ppm, layout, IP B + the board, Bands =
-  receivers + the matrix, CW · RTTY = everything CW and RTTY, FT8 · JS8 ·
-  WSPR, Feed, Filters, Network, System = thermal guard, closed bands,
-  updates; one form, Save
+  seven tabs by the manager's questions (2026-12-05, Dan; pane ids
+  station = call, locator, telnet address, the antennas' names, the page;
+  receiver = source + hosts, stream, rate, ppm, inputs, IP B + the board;
+  bands = the table with ONE antenna column (IN1 / IN2 / both — combined Φ;
+  P1 keeps an IP column that says where the receivers are taken, SKRS has
+  none — the file's `ip=`/`in=` as before, `antPicked`), `phase.mode` under
+  it while a band is on both, + the matrix (the engine's name under a CW or
+  RTTY tick opens that band's engine); decoders = CW, RTTY, FT8 · JS8 ·
+  WSPR; spots = routes, telnet port, RBN, archive, the filters; visitors =
+  sign-in, seats, the manager's password; system = CPU, thermal guard,
+  closed bands, propagation, updates, recording, datalog, hub/peers, web
+  port; a tab name of before maps over, `PANE_WAS`; one form, Save
   takes every tab; a dot marks a tab edited, a red one a tab with a wrong
-  field; long notes folded — `showPane` in app.js), log.
+  field; a note shows its first sentence, the rest under "(i) more" (the i drawn by the stylesheet) —
+  `noteFold`, `data-nofold` keeps one whole; Save first lists what changed,
+  "tab › tile › label: before → now" — `saveSnap` at fillSettings,
+  `saveChanges`, `<dialog id="save-sum">`; the "?" tour covers Settings,
+  a step's `pane` opens its tab — `showPane` in app.js), log.
   Managers only (settings_from, no proxy headers, a Host that is this
   machine — DNS rebinding): Settings and Log (cut out of index.html for the
   others), /api/config, /api/log, /api/spotters, every POST; viewers get a
@@ -529,7 +602,7 @@ here; what was done and why is in git.
   `map_centre()`, 2026-11-28, Dan): the locator whole for a manager and
   the LAN, from outside its cell of 3 × 3 subsquares (~18 × 14 km) — else
   the call's DXCC. A blank config value is the default (the
-  form sends empty fields; `given()` in config.c). Settings → Bands lists
+  form sends empty fields; `given()` in config.c). Settings → Bands & modes lists
   the Rate's segments as CW Skimmer has them (45.5/91/182 kHz from each
   band's low edge, `segments()` in app.js; a second one is `80m-2`; 60 m
   too from 5330 kHz — not CW Skimmer's, 2026-12-04, Dan), up to
@@ -547,7 +620,7 @@ here; what was done and why is in git.
 - **The page's picture** (2026-11-30, Dan): unfolded over the top of the
   page (`#banner`, at most 2/3 of the window, "fold" — localStorage
   `skbanner`) and behind the sign-in: the picture a manager uploads in
-  Settings → Network → The page (`POST /api/banner`, PNG/JPEG/WebP/GIF by
+  Settings → Station → The page (`POST /api/banner`, PNG/JPEG/WebP/GIF by
   magic, ≤ 4 MB, `<state>/banner.img`, at once — not part of Save; unfolded it
   is never cropped since 2026-12-02: as tall as its aspect allows, the sides a
   blurred copy, the fold a round ⌃ in the middle of its lower edge), else
@@ -641,7 +714,7 @@ here; what was done and why is in git.
   one more gzip member a minute from the main loop; a refused disk keeps
   the lines for the next try.
 - **Data for development** (`[datalog]`, 2026-12-04, Dan; default off;
-  `src/headless/datalog.c`, Settings → Radio): a session dir a start under
+  `src/headless/datalog.c`, Settings → System, advanced): a session dir a start under
   `dir` — meta.jsonl (start: config text, bands; status.json a minute),
   the v4/DeepRTTY word dumps (`skim_decode_cw_v4_set_wtap` /
   `_rtty_deep_set_wtap`, the env vars win) + a map per band
@@ -650,7 +723,7 @@ here; what was done and why is in git.
   tap, decodes, every spot (spot_log_add) and the RBN telnet feed raw
   (`rbn=` host:port list, a thread each, [feed] call); every file line
   buffered. status.json `datalog` for the manager.
-- **Good calls** (2026-12-02, Dan; Settings → Filters): `[filter] good=`
+- **Good calls** (2026-12-02, Dan; Settings → Spots out → Good calls): `[filter] good=`
   (calls, spaces or commas) and `<config>/ionospotter/good-calls.txt`
   (uploaded on the page — `POST /api/goodcalls` text= / remove=1, managers,
   taken at once; MASTER.SCP's format) are added to MASTER.SCP at every
@@ -753,7 +826,7 @@ here; what was done and why is in git.
   PUBLIC / LOCAL / MANAGER in the GET hooks). `[feed] address` (host:port or
   a telnet/http(s) URL) is the feed's address in the header, for everyone.
   Rules: `docs/WEB-SECURITY.md`.
-- **Seats** (`[access]`, 2026-12-04, Dan; `web.c` seat_*, Settings → Network
+- **Seats** (`[access]`, 2026-12-04, Dan; `web.c` seat_*, Settings → Visitors
   → Access): a window of the page from outside free_from (never a manager
   or the LAN) holds a seat — its id sent by app.js's wrapped `fetch`
   (`X-Sk-Seat`, sessionStorage `skseat`) and `?seat=` on the waterfall's
@@ -842,7 +915,7 @@ here; what was done and why is in git.
   the page (`skim_hd_ft8_decodes_json`); status.json `ft8`. Real air
   (golden, depth 2): busy 20m ≈ 41 FT8 decodes a cycle, the decoder ≈ 16 %
   of a core for 20m FT8+FT4, the DSP ≈ 3 % a band. `ionospotter-ft8-replay
-  FILE.cf32 [--keep DIR]` is the bench. The page: Settings → FT8 / FT4
+  FILE.cf32 [--keep DIR]` is the bench. The page: Settings → Decoders → FT8 / FT4
   (the dials the bands take, live), FT8 and FT4 parts in the
   bands' ladder, FT8/FT4 in the heat map (weighed as WSPR) and the DX
   cluster's mode filter (its dB floor −30 since FT8), the windows violet on
@@ -892,7 +965,7 @@ here; what was done and why is in git.
   band in 10 min. status.json `js8`, `/api/js8?dial=&since=` (raw frames),
   stats v7 mode 3. The page: JS8 (gold) in the ladder, heat map, DX
   cluster, Statistics (the digital chart FT8 up / JS8 down), the waterfall
-  ("JS8 RX" windows, a JS8 button) and Settings → JS8; the JS8 palette
+  ("JS8 RX" windows, a JS8 button) and Settings → Decoders → JS8; the JS8 palette
   (`web/js8-palette.js`) puts the frames back into messages with WIFILT's
   `web/js8/js8-protocol.js` + JSC dictionary (copied unchanged —
   `web/js8/VENDOR.md`). Off on a worker and with the thermal guard's band.

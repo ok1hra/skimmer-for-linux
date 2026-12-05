@@ -51,8 +51,8 @@ the bands, the rate, `[decode]` and the feed policy — comes from the hub
 (`skim_hd_config_worker_merge`), so it is set in one place. The worker
 keeps its own type, host, name, ports and page.
 
-On the web page: Settings → Bands → *decoded by* on the hub; on the worker,
-Settings → Skimmers on the LAN → *Use as hub*. A worker connected with
+On the web page (advanced settings): Settings → Bands & modes → *decoded by* on the
+hub; on the worker, Settings → System → Spotters on the LAN → *Use as hub*. A worker connected with
 nothing assigned is listed on the hub's Status page.
 
 Changing the assignment restarts the hub (every settings change does); the
@@ -97,7 +97,7 @@ it did before (`skim_rbn_feed_spot_external`).
 Every instance answers a UDP broadcast on port 8075 with its name, role
 (solo, hub, worker), call, ports and bands (`headless/discovery.h`).
 `ionospotter --find-spotters` lists them, and so does Settings →
-Skimmers on the LAN. A worker with `host=auto` takes the hub that names it
+System → Spotters on the LAN. A worker with `host=auto` takes the hub that names it
 in its bands, else the first instance that runs a hub server.
 
 ## The link protocol

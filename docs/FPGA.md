@@ -1,6 +1,6 @@
 # IonoSpotter's own bitstream for the Red Pitaya: the design
 
-The page names it **IonoSpotter's own bitstream** (Settings → Red Pitaya →
+The page names it **IonoSpotter's own bitstream** (Settings → Receiver →
 Stream; "Decoder bitstream" until 2026-12-04); SKRS below is its wire, and
 `[rp] stream=skrs` the config's word for it.
 
@@ -262,7 +262,7 @@ right before):
   rate (`rate=48|96|192|384` in `[bands]`, else `[radio] rate`) and input
   (`in=`), a phased band (`ip=ab` or `in=12`) two at its rate, lined up by
   the same pairer as two IPs; up to 16 bands in 24 slots. Settings →
-  Radio → Stream, and a rate column in Bands.
+  Receiver → Stream, and a rate column in Bands & modes.
 - **Gates**: `rp-agent-skrf`, `rp-two-ip-skrf` (P1 on the simulated slots),
   `rp-stream` (16 SKRS streams at every rate, a pair aligned to 0.004°,
   beside P1, the stop and the keep-alive), `rp-skrs` (ionospotter with

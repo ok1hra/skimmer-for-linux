@@ -16,7 +16,7 @@ round, the bands as rings), the hour now and the spot's band marked.
   and Ubuntu package it (`voacapl` + `voacapl-data`, 0.7.6);
   `packaging/install.sh` installs it. No Fortran in our build, no 4 MB of
   coefficients in the AppImage. Without it the page shows nothing of VOACAP
-  and Settings → System says why.
+  and Settings → System → Propagation says why.
 - **Its data stays read-only.** `voacapl --run-dir=<state>/voacap/run
   /usr/share/voacapl/itshfbc voacapx.dat voacapx.out` writes only into the
   run directory (gain01/02.dat, the output): no `makeitshfbc`, no

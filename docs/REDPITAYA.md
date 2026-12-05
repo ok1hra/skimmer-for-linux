@@ -104,7 +104,7 @@ One process replaces both stock servers on the same bitstream.
 
 ## IonoSpotter's own bitstream (agent 0.6, `docs/FPGA.md`)
 
-Settings → Red Pitaya → Stream calls it **IonoSpotter's own bitstream**
+Settings → Receiver → Stream calls it **IonoSpotter's own bitstream**
 ("Decoder bitstream" until 2026-12-04, Dan); SKRS is the name of its wire
 and of the config's value (`[rp] stream=skrs`), not of the choice.
 
@@ -182,19 +182,23 @@ bands on IP A, SkimSrv on IP B), with its own copy of the state.
 
 ## The page
 
-- **Settings → Radio**: Layout (`[rp] mode`: P1 = both inputs into one set
-  of 16 receivers, each band its input; two antennas = IN1 → IP A, IN2 → IP
-  B, the input then follows the IP), Rate IP B, Address IP B (empty = the
-  agent names it).
-- **Settings → Red Pitaya**: a diagram drawn from the form as edited (the
+- **Settings → Receiver**: Source and Hosts; Stream, Rate, Clock ppm;
+  Inputs (`[rp] mode`: Custom = both inputs into one set of 16 receivers,
+  each band its antenna; Split = IN1 → IP A, IN2 → IP B, the antenna then
+  names the IP), Rate IP B, Address IP B (empty = the agent names it).
+- **Settings → Receiver → Red Pitaya** (the board's card): a diagram drawn from the form as edited (the
   inputs, the two receiver sets with their bands and rate, the IPs and who
   takes them — this skimmer, another client streaming, free), the board's
   state, Connect (the password field appears only when the board does not
   know the key), Install/Reinstall, Uninstall, "even while another client
   streams", and on an IP this skimmer takes no band from the inputs another
   client gets (`sel`, kept on the board).
-- **Settings → Bands**: IP and input columns; receivers numbered per IP
-  (A·RX1…, B·RX1…), 8 an IP; the Mb/s each IP and both together.
+- **Settings → Bands & modes**: one antenna column (IN1, IN2, or "both —
+  combined Φ") and, on Pavel Demin's original, an IP column that says where
+  the band's receivers are taken (A, B; for both antennas "A · 2
+  receivers", "B · 2 receivers" or "A + B · 1 on each"); receivers numbered
+  per IP (A·RX1…, B·RX1…), 8 per IP; the Mb/s of each IP and both together.
+  **Settings → Station → Antennas** names IN1 and IN2.
 - **Statistics → Red Pitaya** (only with the agent, or its history): FPGA
   °C, uptime, load (not public), each IP streaming and its Mb/s (the
   client's address for managers only); FPGA °C and Mb/s A/B over time.

@@ -14,7 +14,11 @@ combination (P4), and the waterfall's Φ shows the band's mode and opens the pha
 (`POST /api/phase` from there, live; since 2026-12-04 the waterfall no
 longer turns phasing off — A or B alone is a Settings choice, Dan). Tried on rp-f08908 (agent 0.4) 2026-11-26 with IN2
 empty: both IPs paired, one epoch, coherence 0.00, gain 0 — MVDR gives A,
-as it should. `[record]` still takes A. It is written so that another
+as it should. Since 2026-12-05 (Dan: "aby nebyla kontraproduktivní"): the
+reference antenna, mode Auto (the default), the gain measured on the
+decoders' own marks, the two guards and the watchdog, the waterfall's
+monitor Σ | A | B — "The better antenna, Auto and the measured gain"
+below, which wins where an older paragraph says otherwise. It is written so that another
 agent can implement it phase by phase. Each phase ends with an offline gate, as the rest of the engine
 does (CLAUDE.md). Sources: Linrad's phasing window (SM5BSZ, "Linrad phasing
 window v6", sm5bsz.com/linuxdsp/run/phasing/), the F0 measurements in
@@ -155,7 +159,8 @@ Use exponentially averaged 2×2 covariances. The time constant T is 1 s to
 start with, at the channel's sample rate.
 
 - **R_s(k)**: covariance in channel k, updated only while the channel
-  carries a signal (its power more than 6 dB over the band's noise floor:
+  carries a signal (its power more than 6 dB over the noise — on either
+  antenna against its OWN noise, or on both together, see "The gate" below:
   key-down for CW, both tones for RTTY), and held otherwise. CW keying
   would otherwise average the station with the noise between its
   elements.
@@ -315,17 +320,22 @@ a weight applied in the FPGA):
 
 The decoders see one stream, and the weights must not modulate it:
 
-- **Phase reference.** Scale w so that its A component is real and
-  positive. The output phase then follows antenna A's, continuously, as
-  the weights move. RTTY (and any future PSK) needs this. CW v3's envelope
-  does not, but it does not hurt.
+- **Phase reference.** A new weight is first turned to the one in use
+  (wᴴ_old·w real and positive: an eigenvector's own phase is free), then
+  towards its anchor — the reference antenna's component real and positive
+  — by at most 10° an update (`TURN_MAX`). The output phase then follows
+  the reference antenna's, continuously, as the weights move. RTTY (and any
+  future PSK) needs this. Anchoring on A whatever the weight (before
+  2026-12-05) turned the output by a random angle every second for a
+  station A does not hear at all: that component's phase is the noise's.
 - **Hold on key-up.** R_s is gated, so the weights do not move between
   elements.
 - **Slow adaptation**: T ≈ 0.5–2 s, to be measured on recordings.
   Faster tracks QSB better but adds amplitude noise.
 - **Normalise the output noise**, so that the band's noise floor, and
   with it the decoders' SNR thresholds and the gates, stays where it was
-  with one antenna: divide by √(wᴴ R_n w).
+  with one antenna: the output's noise is scaled to antenna A's
+  (s = √(R_n,aa / wᴴ R_n w)), whichever antenna the weight rests on.
 
 ### Cost
 
@@ -427,12 +437,233 @@ Where they show:
 pair (rp-spike pair or `[record]`): summary lines in time for MVDR and MRC
 side by side, the groups, the stations, the measured lag and the CPU.
 
+## The better antenna, Auto and the measured gain (2026-12-05)
+
+Dan, 2026-12-05: phasing must be effective and never counter-productive,
+and the page must say plainly whether it pays. A week on the air with a TX
+antenna on IN1 and a wideband RX loop on IN2 showed where the first design
+lost; each point below is one of those places and what replaced it. The
+constants are in `combiner.c`, each with the measurement it came from.
+
+### The reference antenna
+
+Everything the combiner did not steer on a station was **antenna A**,
+whatever A heard: the channels where nobody is held yet (the weakest
+stations, before a decoder locks) and the band's own IQ. With the better
+antenna on IN2 that is the worse half of the band.
+
+Now it is `e_ref`, the antenna the band's stations are better on:
+
+- each update, the median over the steered channels of the station's power
+  on B against A (10·log10(λ|v_B|² / λ|v_A|²)), from updates that hold at
+  least 3 stations (`REF_MIN_N`), averaged over 30 s (`REF_TC_S`), used
+  after 10 s of them (`REF_MIN_S`);
+- per noise group, plus that group's noise on A against B: the stations'
+  SNR on B against A there. Past +1 dB the group's reference is B, past
+  −1 dB it is A (`REF_HYST_DB`); in between it stays. Nothing learnt: A;
+- a group that itself holds 3 stations goes by its own median (an FT8
+  window can prefer the other antenna than the band's CW stations — 30 m,
+  2026-11-26: CW alike on both, the FT8 window 40 messages on B against 27
+  on A), until 600 s without (`REF_IDLE_S`);
+- a channel keeps its reference while it holds a station, layer 2 or a
+  measurement, and takes the group's when it is empty.
+
+With a correlated noise the unsteered weight is the reference antenna's
+canceller (what that antenna hears kept at its gain, what dominates the
+quiet channels taken out). Reference B is scaled by √(R_n,aa / R_n,bb): the
+floor stays A's.
+
+### The gate
+
+A signal sample was one standing `gate_db` over the group's noise **summed
+over both antennas**. An antenna whose floor lies 10 dB under the other's
+never passed it — its stations taught R_s nothing. Now a sample passes on
+either antenna against its own noise (|a|²/R_n,aa or |b|²/R_n,bb over the
+gate), or on both together (the sum of the two over 1.5 × the gate,
+`SUM_REL`: as rare in noise alone as the one-antenna test, and it takes a
+station 3 dB on each). The quiet channels of a group are picked the same
+way, each antenna against its own noise, and the diagonal loading is each
+antenna's own (0.1 % of its noise, not of the trace: the trace's loading
+halved the weight of an antenna 30 dB quieter).
+
+### Mode Auto
+
+MVDR on a diffuse noise is the trap: the noise of every direction leaves a
+weak group correlation that wanders past the old 0.3 for seconds, MVDR
+"cancels" it, and the stations lose (80 m, 2026-12-05: |γ|² 0.31, MVDR
+3.4 dB under the better antenna). MRC never nulls, and loses where a real
+interferer sits (40 m, 7053–7077 kHz).
+
+`[phase] mode=auto` (the default for a config without the key; an explicit
+`mode=mrc` stays MRC) is MRC, and a group's noise is taken as one source —
+its correlation used: a null — only once its coherence held **0.4 for 2 s**
+(`COH_ON`, `COH_ON_S`), until it falls under 0.3 (`COH_MIN`). Layer 2's own
+spaces (another station on the frequency) are used the same way from 0.4.
+The proposal said 0.5 for 10 s; the bench below chose: FT8 messages / CW v4
+calls over eight pairs — 0.5 / 10 s 1253 / 35, 0.5 / 2 s 1265 / 35,
+0.4 / 2 s 1276 / 36 (an interferer that comes and goes by the quarter
+minute is gone before 10 s are over).
+
+MVDR, MRC, Fixed, A and B stay as they were, for trying things out.
+
+### Never below the better antenna
+
+Two guards, both per channel, both only in the adaptive modes and never
+over a hand-set weight:
+
+- **by the estimates**: a weight that leaves the noise's correlation out
+  (no null) and that its own estimates (λ, v, R_n) put under one antenna
+  alone gives way to that antenna, the same update;
+- **by the measurement**: the output measured 1 dB under the better
+  antenna (`GUARD_DB`) for 5 s (`GUARD_BAD_S`) puts the channel on that
+  antenna alone for 60 s (`GUARD_HOLD_S`), then the weight is tried again
+  (the average starts anew first). chan_info `guard`, status `guarded`.
+
+### The band's own IQ: two sets of coefficients
+
+The band-level combination feeds two kinds of listener, and they want
+different things (`skim_combiner_band_coef` / `skim_combiner_digi_coef`,
+`phase_bc` holds both, `headless_main.c` makes each only while someone
+takes it, and one when they are identical):
+
+- **the waterfall and its sound**: in MRC and Auto the channel's own
+  weight — a station stands in the picture as it is decoded;
+- **FT8/FT4, JS8, WSPR, JTTY**: never a station's weight. An FT8 window
+  holds several senders a channel, each from its own direction; a weight
+  steered on the loudest takes the others down, and one that changes every
+  second marks every signal it carries. Eight pairs, 2026-12-05: the
+  per-station weights decoded 2–5 % FEWER messages than one antenna alone
+  on 160 and 80 m. They get the reference antenna, and its canceller only
+  where the group's noise is one source.
+
+### Measured on the keying
+
+The three shadow SNR meters each keep their own floor, peak and history,
+and on a station that comes and goes they part by dBs: G read +1.5 dB on
+bands where nothing was gained. The number the page leads with is now
+measured with no model in it (`skim_combiner_mark`, chan_info `meas_*`):
+
+- the channel's CW decoder says which samples were key-down (p ≥ 0.75) and
+  which key-up (p ≤ 0.25); on those very samples the power of A, of B and
+  of the output Y is summed; (mark − space) / space is each one's SNR;
+- averaged over 10 s (`MEAS_TC_S`), told after 3 s of marks, only where the
+  best of the three reaches −6 dB;
+- **meas_gain** = SNR_Y − max(SNR_A, SNR_B), **meas_gain_a** = SNR_Y −
+  SNR_A, **meas_ab** = SNR_B − SNR_A; the band's medians over the stations
+  measured in status.json `phase.meas_db`, `meas_a_db`, `meas_b_db`,
+  `meas_ab_db`, `meas_n`, `meas_lost` (the share measured 0.5 dB or more
+  under the better antenna).
+
+Its two known biases, both towards "phasing helps less than it does" or
+neutral, never a made-up gain:
+
+- **towards 0 on strong stations**: the channel filter rings past a
+  key-up and the decoder calls those samples a space already; that leak is
+  in the output more than in one antenna. A space therefore counts for the
+  noise only within 4 × the running mean of the spaces that counted
+  (`SPACE_TRIM`, the mean clipped at 2 ×, 0.5 s). Gate `phase`: +2.0 …
+  +2.3 dB read where the truth is +3.0 (without the trim: +1.1);
+- **towards the output at the edge of copy**: the decoder heard Y, so the
+  marks it found are the ones Y carried; a station on the edge reads a
+  little in Y's favour.
+
+CW stations only (v2, v3, v4 give `mark_prob`); a band with no CW held has
+no measured number, and the page says so instead of showing an estimate as
+one. The spots' Φ dB carries a `meas` flag when it is the measured one.
+
+### The watchdog
+
+`phase_watch_tick` (headless_main.c, the main loop): a band in an adaptive
+mode whose measured gain, over 600 measured seconds with 3 stations or
+more each (`WATCH_S`, `WATCH_MIN_N`), averages −0.5 dB or worse
+(`WATCH_BAD_DB`) runs on the better antenna alone for 30 minutes
+(`WATCH_HOLD_S`; the better one by `meas_ab`), then phased again. Not
+while a manager tries a mode from the waterfall, not while B is missing; a
+manager's change clears it. status.json `phase.watchdog` {ant, until,
+gain_db}; Status says "Φ → IN2 alone" with the reason; the history marks
+the minutes (flag 4, `held`).
+
+### The verdict
+
+`<state>/phase-<band>.bin` is version 2: 14 summary series a row (the
+measured ones added: `meas_db`, `meas_a_db`, `meas_b_db`, `meas_lost`,
+`meas_n`, `ref_b`); a version-1 file is carried over (`carry_v1`), the new
+series empty. `GET /api/phase_hist?verdict=1&hours=168` gives each phased
+band's means over the window (the minutes in modes A or B and with B
+missing left out) and the minutes the watchdog held it. Statistics →
+Phasing leads with that table: measured hours, the gain over the better
+antenna, over IN1, over IN2, and one sentence — it pays / nothing either
+way / it costs — against what a phased band costs (a second receiver of
+the board, about twice the band's CPU). Where it does not pay, a manager's
+button sets that band's antenna column in Settings → Bands & modes to the
+better antenna, unsaved.
+
+### The waterfall
+
+- **Φ is one number**: the measured gain over the better antenna ("Φ
+  +1.3 dB": green from +0.5, red from −0.5, grey between; smoothed over the
+  status polls, 3 stations at least), "Φ → B" while the watchdog holds,
+  "try" while a manager's change from the panel is on, ✎N for N channels
+  with a hand-set weight.
+- **The monitor Σ | A | B** beside it: what THIS viewer sees and hears —
+  the combination as it is decoded, or one antenna alone. `src=s|a|b` on
+  `/ws/waterfall`; `waterfall.c` keeps a picture per source and band
+  (`skim_hd_waterfall_push3`, computed only while someone asks for it) and
+  answers `{"type":"src","band":N,"src":"a"}` where the new rows begin.
+  Never the decoding, never another viewer. Holding the A or B key is a
+  quick listen; a coloured edge and a badge mark one antenna's rows. This
+  is how antennas are compared by ear — "Φ is a sign, not a switch" (Dan,
+  2026-12-04) holds.
+- **The panel** floats over the waterfall in three layers: for everyone the
+  tuned station on A, on B and combined (three bars, dB in 500 Hz: measured
+  on its keying, else the combiner's estimate, said which); for a manager a
+  try of Auto / MRC / MVDR on this band (it changes the decoding while the
+  band is watched, then goes back — labelled TRY — with the link to the
+  setting); folded, the expert's Fixed weight, the memories and the phasor
+  ("Find the null" = the weight that takes the most out of the band's
+  noise now, offered from coherence 0.3; a click in the phasor needs "edit
+  by a click" ticked).
+- **The Φ line** defaults to the gain: thick where it is measured, thin
+  where it is the estimate; the interference line is not offered while no
+  null can exist (MRC, or Auto with none steered).
+
+### The standing bench: counted in calls
+
+`tools/phase-calls-bench.sh BUILDDIR PAIRDIR [OUTDIR]` replays every
+recorded pair of a directory as antenna A alone, antenna B alone and
+phased in each mode through the whole CW pipeline, and the band's own IQ
+of each through the FT8 decoder (`SKIM_REPLAY_PHASE`, `SKIM_REPLAY_BAND_OUT`;
+`ENGINES`, `MODES`, `JOBS`). It counts what a spotter is for: the calls in
+the station table and on the feed, the FT8 senders and messages, and what
+each phased mode lost or won against A ∪ B. No SNR meter answers "should
+this band be phased"; this does. A change to the combiner is run through
+it before it is kept.
+
+Eight pairs of 3 minutes (rp-f08908, 2026-11-26; 160, 80, 40 and 30 m; CW
+v4), 2026-12-05:
+
+| | A alone | B alone | Auto | MVDR | MRC |
+|---|---|---|---|---|---|
+| CW calls in the table | 36 | 32 | 36 | 37 | 35 |
+| CW calls on the feed | 13 | 12 | 15 | 16 | 15 |
+| FT8 senders | 356 | 341 | 364 | 362 | 359 |
+| FT8 messages | 1254 | 1224 | 1276 | 1275 | 1264 |
+
+FT8 messages by band (A / B / Auto / MVDR / MRC): 160 m 294 / 292 / 291 /
+287 / 295; 80 m 654 / 665 / 642 / 621 / 652; 40 m 271 / 218 / 302 / 326 /
+276; 30 m 27 / 40 / 31 / 31 / 31. Read: the whole gain is 40 m's
+interfered window (MVDR's case, and Auto follows most of it); on 160 and
+80 m nothing is gained over one antenna and MVDR costs; on 30 m B alone
+beats every combination — the group's own reference did not switch there
+in 3 minutes (too few stations steered). The sample is small (24 minutes
+of one evening): it ranks the modes, it does not prove a dB.
+
 ## Settings and coexistence
 
 - **Off by default.** A band without `ip=ab` is byte for byte as before:
   no second channelizer, no meters, no history file, nothing extra on the
   waterfall socket (the golden gate).
-- `[bands] 20m=14045500 cw ip=ab [phase=mvdr|mrc|fixed|a|b]`: one receiver
+- `[bands] 20m=14045500 cw ip=ab`: one receiver
   on IP A (IN1) and one on IP B (IN2) at one centre; `in=` not allowed on
   that line.
 - `[bands] 20m=14045500 cw in=12` (2026-11-26; `ip=b in=12` on IP B): two
@@ -441,30 +672,38 @@ side by side, the groups, the stations, the measured lag and the CPU.
   the other IP stays free — SkimSrv keeps IP B. It costs two of that IP's
   eight receivers; `[rp] mode=extended` (an input per IP) refuses it. The
   pairer, the pipeline and everything after are the same. Settings →
-  Bands: the input column's "IN1+IN2 Φ". `[phase]`: mode, layer2, tc_s, gate_db, history, wf_line.
+  Bands & modes: antenna "both — combined Φ" with IP "A · 2 receivers" (or B). `[phase]`: mode, layer2, tc_s, gate_db, history, wf_line.
   `[phase.<band>]`: the Fixed weight and its memories (the panel writes
   them).
 - Refused by the config check (exit 2; greyed out in the form with the
   reason): no skimmer agent on the board, different rates on the two IPs,
   no free receiver on either IP (a phased band takes one on each: 8 at
   most), `ip=ab` with `@worker` (v1 phases locally only).
-- Settings → Bands: the IP column offers "A+B Φ" (`ip=ab`; refused while
-  the two IPs run two rates); a band's `phase=` is kept through the form.
-- The waterfall's phasing panel (a click on Φ; built): the mode (MVDR, MRC,
-  Fixed — A and B alone only in Settings since 2026-12-04), the Fixed weight as Linrad has it (gain dB and phase °,
-  fine and coarse steps; "from MVDR" takes MVDR's band-level weight as the
-  fixed one — adapt, then fix), three memories, Save: the band's phase=
-  and `[phase.<band>]` (fixed_gain_db, fixed_phase_deg, m1..m3) into the
-  config with a backup, no restart. In Fixed the line shows what the
-  hand-set weight does; in A and B what phasing would give.
+- Settings → Bands & modes: one antenna column — IN1, IN2, or "both —
+  combined Φ"; for a band on both, the IP column offers "A + B · 1 on each"
+  (`ip=ab`; refused while the two IPs run two rates) beside "A · 2
+  receivers" / "B · 2 receivers" (`in=12`). On IonoSpotter's own bitstream
+  there is no IP column (two slots, `in=12`). A band's `phase=` is kept
+  through the form.
+- The waterfall's phasing panel (a click on Φ; its layout: "The waterfall"
+  above): a try of Auto / MRC / MVDR (A and B alone only in Settings since
+  2026-12-04), the Fixed weight as Linrad has it (gain dB and phase °, fine
+  and coarse steps, the mouse wheel; "Find the null" takes the weight that
+  takes the most out of the band's noise now as the fixed one — adapt, then
+  fix), three memories, Save: `[phase.<band>]` (fixed_gain_db,
+  fixed_phase_deg, m1..m3) into the config with a backup, no restart —
+  never the mode. In Fixed the line shows what the hand-set weight does; in
+  A and B what phasing would give.
 - Adding or removing `ip=ab` is a settings change (a restart). The mode and
   the Fixed weight change live from the panel (POST `/api/phase`,
   managers), saved to the config only on Save; the meters keep running in
   mode A, so the line and the history show what phasing would give.
 - **The mode's preset and the waterfall's change** (2026-12-04, Dan):
-  `[phase] mode` defaults to **MRC** (the most signal; MVDR is the choice
-  against interference) and is set in Settings → Red Pitaya → Antennas; a
-  band's `phase=` (the panel's Save) wins over it. A change from the
+  `[phase] mode` (auto | mvdr | mrc | fixed | a | b; **Auto** since
+  2026-12-05, MRC from 2026-12-04 until then) is set in Settings → Bands &
+  modes, under the bands' table (shown while a band is on both antennas),
+  for every phased band; a band's own `phase=` is read and dropped since
+  2026-12-05. A change from the
   waterfall (Φ, the panel without Save) is one band's and lasts while
   someone watches that band there: 15 s after its last viewer left
   (`PHASE_REVERT_S`, the main loop's tick) the band is back to its preset.

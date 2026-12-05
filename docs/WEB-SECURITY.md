@@ -240,7 +240,7 @@ Tested on a mock instance from an address outside free_from:
   token): README.md now describes its own user, a sandbox and a firewall.
 
 Not changed, on purpose: the Red Pitaya's root key stays with the program
-(Settings → Red Pitaya needs it); the spots, the statistics and the
+(Settings → Receiver → Red Pitaya needs it); the spots, the statistics and the
 waterfall stay public by nature.
 
 ## What the audit of 2026-11-19 found (all fixed)

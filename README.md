@@ -22,7 +22,7 @@ v0.9.3; it was renamed in v0.10.0, December 2026 — see the release notes.*
    and with IonoSpotter's agent it has two — IP A (eth0) and IP B (a second
    MAC on the same port). An address that changes after a reboot or a lease
    leaves the configuration pointing at nothing. `--find-radios` (or Settings
-   → Radio → Find Red Pitayas) lists both with their MACs.
+   → Receiver → Find Red Pitayas) lists both with their MACs.
 4. **A Linux PC** (x86_64, Debian 12/13 or Ubuntu) — a mini-PC is enough for
    CW and RTTY on eight bands; the neural CW v4 and many bands want more
    cores.
@@ -149,7 +149,7 @@ grown far from it:*
 - **CPU:** six 96 kHz CW bands used 70–85 % of one core on an i5-10210U.
   RTTY adds about 7.5 % of a core per band. CW v4 costs about 0.6 ms of CPU
   per keyed channel and second of audio on AVX2 (about three times v3 on a
-  busy band); Settings → CW · RTTY measures what this machine carries. The
+  busy band); Settings → Decoders measures what this machine carries. The
   older DeepCW v1 decoder needs far more (about 3 % of a core per decoding
   channel).
 
@@ -248,7 +248,7 @@ streaming from unless told to (`--take-over`).
   rtty_extractor`, default `balanced`; `current` = the text extractor): on
   JARTS 2026 40 m 4 % of its spots were a caller on the runner's frequency,
   29 % with the text extractor — [`docs/EXTRACTOR.md`](docs/EXTRACTOR.md).
-- **Which band decodes what, and when:** Settings → Bands → *Modes and
+- **Which band decodes what, and when:** Settings → Bands & modes → *Modes and
   schedules* is a band × mode matrix (CW, RTTY, FT8, FT4, JS8, WSPR, JTTY; a
   new band has every mode on). In the file each `[bands]` line names its modes
   (`40m=7045500 cw:v4,rtty,ft8,ft4,js8,wspr,jtty`; `none` = received, nothing
@@ -262,7 +262,7 @@ streaming from unless told to (`--take-over`).
   `[js8] enabled` / `bands=`, `[wspr] enabled`). FT8, FT4, JS8 and WSPR
   report to PSK Reporter and WSPRnet under `[feed] call` and the first 4
   characters of `[station] locator`.
-- **Where each mode goes:** Settings → Feed → *Where the spots go* is a
+- **Where each mode goes:** Settings → Spots out → *Where the spots go* is a
   mode × destination matrix — the telnet feed (every mode), the RBN
   Aggregator's port (CW, RTTY), PSK Reporter (every mode but JTTY, which has
   no ADIF mode yet; FT8, FT4 and JS8 by default, CW, RTTY and WSPR when
@@ -276,7 +276,7 @@ streaming from unless told to (`--take-over`).
   `[wspr] upload`). The web page shows every spot whatever is ticked. The
   uploads need `[feed] call` and `[station] locator` — without them nothing
   is sent, and the page and the log say so.
-- **WSPR** beside it (Settings → Bands → Modes): every WSPR-2
+- **WSPR** beside it (Settings → Bands & modes → Modes): every WSPR-2
   frequency inside a band ticked for WSPR is decoded each even minute by WSJT-X's
   own decoder (built in as `ionospotter-wsprd`) from the same IQ — no extra
   receiver. The stations heard in the last 24 h are listed under
@@ -285,8 +285,8 @@ streaming from unless told to (`--take-over`).
   as the matrix says. At 96 kHz from each band's low edge
   this takes 160/80/40/30/17/12 m; 20, 15 and 10 m need 192 kHz or a centre
   of their own.
-- **FT8 and FT4** beside it (Settings → Bands → Modes; their settings in
-  Settings → FT8 · JS8 · WSPR): every FT8/FT4 dial frequency inside a band
+- **FT8 and FT4** beside it (Settings → Bands & modes → Modes; their settings in
+  Settings → Decoders): every FT8/FT4 dial frequency inside a band
   ticked for them is decoded each cycle by WSJT-X's own decoders (built in
   as `ionospotter-ft8d`) from the same IQ. Each station that sends is a spot on
   the telnet feed once in 10 min a band and mode, at its own frequency
@@ -297,7 +297,7 @@ streaming from unless told to (`--take-over`).
   **FT8 palette** shows every message of a dial as WSJT-X's Band Activity.
   A busy band (FT8 + FT4, depth 2) costs about a fifth of a core (decoder
   and DSP), measured on recorded 20 m.
-- **JS8** beside it (Settings → Bands → Modes): every JS8 dial
+- **JS8** beside it (Settings → Bands & modes → Modes): every JS8 dial
   frequency inside a band ticked for JS8 is decoded
   in all four submodes at once — normal 15 s, fast 10 s, turbo 6 s, slow 30 s
   (the deepest, down to −28 dB) — by JS8Call-improved's own decoder (built in
@@ -312,7 +312,7 @@ streaming from unless told to (`--take-over`).
   shows what the frames say, put back together into messages (the compressed
   text too) as JS8Call shows them. All four submodes cost about 2.5 % of a
   core a band (the decoder) plus the DSP, measured on recorded 20/40/30 m.
-- **JTTY** beside it (Settings → Bands → Modes): WSJT-X 3.3's asynchronous
+- **JTTY** beside it (Settings → Bands & modes → Modes): WSJT-X 3.3's asynchronous
   keyboard mode (4-GFSK, 31.25 Bd, 1.9 s frames, no UTC cycles). Every JTTY
   dial frequency of WSJT-X's list inside a band ticked for JTTY (1839, 3572,
   7078, 10140, 14090, 18104, 21090, 24920, 28090, 50160 kHz; dial + 200–2800
@@ -337,12 +337,24 @@ streaming from unless told to (`--take-over`).
   Other skimmers' feeds (`[peers] hosts=`, also CW Skimmer Server) join in;
   everything goes out on the hub's feed under its call, duplicates dropped.
   Instances find each other on the LAN (`--find-spotters`, Settings →
-  Skimmers on the LAN). [`docs/HUB.md`](docs/HUB.md).
+  System → Spotters on the LAN). [`docs/HUB.md`](docs/HUB.md).
+- **Two antennas, phased:** a band set to *both — combined Φ* (Settings →
+  Bands & modes) is received from IN1 and IN2 at once and combined station
+  by station. **Auto** (the default) adds the two for the most signal, puts
+  a null only where a steady interferer sits, and puts a station back on
+  its better antenna alone where combining measures worse. What it gives is measured on the
+  stations' own keying: the waterfall's **Φ +1.3 dB** (green: it pays, red:
+  it costs), **Σ | A | B** beside it to see and hear one antenna alone, and
+  Statistics → Phasing says after a week whether a band's second receiver
+  is worth it. A band that phasing costs for ten minutes runs on its better
+  antenna alone for half an hour by itself. A phased band takes a second
+  receiver of the board and about twice the band's CPU.
+  [`docs/PHASING.md`](docs/PHASING.md).
 - **To the Reverse Beacon Network:** the RBN takes spots from the RBN
   Aggregator, which connects to a skimmer's telnet port. `[rbn]
   enabled=true` opens a second port for it (`port=7550`) with the feed's
   spots under its call, each held `delay_s` seconds first (0–99, default 0)
-  — the local feed on 7300 stays without delay. Settings → Reverse Beacon
+  — the local feed on 7300 stays without delay. Settings → Spots out → Reverse Beacon
   Network on the web page.
 - **The Super Check Partial call list keeps itself current** in the background.
 - **It turns modes off by itself when it must** — see
@@ -350,7 +362,7 @@ streaming from unless told to (`--take-over`).
 
 ### When the skimmer turns a mode off
 
-Besides what Settings → Bands ticks off, the skimmer pauses a band or one of
+Besides what Settings → Bands & modes ticks off, the skimmer pauses a band or one of
 its modes on its own in the cases below. The Status page's bands table says
 so in the band's status column — `OFF (…)`, the reason in brackets, a tooltip
 with the whole story; Statistics shows the pauses in *Active decoders, by
@@ -358,7 +370,7 @@ band* (red: the thermal guard). Each comes back by itself.
 
 | Status | What goes off | When | Back on | Setting |
 |---|---|---|---|---|
-| `(schedule)` | the band, or one of its modes | outside its window (`[schedule]`) | inside its window | Settings → Bands → *Modes and schedules* (⏱) |
+| `(schedule)` | the band, or one of its modes | outside its window (`[schedule]`) | inside its window | Settings → Bands & modes → *Modes and schedules* (⏱) |
 | `(CPU hot)` | the band — CW, RTTY, FT8/FT4, JS8, JTTY (not WSPR) | the thermal guard: the hottest CPU sensor's 5-minute mean over the limit now and for 3 of the last 5 min; it pauses the band with the fewest spots a minute (over the last 30 min it decoded), 10 min later the next one; one band always stays | once the mean holds under the limit by the drop that pause brought (at least 5 °C) + 3 °C for 20 min, the last paused first; every 30 min a paused band is tried for 5 min in place of the weakest one and stays if it spots more | `[thermal] enabled` (off by default), `limit_c` (empty = the sensor's critical − 15 °C), Settings → System |
 | `(FPGA hot)` | the band, its slots on the board too (not WSPR) | IonoSpotter's own bitstream (`[rp] stream=skrs`) only: the Red Pitaya's FPGA over `[thermal] fpga_limit_c` (82 °C); the same steps as the CPU's guard | as the CPU's guard | `[thermal] fpga_limit_c` |
 | `(closed)` | the band (not WSPR), its slots off on IonoSpotter's own bitstream | no CW or RTTY spot for `after_min` (60 min) | on for 5 min every 30 min; it stays on if it spotted | `[idle] enabled` (off by default), Settings → System → *Closed bands* |
@@ -425,7 +437,7 @@ set, the program prints a setup code in its log (and keeps it in
 `~/.local/state/ionospotter/manager-setup.code`); the page asks for it with
 the new password — whoever can read the machine's log may set it, a
 stranger who reached the page first may not. `--set-password` sets or
-resets it on the console (every manager signs in again); Settings → System
+resets it on the console (every manager signs in again); Settings → Visitors
 → Manager changes it. It is kept as scrypt in `manager.pw`, never in the
 config. Step by step: [Settings and the manager's password](#settings-and-the-managers-password).
 
@@ -466,7 +478,7 @@ it [updates itself](#updates) in place and keeps its name.
 ### Updates
 
 Once a day the skimmer looks at its latest release on GitHub
-(`[update]`, Settings → Updates). With `mode=auto` (the default) a newer
+(`[update]`, Settings → System → Updates). With `mode=auto` (the default) a newer
 version is downloaded beside the running AppImage, checked against the
 sha256 GitHub publishes for it and against its minisign signature (a key
 built into the program — the release's author, not only its download),
@@ -475,7 +487,7 @@ release without the digest or the signature, a wrong file, a signature of
 another key or a new version that refuses the config (or needs a system
 library this machine lacks) is not installed. At `hour_utc` (default
 03 UTC) the new file is renamed over the running one and the skimmer
-restarts into it; the old file stays as `<file>.prev` (Settings → Updates →
+restarts into it; the old file stays as `<file>.prev` (Settings → System → Updates →
 *Back to*). A version that crashes three times right after an update goes
 back to the one before it by itself — where something starts it again
 after a crash: the service, or a supervisor. `mode=notify` only shows a
@@ -702,7 +714,7 @@ names no engine. It needs two things this program does not contain:
 - **The model** — by e04, AGPL-3.0-only, from
   [e04/deepcw-engine](https://github.com/e04/deepcw-engine). The skimmer pins
   one commit of it and checks the sha256 of every file it fetches.
-  `--fetch-deepcw-model` (or *Download* under Settings → CW · RTTY) puts it
+  `--fetch-deepcw-model` (or *Download* under Settings → Decoders) puts it
   in `~/.local/share/ionospotter/models/deepcw/`, with its licence and
   a NOTICE beside it. A file that does not match is refused and nothing is
   written.
@@ -884,7 +896,7 @@ Then forward 443 (and 80, for the certificate) instead of 8074. nginx needs
 ### What stays
 
 - The Red Pitaya: IonoSpotter keeps an SSH key that is root on the board
-  (Settings → Red Pitaya). Whoever takes the program over has the board too.
+  (Settings → Receiver → Red Pitaya). Whoever takes the program over has the board too.
 - The release key: an update is installed only if signed with the key
   built into the program, so a stolen GitHub account cannot ship one — keep
   that key off this machine.
@@ -904,7 +916,7 @@ newly opened page starts on Status. It needs no internet; the JSON behind it is 
 `/stats.json`, `/api/log` and `/api/config` (and `POST /api/deepcw`, the
 model fetch).
 
-**Access** (Settings → Network → Access, `[access]`): how many windows of
+**Access** (Settings → Visitors → Access, `[access]`): how many windows of
 the page visitors from outside may hold — one an address and twenty in all
 by default, a visit as long as the visitor likes, but five minutes once
 every place is taken and someone waits (the oldest visit goes first). The
@@ -945,7 +957,7 @@ A running IonoSpotter takes it at once; then **Manager** in the menu, the
 password, *Sign in*.
 
 **Afterwards:** **Manager** in the menu → the password → *Sign in*; the
-browser stays signed in for 14 days. Settings → System → Manager changes
+browser stays signed in for 14 days. Settings → Visitors → Manager changes
 the password or signs this browser out. Five wrong passwords a minute
 from one address, then that address waits a minute.
 
@@ -991,7 +1003,7 @@ polarity.
 **Settings** edits the radio, the bands (order, centre, CW engine, RTTY), the
 feed's call and port, the callsign filter, the spot archive, the status
 ports and the IQ recording, and fetches the DeepCW model. *Save and
-restart* checks the new config with the same parser the start uses — a bad
+restart* first lists what changed (each field, before → now), then checks the new config with the same parser the start uses — a bad
 value is refused and nothing is written — keeps the previous file as
 `headless.ini.bak-<UTC>` (the last 10; *Earlier configs* restores any of
 them) and restarts the skimmer. A start that does not get the radio
@@ -1004,7 +1016,7 @@ line a spot (time UTC, kHz, call, mode, dB, WPM or baud, band, source — local,
 or the worker or peer it came from), appended once a minute; `zcat` reads a
 day whole, and a crash loses at most the last minute.
 
-**Data for development** (`[datalog]`, Settings → Radio, advanced; off by
+**Data for development** (`[datalog]`, Settings → System, advanced; off by
 default): beside the IQ recording or without it, each start opens
 `<dir>/YYYYMMDD-HHMMSSZ/` (`dir` default `/var/tmp/ionospotter-data`) with
 what the decoders saw and decided, every line written at once —
@@ -1069,6 +1081,8 @@ The command line wins over the config. The log and `/status.json`
 | `ionospotter-replay` | Decode a recorded `.cf32` offline through the whole pipeline, with the feed traced |
 | `ionospotter-tap-replay` | Replay a decode tap through the feed policy and the learned gate |
 | `ionospotter-cw-bench` | CW decoder bench on synthetic keying |
+| `ionospotter-phase-bench` | What two antennas give on a recorded pair: the combiner's numbers in time, MVDR and MRC side by side |
+| `tools/phase-calls-bench.sh` | Recorded pairs replayed as antenna A, antenna B and each phasing mode: the CW calls and FT8 messages each way decodes |
 | `ionospotter-tci-probe` | IQ ingest from a TCI server (the engine still has a TCI client) |
 
 ## Compare two skimmers (`skimmer-compare/`)
@@ -1187,7 +1201,7 @@ it is shipped but the `.bit` it makes).
 - **The [Reverse Beacon Network](https://www.reversebeacon.net)** takes the
   CW and RTTY spots through its RBN Aggregator (the `[rbn]` port), and its
   telnet feed (`telnet.reversebeacon.net`, under `[feed] call`) is what
-  Settings → Red Pitaya → *Clock against the RBN* measures the clock's ppm by.
+  Settings → Receiver → *Measure against the RBN* measures the clock's ppm by.
 - **Philip Gladstone, N1DQ** runs [PSK Reporter](https://pskreporter.info);
   [WSPRnet](https://www.wsprnet.org) takes the WSPR spots;
   [wspr.aprsinfo.com](https://wspr.aprsinfo.com) is linked from the Status

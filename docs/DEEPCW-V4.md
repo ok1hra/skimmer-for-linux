@@ -125,7 +125,7 @@ probabilities over through what is already there:
 ## Compute check and load guard
 
 - **Compute check** (`skim_decode_cw_v4_bench`, `/api/v4bench`, Settings →
-  Decoding): windows a second on the configured workers for 2 s, cached in
+  Decoders, advanced): windows a second on the configured workers for 2 s, cached in
   `<state>/v4-bench.ini` per CPU model, encoder, workers and build. Capacity
   = windows/s × step (keyed channels carried in real time). Need = the
   week's most CW decoders active at once (stats `active`, summed over the
