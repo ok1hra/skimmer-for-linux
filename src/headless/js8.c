@@ -239,6 +239,8 @@ struct _SkimHdJs8 {
   GHashTable *seen;                     /* "CALL|rx" → gint64 *: last decoded (ms) */
   GHashTable *grids;                    /* call → its locator                    */
   guint64  cycles, ndecodes, ndeep, nconfirmed, skipped, spots;
+  guint64  offered;              /* every period handed to the decoders (each submode's,
+                                  * each antenna's own where merged) */
   gint64   last_cycle;
   guint    last_decodes;
   char    *error;
@@ -351,6 +353,7 @@ static void cycle_cb(guint period, gint64 start_ms, gint16 *pcm, guint n, gpoint
   b->pcm = pcm;
   b->n = n;
   g_mutex_lock(&j->lock);
+  j->offered++;
   Job *w = s->waiting[src][b->sub];
   if (w) {                                      /* still queued: the machine is behind */
     w->skip = TRUE;
@@ -1115,6 +1118,14 @@ guint64 skim_hd_js8_skipped(SkimHdJs8 *j) {
   if (!j) { return 0; }
   g_mutex_lock(&j->lock);
   const guint64 v = j->skipped;
+  g_mutex_unlock(&j->lock);
+  return v;
+}
+
+guint64 skim_hd_js8_offered(SkimHdJs8 *j) {
+  if (!j) { return 0; }
+  g_mutex_lock(&j->lock);
+  const guint64 v = j->offered;
   g_mutex_unlock(&j->lock);
   return v;
 }

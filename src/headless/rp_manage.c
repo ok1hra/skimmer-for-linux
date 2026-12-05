@@ -58,6 +58,7 @@ struct _SkimHdRp {
   /* the counters' totals in the status before (NaN: none), and what the
    * statuses since the last skim_hd_rp_take_minute added up to */
   double  ovf_prev, clip_prev[2];
+  double  pkt_prev[2];   /* each instance's packets (its own count: a new stream starts it at 0) */
   double  uptime_prev;   /* the board's uptime in the status before (NaN)   */
   SkimHdRpMinute acc;
   GThread *thread;
@@ -985,6 +986,13 @@ static gboolean job_status(Job *j, GError **error) {
   if ((p = strstr(out, "\"overruns\":")) && g_ascii_isdigit(p[11])) {
     ovf = (isnan(ovf) ? 0 : ovf) + g_ascii_strtod(p + 11, NULL);
   }
+  /* each instance's packets, in the status's order (IP A, IP B) */
+  double pkt[2] = { NAN, NAN };
+  p = out;
+  for (int k = 0; k < 2 && (p = strstr(p, "\"packets\":")); k++) {
+    p += 10;
+    if (g_ascii_isdigit(*p)) { pkt[k] = g_ascii_strtod(p, NULL); }
+  }
   for (int k = 0; k < 2; k++) {
     char key[16];
     g_snprintf(key, sizeof(key), "\"peak_in%d\":", k + 1);
@@ -1010,6 +1018,7 @@ static gboolean job_status(Job *j, GError **error) {
     rp->uptime_prev = up;
   }
   add_delta(&rp->acc.overflows, ovf, &rp->ovf_prev);
+  for (int k = 0; k < 2; k++) { add_delta(&rp->acc.packets, pkt[k], &rp->pkt_prev[k]); }
   for (int k = 0; k < 2; k++) {
     add_delta(&rp->acc.clips[k], clip[k], &rp->clip_prev[k]);
     if (!isnan(peak[k]) && !(rp->acc.peak_db[k] >= peak[k])) { rp->acc.peak_db[k] = peak[k]; }
@@ -1156,7 +1165,7 @@ char *skim_hd_rp_status_block(SkimHdRp *rp) {
 void skim_hd_rp_take_minute(SkimHdRp *rp, SkimHdRpMinute *out) {
   g_mutex_lock(&rp->mu);
   *out = rp->acc;
-  rp->acc = (SkimHdRpMinute){ NAN, { NAN, NAN }, { NAN, NAN }, NAN };
+  rp->acc = (SkimHdRpMinute){ NAN, { NAN, NAN }, { NAN, NAN }, NAN, NAN };
   g_mutex_unlock(&rp->mu);
 }
 
@@ -1375,7 +1384,8 @@ SkimHdRp *skim_hd_rp_new(const char *state_dir, const char *agent, const char *h
   const char *root = g_getenv("SKIM_RP_ROOT");
   rp->root = g_strdup(root ? root : "");
   rp->ovf_prev = rp->clip_prev[0] = rp->clip_prev[1] = rp->uptime_prev = NAN;
-  rp->acc = (SkimHdRpMinute){ NAN, { NAN, NAN }, { NAN, NAN }, NAN };
+  rp->pkt_prev[0] = rp->pkt_prev[1] = NAN;
+  rp->acc = (SkimHdRpMinute){ NAN, { NAN, NAN }, { NAN, NAN }, NAN, NAN };
   const char *port = g_getenv("SKIM_RP_P1_PORT");
   rp->p1_port = port && atoi(port) > 0 ? (guint16)atoi(port) : 1024;
   rp->host = host && *host && *host != '-' ? g_strdup(host) : NULL;

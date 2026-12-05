@@ -96,6 +96,7 @@ typedef struct {
   double  meas[8];
   gboolean steered[8], guard[8];
   float   st_ca[8][2], st_cb[8][2];
+  SkimPhaseHow how[8], q_how;    /* what each one's weight is; the +1 kHz channel's */
   /* a channel with no station (+1 kHz): its weight, the digital modes',
    * and its true noise on A over that on B */
   float   q_ca[2], q_cb[2], qd_ca[2], qd_cb[2];
@@ -388,6 +389,7 @@ static void run(const Scenario *sc, Result *res) {
     res->meas[s] = info.meas ? info.meas_gain_db : NAN;
     res->steered[s] = info.steered;
     res->guard[s] = info.guard;
+    res->how[s] = info.how;
     memcpy(res->st_ca[s], info.ca, sizeof(info.ca));
     memcpy(res->st_cb[s], info.cb, sizeof(info.cb));
   }
@@ -397,6 +399,7 @@ static void run(const Scenario *sc, Result *res) {
     skim_combiner_chan_info(comb, k, &info);
     memcpy(res->q_ca, info.ca, sizeof(info.ca));
     memcpy(res->q_cb, info.cb, sizeof(info.cb));
+    res->q_how = info.how;
     skim_combiner_digi_coef(comb, k, res->qd_ca, res->qd_cb);
     res->q_nr = tr[k][T_NB] > 0 ? tr[k][T_NA] / tr[k][T_NB] : NAN;
   }
@@ -1163,6 +1166,8 @@ int main(int argc, char **argv) {
     check("the output is antenna A bit for bit, from the first sample", r.a_exact);
     g_snprintf(what, sizeof(what), "and its floor drop is 0 (median %+.2f)", r.sum.drop_db);
     check(what, fabs(r.sum.drop_db) < 0.05);
+    check("what combined the station's channel: antenna A alone", r.how[0] == SKIM_PHASE_HOW_A &&
+          r.q_how == SKIM_PHASE_HOW_A);
     print_stations(&sc, &r);
     g_snprintf(what, sizeof(what), "what phasing would give shows meanwhile: est. gain %+.1f dB "
                "(≥ 15), est. drop %+.1f dB (≥ 20)", r.g_est[0], r.sum.drop_est_db);
@@ -1183,11 +1188,18 @@ int main(int argc, char **argv) {
     const double drop = check_drop_meter(&r, 0, 1000, 1.0, "whole band");
     g_snprintf(what, sizeof(what), "the Fixed weight nulls it ≥ 20 dB (true drop %.1f dB)", drop);
     check(what, drop >= 20.0);
+    check("what combined the station's channel: a hand-set weight", r.how[0] == SKIM_PHASE_HOW_FIXED);
     result_free(&r);
   }
 
   printf("== the mode's name\n");
   {
+    check("what combined a channel names itself and parses back; anything else is not known",
+          strcmp(skim_phase_how_name(SKIM_PHASE_HOW_MVDR), "mvdr") == 0 &&
+          skim_phase_how_parse("mrc") == SKIM_PHASE_HOW_MRC && skim_phase_how_parse("b") == SKIM_PHASE_HOW_B &&
+          skim_phase_how_parse("fixed") == SKIM_PHASE_HOW_FIXED && skim_phase_how_parse("auto") == SKIM_PHASE_HOW_NONE &&
+          skim_phase_how_parse("") == SKIM_PHASE_HOW_NONE && skim_phase_how_parse(NULL) == SKIM_PHASE_HOW_NONE &&
+          skim_phase_how_name(SKIM_PHASE_HOW_NONE)[0] == 0);
     SkimPhaseMode m = SKIM_PHASE_A;
     check("auto parses and names itself", skim_phase_mode_parse("auto", &m) && m == SKIM_PHASE_AUTO &&
           strcmp(skim_phase_mode_name(SKIM_PHASE_AUTO), "auto") == 0 && SKIM_PHASE_ADAPTIVE(m) &&
@@ -1258,6 +1270,21 @@ int main(int argc, char **argv) {
     gboolean ok = TRUE;
     for (guint s = 0; s < sc.nst; s++) { ok = ok && r.g_true[s] >= -0.5; }
     check("and no station is more than 0.5 dB under its better antenna", ok);
+    /* what Auto did there, a station: MRC — or its better antenna alone where
+     * the estimates give MRC less; never a null. A channel nobody holds: its
+     * reference antenna alone */
+    guint nmrc = 0;
+    gboolean nonull = TRUE;
+    GString *hs = g_string_new(NULL);
+    for (guint s = 0; s < sc.nst; s++) {
+      nmrc += r.how[s] == SKIM_PHASE_HOW_MRC;
+      nonull = nonull && (r.how[s] == SKIM_PHASE_HOW_MRC || r.how[s] == SKIM_PHASE_HOW_A || r.how[s] == SKIM_PHASE_HOW_B);
+      g_string_append_printf(hs, "%s ", skim_phase_how_name(r.how[s]));
+    }
+    g_snprintf(what, sizeof(what), "what combined each station: %s— MRC or one antenna, no null; a channel nobody holds: %s alone",
+               hs->str, skim_phase_how_name(r.q_how));
+    g_string_free(hs, TRUE);
+    check(what, nonull && nmrc >= 3 && (r.q_how == SKIM_PHASE_HOW_A || r.q_how == SKIM_PHASE_HOW_B));
     result_free(&r);
   }
 
@@ -1278,6 +1305,9 @@ int main(int argc, char **argv) {
     gboolean big = TRUE;
     for (guint s = 0; s < sc.nst; s++) { big = big && r.g_true[s] >= 15.0; }
     check("every station gains ≥ 15 dB over the better antenna", big);
+    gboolean mvdr = r.q_how == SKIM_PHASE_HOW_MVDR;
+    for (guint s = 0; s < sc.nst; s++) { mvdr = mvdr && r.how[s] == SKIM_PHASE_HOW_MVDR; }
+    check("what combined each station, and a channel nobody holds: MVDR (Auto's null)", mvdr);
     result_free(&r);
   }
 
@@ -1322,6 +1352,8 @@ int main(int argc, char **argv) {
     g_snprintf(what, sizeof(what), "the channel is held on antenna A alone (guard %d, |ca|² %.3f, |cb|² %.5f)",
                r.guard[0], a2, b2);
     check(what, r.guard[0] && b2 < 1e-3 * a2);
+    check("what combined it says so: antenna A alone — the others MRC", r.how[0] == SKIM_PHASE_HOW_A &&
+          r.how[2] == SKIM_PHASE_HOW_MRC && r.how[3] == SKIM_PHASE_HOW_MRC && r.how[4] == SKIM_PHASE_HOW_MRC);
     check("the other stations are not touched (none guarded, each ≥ 2 dB over its better antenna)",
           !r.guard[2] && !r.guard[3] && !r.guard[4] && r.g_true[2] >= 2.0 && r.g_true[3] >= 2.0 &&
           r.g_true[4] >= 2.0 && r.sum.guarded == 1);

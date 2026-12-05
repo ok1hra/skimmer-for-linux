@@ -99,6 +99,8 @@ gboolean  skim_hd_rp_readings(SkimHdRp *rp, SkimHdRpReadings *out);
 typedef struct {
   double overflows, peak_db[2], clips[2];
   double boots;                /* the board restarted (its uptime fell), NaN: no status */
+  double packets;              /* the packets its instances sent meanwhile: what the
+                                * overflows stand beside (NaN: no status)   */
 } SkimHdRpMinute;
 void      skim_hd_rp_take_minute(SkimHdRp *rp, SkimHdRpMinute *out);
 

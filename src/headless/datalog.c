@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "engine/combiner.h"
 #include "json.h"
 
 #define RBN_HOST    "telnet.reversebeacon.net"
@@ -127,6 +128,7 @@ void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const
     g_string_append_printf(o, "\t%s", isfinite(pv[k]) ? g_ascii_formatd(b4, sizeof b4, PF[k], pv[k]) : "");
   }
   g_string_append_printf(o, "\t%s", ph ? (ph->held ? (ph->meas ? "2" : "1") : "0") : "");   /* ab_db the combiner's; 2 = measured */
+  g_string_append_printf(o, "\t%s", ph ? skim_phase_how_name((SkimPhaseHow)ph->how) : "");     /* what combined it */
   g_string_append_c(o, '\n');
   g_mutex_lock(&d->lock);
   if (!d->spots || strcmp(d->spots_day, day) != 0) {   /* a file a UTC day */
@@ -136,7 +138,7 @@ void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const
     const gboolean fresh = !g_file_test(p, G_FILE_TEST_EXISTS);
     d->spots = open_line(p);
     if (d->spots && fresh) {
-      fputs("# t_ms\tkhz\tcall\tmode\tsnr_db\tspeed\tband\tsource\tnocq\tphase_db\tphase_a_db\tab_db\tab_deg\tshare_a\tab_meter_db\theld\n", d->spots);
+      fputs("# t_ms\tkhz\tcall\tmode\tsnr_db\tspeed\tband\tsource\tnocq\tphase_db\tphase_a_db\tab_db\tab_deg\tshare_a\tab_meter_db\theld\thow\n", d->spots);
     }
     g_strlcpy(d->spots_day, day, sizeof d->spots_day);
     g_free(p);

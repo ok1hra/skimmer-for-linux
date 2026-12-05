@@ -4,6 +4,8 @@
  */
 #include "headless/spotlog.h"
 
+#include "engine/combiner.h"
+
 #include <math.h>
 
 #define HEADER "# ionospotter spots 1\n"
@@ -99,7 +101,13 @@ gboolean skim_hd_spotlog_save(SkimHdSpotLog *l, const char *path, GError **error
                              isnan(s->ab_db) ? "nan" : r, isnan(s->ab_deg) ? "nan" : d,
                              isnan(s->share_a) ? "nan" : sa, isnan(s->ab_meter_db) ? "nan" : rm,
                              s->held ? (s->meas ? 2 : 1) : 0);
-      if (!isnan(s->phase_meter_db)) { g_string_append_printf(o, "/%s", gm); }   /* an 8th part */
+      /* an 8th part: the meters' gain; a 9th: what combined it (mrc, mvdr, a, b, fixed) */
+      if (s->how) {
+        g_string_append_printf(o, "/%s/%s", isnan(s->phase_meter_db) ? "nan" : gm,
+                               skim_phase_how_name((SkimPhaseHow)s->how));
+      } else if (!isnan(s->phase_meter_db)) {
+        g_string_append_printf(o, "/%s", gm);
+      }
     }
     if (s->msg[0]) {                           /* a 10th field: the message    */
       g_string_append(o, s->phased ? "" : "\t-");
@@ -161,8 +169,8 @@ guint skim_hd_spotlog_load(SkimHdSpotLog *l, const char *path, gint64 now) {
       g_strlcpy(s.src, f[6], sizeof(s.src));
       s.nocq = nf >= 9 && strcmp(f[8], "nocq") == 0;
       if (nf == 10) { g_strlcpy(s.msg, f[9], sizeof(s.msg)); }
-      if (nf >= 8 && strcmp(f[7], "-") != 0) {   /* a phased band's: "G/GA[/AB/DEG[/SHARE_A[/AB_METER/HELD]]]" */
-        char **g = g_strsplit(f[7], "/", 8);
+      if (nf >= 8 && strcmp(f[7], "-") != 0) {   /* a phased band's: "G/GA[/AB/DEG[/SHARE_A[/AB_METER/HELD[/GM[/HOW]]]]]" */
+        char **g = g_strsplit(f[7], "/", 9);
         s.ab_db = s.ab_deg = s.share_a = s.ab_meter_db = s.phase_meter_db = NAN;
         s.held = TRUE;                         /* before 2026-12-05: one B − A, shown as held */
         if (g_strv_length(g) >= 2) {
@@ -175,7 +183,8 @@ guint skim_hd_spotlog_load(SkimHdSpotLog *l, const char *path, gint64 now) {
           s.ab_deg = num(g[3], &s.ab_deg) ? s.ab_deg : NAN;
         }
         if (g_strv_length(g) >= 5) { s.share_a = num(g[4], &s.share_a) ? s.share_a : NAN; }
-        if (g_strv_length(g) == 8) { s.phase_meter_db = num(g[7], &s.phase_meter_db) ? s.phase_meter_db : NAN; }
+        if (g_strv_length(g) >= 8) { s.phase_meter_db = num(g[7], &s.phase_meter_db) ? s.phase_meter_db : NAN; }
+        if (g_strv_length(g) == 9) { s.how = (guint8)skim_phase_how_parse(g[8]); }
         if (g_strv_length(g) >= 7) {
           s.ab_meter_db = num(g[5], &s.ab_meter_db) ? s.ab_meter_db : NAN;
           s.meas = strcmp(g[6], "2") == 0;   /* held, and measured */

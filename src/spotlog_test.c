@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "engine/combiner.h"
 #include "headless/spotlog.h"
 
 #include <math.h>
@@ -65,8 +66,9 @@ static char *all(SkimHdSpotLog *l) {
 
 static gboolean phase_of(const SkimHdSpot *s, gpointer user) {
   if (!s->phased) { g_string_append_printf(user, "%s- ", s->call); return TRUE; }
-  g_string_append_printf(user, "%s%+.1f/%s ", s->call, s->phase_db,
-                         isnan(s->phase_a_db) ? "nan" : "x");
+  g_string_append_printf(user, "%s%+.1f/%s%s%s ", s->call, s->phase_db,
+                         isnan(s->phase_a_db) ? "nan" : "x", s->how ? ":" : "",
+                         skim_phase_how_name((SkimPhaseHow)s->how));
   return TRUE;
 }
 
@@ -144,7 +146,17 @@ int main(void) {
     q3.t = now - 25;
     g_strlcpy(q3.call, "JA2MT", sizeof q3.call);
     q3.phase_meter_db = -6.0;
+    SkimHdSpot q4 = q1;                        /* + what combined it: a 9th part, the 8th "nan" */
+    q4.t = now - 28;
+    g_strlcpy(q4.call, "JA4HW", sizeof q4.call);
+    q4.how = SKIM_PHASE_HOW_MVDR;
+    SkimHdSpot q5 = q3;                        /* both */
+    q5.t = now - 27;
+    g_strlcpy(q5.call, "JA5HB", sizeof q5.call);
+    q5.how = SKIM_PHASE_HOW_B;
     skim_hd_spotlog_add(p, &q1);
+    skim_hd_spotlog_add(p, &q4);
+    skim_hd_spotlog_add(p, &q5);
     skim_hd_spotlog_add(p, &q3);
     skim_hd_spotlog_add(p, &q2);
     check("saved", skim_hd_spotlog_save(p, path, NULL));
@@ -154,14 +166,17 @@ int main(void) {
           text && strstr(text, "\tJA1PH\tCW\t17.0\t25.0\t\t+2.1/nan/-4.2/+35/0.25/-3.0/1\n") &&
               strstr(text, "\tW1UNP\tCW\t17.0\t25.0\t\n") &&
               strstr(text, "\tJA2MT\tCW\t17.0\t25.0\t\t+2.1/nan/-4.2/+35/0.25/-3.0/1/-6.0\n"));
+    check("what combined a spot is a 9th part (mvdr, b), the meters' gain before it or nan",
+          text && strstr(text, "\tJA4HW\tCW\t17.0\t25.0\t\t+2.1/nan/-4.2/+35/0.25/-3.0/1/nan/mvdr\n") &&
+              strstr(text, "\tJA5HB\tCW\t17.0\t25.0\t\t+2.1/nan/-4.2/+35/0.25/-3.0/1/-6.0/b\n"));
     g_free(text);
     skim_hd_spotlog_free(p);
     p = skim_hd_spotlog_new(7200, 100);
-    check("all three back", skim_hd_spotlog_load(p, path, now) == 3);
+    check("all five back", skim_hd_spotlog_load(p, path, now) == 5);
     GString *ph = g_string_new(NULL);
     skim_hd_spotlog_foreach_newest(p, phase_of, ph);
-    check("… W1UNP not phased, JA1PH +2.1 over the better antenna, none over A",
-          strcmp(ph->str, "W1UNP- JA2MT+2.1/nan JA1PH+2.1/nan ") == 0);
+    check("… W1UNP not phased, JA1PH +2.1 over the better antenna, none over A; what combined each back too",
+          strcmp(ph->str, "W1UNP- JA2MT+2.1/nan JA5HB+2.1/nan:b JA4HW+2.1/nan:mvdr JA1PH+2.1/nan ") == 0);
     printf("       (%s)\n", ph->str);
     g_string_free(ph, TRUE);
     skim_hd_spotlog_free(p);

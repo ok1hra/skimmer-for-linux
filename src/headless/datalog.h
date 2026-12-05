@@ -24,10 +24,12 @@
  *               workers', peers', the stations heard not calling), its time
  *               in ms: t_ms, khz, call, mode, snr_db, speed, band, source,
  *               nocq (1/0), phase_db, phase_a_db, ab_db, ab_deg, share_a,
- *               ab_meter_db, held (a phased band's: rbn_feed.h's SkimRbnPhase;
- *               empty = none. held: 0 = the combiner held no station there,
- *               1 = it did and the three dB are its estimates, 2 = they were
- *               MEASURED on the station's own keying)
+ *               ab_meter_db, held, how (a phased band's: rbn_feed.h's
+ *               SkimRbnPhase; empty = none. held: 0 = the combiner held no
+ *               station there, 1 = it did and the three dB are its
+ *               estimates, 2 = they were MEASURED on the station's own
+ *               keying. how: what combined the station's channel — mrc,
+ *               mvdr, a or b (one antenna alone), fixed — Auto resolved)
  *   rbn         rbn-<host>-<port>-YYYYMMDD.txt — the RBN's telnet feed,
  *               every line as it came, after its arrival time in unix ms and
  *               a tab (logged in under [feed] call; reconnects every minute)

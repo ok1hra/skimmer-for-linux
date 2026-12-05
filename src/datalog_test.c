@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "engine/combiner.h"
 #include "headless/datalog.h"
 
 static int fails, checks;
@@ -91,12 +92,13 @@ int main(void) {
         strstr(meta, "\"kind\":\"status\",\"data\":null}\n"));
   g_free(meta);
   skim_hd_datalog_spot(d, 1796376217228, "OK1MCK", "CW", 14046500, 41.6, 25, "20m", NULL, FALSE, NULL);
-  const SkimRbnPhase ph = { 3.25, NAN, -1.5, 40.0, 0.2, TRUE, -2.0, NAN, FALSE };
+  const SkimRbnPhase ph = { 3.25, NAN, -1.5, 40.0, 0.2, TRUE, -2.0, NAN, FALSE, SKIM_PHASE_HOW_MRC };
   skim_hd_datalog_spot(d, 1796376218000, "OK1\tX", "CW", 7025000, NAN, NAN, "40m", "peer1", TRUE, &ph);
   char *sp = slurp_glob(sd, "spots-");
-  check("spots: the header once, then each spot", g_str_has_prefix(sp, "# t_ms\t") &&
-        strstr(sp, "\n1796376217228\t14046.50\tOK1MCK\tCW\t41.6\t25.0\t20m\tlocal\t0\t\t\t\t\t\t\t\n") &&
-        strstr(sp, "\n1796376218000\t7025.00\tOK1 X\tCW\t\t\t40m\tpeer1\t1\t3.2\t\t-1.5\t40\t0.200\t-2.0\t1\n"));
+  check("spots: the header once (its last column: how), then each spot — a phased one with what combined it",
+        g_str_has_prefix(sp, "# t_ms\t") && strstr(sp, "\theld\thow\n") &&
+        strstr(sp, "\n1796376217228\t14046.50\tOK1MCK\tCW\t41.6\t25.0\t20m\tlocal\t0\t\t\t\t\t\t\t\t\n") &&
+        strstr(sp, "\n1796376218000\t7025.00\tOK1 X\tCW\t\t\t40m\tpeer1\t1\t3.2\t\t-1.5\t40\t0.200\t-2.0\t1\tmrc\n"));
   g_free(sp);
   /* phase-<band>.jsonl: a file a band, a line a call, the members inside */
   skim_hd_datalog_phase(d, "40m", "state", "\"phase\":{\"mode\":\"auto\"},\"groups\":[],\"chans\":[]");

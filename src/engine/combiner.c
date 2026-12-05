@@ -1198,6 +1198,15 @@ gboolean skim_combiner_chan_info(const SkimCombiner *c, guint chan,
   out->meas_gain_a_db = h->meas_gain_a_db;
   out->meas_ab_db = h->meas_ab_db;
   out->guard = h->guard_s > 0;
+  /* what that weight is: a hand-set one; one antenna alone (the other's
+   * coefficient is zero — the mode, the guard, the better antenna by the
+   * estimates, nobody held and no null); else both antennas, with the
+   * noise's correlation (a null: MVDR) or without (MRC) */
+  const double pa = creal(h->c1[0] * conj(h->c1[0])), pb = creal(h->c1[1] * conj(h->c1[1]));
+  out->how = c->cfg.mode == SKIM_PHASE_FIXED || manual_on(c, h) ? SKIM_PHASE_HOW_FIXED
+             : pb <= 1e-9 * pa ? SKIM_PHASE_HOW_A
+             : pa <= 1e-9 * pb ? SKIM_PHASE_HOW_B
+             : h->corr ? SKIM_PHASE_HOW_MVDR : SKIM_PHASE_HOW_MRC;
   return TRUE;
 }
 

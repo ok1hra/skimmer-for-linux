@@ -54,6 +54,10 @@ typedef struct {
   /* meas: gain_db, gain_a_db and ab_db were measured on the decoder's marks
    * and spaces (the same samples for A, B and the output), not estimated */
   gboolean meas;
+  /* how: what the station's channel was combined by when it was spotted
+   * (combiner.h's SkimPhaseHow — Auto resolved: MRC, MVDR, one antenna
+   * alone, a hand-set weight; 0 = not known) */
+  guint8 how;
 } SkimRbnPhase;
 
 /* Every spot the feed sends, on the spotting thread, before any delay;

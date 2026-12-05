@@ -279,6 +279,12 @@ typedef struct {
   guint64         cpu_prev;    /* clock ticks, utime + stime                  */
   gint64          cpu_prev_us;
   double          cpu_pct;
+  /* the helper programs' load, % of one core over the last half minute
+   * (their work comes in bursts — an FT8 cycle every 15 s; -1: no reading
+   * yet): the ring of their ticks, a second a slot */
+  double          cpu_helpers_pct;
+  struct { gint64 us; guint64 ticks; } help_ring[32];
+  guint           help_n;
   guint64         cpu_mode_prev[M_N];   /* ns, the pipelines' engine threads */
   double          cpu_mode_pct[M_N];    /* CW, RTTY: % of one core           */
   GPtrArray      *temp_paths;  /* the CPU's temperature sensors (°C × 1000)  */
@@ -318,6 +324,7 @@ typedef struct {
   gint64    minute;            /* the unix minute being collected             */
   guint64   min_frames_prev, min_lost_prev;
   guint64   min_pipe_drop_prev, min_ft8_skip_prev, min_js8_skip_prev;   /* the losses' counters */
+  guint64   min_pipe_off_prev, min_ft8_off_prev, min_js8_off_prev;      /* … and what they are a part of */
   guint64   min_cpu_prev, min_mode_prev[M_N];  /* CPU at the last minute's end  */
   guint64   min_child_prev;                     /* … the helper programs'        */
   gint64    min_cpu_us;                         /* … and when (0 = not yet)      */
@@ -910,6 +917,67 @@ static guint64 cpu_ticks_of(gboolean children) {
   return children ? (guint64)MAX(cut, 0) + (guint64)MAX(cst, 0) : (guint64)ut + st;
 }
 static guint64 cpu_ticks(void) { return cpu_ticks_of(FALSE); }
+
+/* Clock ticks of the helper programs that RUN now — ionospotter-jttyd (it
+ * never ends), a kept-running ionospotter-js8d, an FT8 or WSPR decoder in
+ * the middle of its cycle: each child's utime + stime and what it waited
+ * for itself, from /proc. The children this process has waited for are in
+ * cpu_ticks_of(TRUE); the two together are every helper's CPU (Dan,
+ * 2026-12-05: "CPU 16 %, 87 °C" — the page counted this process alone, and
+ * the helpers were another 9 cores). FALSE: a kernel that does not list a
+ * task's children (no /proc/<pid>/task/<tid>/children) — *out is 0. */
+static gboolean live_helper_ticks(guint64 *out) {
+  *out = 0;
+  GDir *d = g_dir_open("/proc/self/task", 0, NULL);
+  if (!d) { return FALSE; }
+  gboolean listed = FALSE;
+  const char *tid;
+  while ((tid = g_dir_read_name(d))) {
+    char path[96], *kids = NULL;
+    g_snprintf(path, sizeof(path), "/proc/self/task/%s/children", tid);
+    if (!g_file_get_contents(path, &kids, NULL, NULL)) { continue; }
+    listed = TRUE;
+    for (char *p = kids; *p;) {
+      char *end = NULL;
+      const long pid = strtol(p, &end, 10);
+      if (end == p) { break; }
+      p = end;
+      char buf[1024];
+      g_snprintf(path, sizeof(path), "/proc/%ld/stat", pid);
+      FILE *f = fopen(path, "r");
+      if (!f) { continue; }                      /* gone meanwhile             */
+      const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+      fclose(f);
+      buf[n] = '\0';
+      const char *q = strrchr(buf, ')');
+      unsigned long ut = 0, st = 0;
+      long cut = 0, cst = 0;
+      if (q && sscanf(q + 2, "%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu %ld %ld",
+                      &ut, &st, &cut, &cst) == 4) {
+        *out += (guint64)ut + st + (guint64)MAX(cut, 0) + (guint64)MAX(cst, 0);
+      }
+    }
+    g_free(kids);
+  }
+  g_dir_close(d);
+  return listed;
+}
+
+/* Every helper program's CPU so far, clock ticks: the ones waited for and
+ * the ones running. A helper that ends between the two readings would be
+ * counted twice or not at all: read again until none did. js8: a kernel
+ * without the children's list still has the kept-running JS8 decoders'. */
+static guint64 helper_ticks(SkimHdJs8 *js8) {
+  guint64 done = cpu_ticks_of(TRUE), live = 0;
+  gboolean listed = FALSE;
+  for (int i = 0; i < 4; i++) {
+    listed = live_helper_ticks(&live);
+    const guint64 again = cpu_ticks_of(TRUE);
+    if (again == done) { break; }
+    done = again;
+  }
+  return done + (listed ? live : js8 ? skim_hd_js8_helper_ticks(js8) : 0);
+}
 
 /* The CPU's temperature sensors, found once at start: the inputs of a CPU's
  * hwmon chip (coretemp, k10temp, zenpower, cpu_thermal …), else a CPU's
@@ -1705,15 +1773,17 @@ static void status_build(Hd *h, gboolean print) {
   g_date_time_unref(dt);
 
   g_string_append_printf(con,
-      "── %s · %s · lost %.2f %% · %.0f pkt/s · CPU %.0f %% · feed :%d %u client%s, "
+      "── %s · %s · lost %.2f %% · %.0f pkt/s · CPU %.0f %% + helpers %.0f %% · feed :%d %u client%s, "
       "%" G_GUINT64_FORMAT " lines · dict %u · up %" G_GINT64_FORMAT ":%02d\n"
       "   band  mode  centre kHz   span kHz        decoders  active  stations  spots  drops  kS/s\n",
-      clock, src->state, lost_pct, h->pps, h->cpu_pct, h->feed ? h->cfg.feed_port : 0,
+      clock, src->state, lost_pct, h->pps, h->cpu_pct, MAX(h->cpu_helpers_pct, 0.0), h->feed ? h->cfg.feed_port : 0,
       fclients, fclients == 1 ? "" : "s", flines, (guint)skim_callsign_dict_size(),
       up_s / 3600, (int)(up_s / 60 % 60));
 
 
   char temp[G_ASCII_DTOSTR_BUF_SIZE] = "null";       /* the CPU temperature now */
+  char helpers[G_ASCII_DTOSTR_BUF_SIZE] = "null";    /* the helper programs' load, the last half minute */
+  if (h->cpu_helpers_pct >= 0) { g_ascii_formatd(helpers, sizeof(helpers), "%.1f", h->cpu_helpers_pct); }
   if (!isnan(h->temp_c)) { g_ascii_formatd(temp, sizeof(temp), "%.1f", h->temp_c); }
   char *jstate = skim_json_str(src->state);
   char *jcall = skim_json_str(h->cfg.feed_call ? h->cfg.feed_call : "");
@@ -1785,7 +1855,7 @@ static void status_build(Hd *h, gboolean print) {
                         src->why ? src->why : "search", h->offline_since);
   g_string_append_printf(json,
       "{\"version\":\"%s\",\"started_us\":%" G_GINT64_FORMAT ",\"time\":\"%s\",\"radio\":\"%s\",\"streaming\":%s,\"host\":\"%s\","
-      "\"call\":\"%s\",\"locator\":\"%s\",\"clock_ppm\":%.2f,\"rate\":%u,\"lost_pct\":%.3f,\"packets_per_s\":%.0f,\"cpu_pct\":%.1f,\"cpus\":%u,"
+      "\"call\":\"%s\",\"locator\":\"%s\",\"clock_ppm\":%.2f,\"rate\":%u,\"lost_pct\":%.3f,\"packets_per_s\":%.0f,\"cpu_pct\":%.1f,\"cpu_helpers_pct\":%s,\"cpus\":%u,"
       "\"cpu_cw_pct\":%.1f,\"cpu_rtty_pct\":%.1f,\"cpu_temp_c\":%s,"
       "\"engine\":\"%s\","
       "\"feed_policy\":{\"min_score\":%.2f,\"min_hearings\":%u,\"settle_s\":%.1f,"
@@ -1796,7 +1866,7 @@ static void status_build(Hd *h, gboolean print) {
       "\"suppress_cw_on_rtty\":%s,\"feed_port\":%d,\"feed_rtty\":%s,\"feed_clients\":%u,\"feed_lines\":%" G_GUINT64_FORMAT ","
       "\"dict_calls\":%u,\"uptime_s\":%" G_GINT64_FORMAT ",\"offline\":%s",
       SKIMMER_VERSION, h->started_us, clock, jstate, src->streaming ? "true" : "false", jhost, jcall, h->cfg.locator, src->ppm, h->cfg.rate, lost_pct,
-      h->pps, h->cpu_pct, g_get_num_processors(), h->cpu_mode_pct[M_CW], h->cpu_mode_pct[M_RTTY], temp, engine, pol_score,
+      h->pps, h->cpu_pct, helpers, g_get_num_processors(), h->cpu_mode_pct[M_CW], h->cpu_mode_pct[M_RTTY], temp, engine, pol_score,
       pol_hear, pol_settle, pol_nd, pol_fresh,
       pol_fold, folded, jgate, h->switches_json, supervisor_json(), jrbn, jpeers, dups,
       h->cfg.suppress_cw_on_rtty ? "true" : "false",
@@ -2145,12 +2215,13 @@ static void stats_minute(Hd *h) {
           (float)(100.0 * (double)(mode_ns[k] - h->min_mode_prev[k]) / 1e9 / wall);
     }
   }
-  /* the helper programs (ionospotter-ft8d, ionospotter-js8d, ionospotter-wsprd): their
-   * CPU is not in this process's; NaN until one ran. A kept-running
-   * ionospotter-js8d reaches the children's times only once it ends: its CPU
-   * so far is read from /proc */
-  const guint64 child = cpu_ticks_of(TRUE) + (h->js8 ? skim_hd_js8_helper_ticks(h->js8) : 0);
-  m.glob[SKIM_SG_CPU_HELPERS] = wall > 0 && h->min_cpu_us && (h->ft8 || h->js8 || h->wspr) &&
+  /* the helper programs (ionospotter-ft8d, ionospotter-js8d, ionospotter-wsprd,
+   * ionospotter-jttyd): their CPU is not in this process's; NaN until one
+   * ran. The ones that still run (JTTY's, a kept-running JS8 decoder) reach
+   * the children's times only once they end: their CPU so far is read from
+   * /proc (helper_ticks) */
+  const guint64 child = helper_ticks(h->js8);
+  m.glob[SKIM_SG_CPU_HELPERS] = wall > 0 && h->min_cpu_us && (h->ft8 || h->js8 || h->wspr || h->jtty) &&
                                         child >= h->min_child_prev
                                     ? (float)(100.0 * (double)(child - h->min_child_prev) /
                                               (double)sysconf(_SC_CLK_TCK) / wall)
@@ -2171,7 +2242,7 @@ static void stats_minute(Hd *h) {
     m.glob[SKIM_SG_RP_LOAD] = (float)rd.load1;
     m.glob[SKIM_SG_RP_MBPS_A] = (float)rd.mbps[0];
     m.glob[SKIM_SG_RP_MBPS_B] = (float)rd.mbps[1];
-    SkimHdRpMinute rm = { NAN, { NAN, NAN }, { NAN, NAN }, NAN };
+    SkimHdRpMinute rm = { NAN, { NAN, NAN }, { NAN, NAN }, NAN, NAN };
     if (h->rp) { skim_hd_rp_take_minute(h->rp, &rm); }
     /* its restarts: the uptime's fall (once the status is read again) — the
      * same restart already counted from the silence within 30 min is not
@@ -2188,6 +2259,7 @@ static void stats_minute(Hd *h) {
     m.glob[SKIM_SG_RP_BOOT] = h->cfg.source == SKIM_HD_SOURCE_HPSDR_P1 ? (float)boots : NAN;
     h->boots_min = 0;
     m.glob[SKIM_SG_RP_OVF] = (float)rm.overflows;
+    m.glob[SKIM_SG_RP_PKTS] = (float)rm.packets;
     m.glob[SKIM_SG_RP_PEAK1] = (float)rm.peak_db[0];
     m.glob[SKIM_SG_RP_PEAK2] = (float)rm.peak_db[1];
     m.glob[SKIM_SG_RP_CLIP1] = (float)rm.clips[0];
@@ -2195,12 +2267,16 @@ static void stats_minute(Hd *h) {
   }
   h->temp_peak = NAN;
   {                                            /* what the decoders let go (NaN: none runs) */
-    guint64 fr = 0, dr = 0, pipe = 0;
+    guint64 fr = 0, dr = 0, pipe = 0, pipe_off = 0;
     gboolean digi = FALSE, pipes = FALSE;
     for (guint i = 0; i < h->nb; i++) {
       Band *b = &h->band[i];
       for (guint k = 0; k < M_N; k++) {
-        if (b->dec[k].p) { pipes = TRUE; pipe += skim_pipeline_dropped_blocks(b->dec[k].p); }
+        if (b->dec[k].p) {
+          pipes = TRUE;
+          pipe += skim_pipeline_dropped_blocks(b->dec[k].p);
+          pipe_off += skim_pipeline_offered_blocks(b->dec[k].p);
+        }
       }
       if (!b->digi_q) { continue; }
       digi = TRUE;
@@ -2219,6 +2295,14 @@ static void stats_minute(Hd *h) {
     m.glob[SKIM_SG_JS8_SKIP] = h->js8 && j8 >= h->min_js8_skip_prev ? (float)(j8 - h->min_js8_skip_prev) : NAN;
     h->min_ft8_skip_prev = f8;
     h->min_js8_skip_prev = j8;
+    /* what those counts are a part of: the blocks, cycles and periods that came */
+    const guint64 f8o = skim_hd_ft8_offered(h->ft8), j8o = skim_hd_js8_offered(h->js8);
+    m.glob[SKIM_SG_PIPE_BLOCKS] = pipes && pipe_off >= h->min_pipe_off_prev ? (float)(pipe_off - h->min_pipe_off_prev) : NAN;
+    m.glob[SKIM_SG_FT8_CYCLES] = h->ft8 && f8o >= h->min_ft8_off_prev ? (float)(f8o - h->min_ft8_off_prev) : NAN;
+    m.glob[SKIM_SG_JS8_PERIODS] = h->js8 && j8o >= h->min_js8_off_prev ? (float)(j8o - h->min_js8_off_prev) : NAN;
+    h->min_pipe_off_prev = pipe_off;
+    h->min_ft8_off_prev = f8o;
+    h->min_js8_off_prev = j8o;
   }
   m.glob[SKIM_SG_RADIO] = 0;
   for (guint i = 0; src->streaming && h->cfg.hosts[i]; i++) {
@@ -2598,6 +2682,18 @@ static gboolean tick(gpointer data) {
       if (h->band[i].dec[k].p) { mode_ns[k] += skim_pipeline_cpu_ns(h->band[i].dec[k].p); }
     }
   }
+  {                                            /* the helpers, over the ring's ~30 s */
+    const guint N = G_N_ELEMENTS(h->help_ring);
+    const guint64 ht = helper_ticks(h->js8);
+    const guint at = h->help_n % N, old = h->help_n >= N - 1 ? (h->help_n + 1) % N : 0;
+    h->help_ring[at].us = now;
+    h->help_ring[at].ticks = ht;
+    const double wall = h->help_n ? (now - h->help_ring[old].us) / 1e6 : 0;
+    h->cpu_helpers_pct = wall >= 5 && ht >= h->help_ring[old].ticks
+        ? 100.0 * (double)(ht - h->help_ring[old].ticks) / (double)sysconf(_SC_CLK_TCK) / wall
+        : h->help_n ? h->cpu_helpers_pct : -1;
+    h->help_n++;
+  }
   if (h->cpu_prev_us) {
     const double wall = (now - h->cpu_prev_us) / 1e6;
     h->cpu_pct = wall > 0 ? 100.0 * (double)(cpu - h->cpu_prev) /
@@ -2696,7 +2792,7 @@ static char *status_public(const char *full, gboolean outside) {
      * IQ lost — here and in the workers' status the hub passes on. The
      * temperature (the thermal guard's too) goes to everyone: Dan,
      * 2026-11-21 — the visitors see why bands go OFF */
-    { "\"(cpu_pct|cpus|cpu_cw_pct|cpu_rtty_pct|lost_pct|packets_per_s|rp_load|rp_mem_mb|rmem_max|rmem_want)\":-?[0-9.eE+-]+",
+    { "\"(cpu_pct|cpu_helpers_pct|cpus|cpu_cw_pct|cpu_rtty_pct|lost_pct|packets_per_s|rp_load|rp_mem_mb|rmem_max|rmem_want)\":-?[0-9.eE+-]+",
       "\"\\1\":null" },
     /* CW v4's load and the compute check: machine readings too */
     { "\"v4\":\\{[^{}]*\\}", "\"v4\":null" },
@@ -2830,7 +2926,8 @@ static char *web_status(GHashTable *q, SkimHdWebWho who, guint *st, const char *
 static char *stats_public(const char *full) {
   static GRegex *re;
   if (!re) {
-    re = g_regex_new("\"(cpu|cpu_cw|cpu_rtty|lost|rp_load|rp_ovf|digi_drop|pipe_drop|ft8_skip|js8_skip|v4_late)\":"
+    re = g_regex_new("\"(cpu|cpu_cw|cpu_rtty|lost|rp_load|rp_ovf|digi_drop|pipe_drop|ft8_skip|js8_skip|v4_late|"
+                     "pipe_blocks|ft8_cycles|js8_periods|rp_pkts)\":"
                      "\\[[^\\]]*\\]", G_REGEX_OPTIMIZE,
                      0, NULL);
   }
@@ -3906,6 +4003,7 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
     s->meas = phase->meas;
     s->ab_meter_db = phase->ab_meter_db;
     s->phase_meter_db = phase->meter_db;
+    s->how = phase->how;
   }
   s->t = g_get_real_time() / G_USEC_PER_SEC;
   g_strlcpy(s->call, call, sizeof(s->call));
@@ -4017,6 +4115,8 @@ static gboolean spot_json(const SkimHdSpot *s, gpointer user) {
     static const char *const K[7] = { "phase", "phase_a", "ab_db", "ab_deg", "share_a", "ab_meter", "phase_meter" };
     g_string_append_printf(o, ",\"held\":%s", s->held ? "true" : "false");
     if (s->meas) { g_string_append(o, ",\"meas\":true"); }   /* measured, not estimated */
+    /* what combined it — Auto's own choice for the station: mrc, mvdr, a, b, fixed */
+    if (s->how) { g_string_append_printf(o, ",\"how\":\"%s\"", skim_phase_how_name((SkimPhaseHow)s->how)); }
     for (int k = 0; k < 7; k++) {
       char n[G_ASCII_DTOSTR_BUF_SIZE];
       g_ascii_formatd(n, sizeof(n), k == 3 ? "%.0f" : k == 4 ? "%.2f" : "%.1f", v[k]);

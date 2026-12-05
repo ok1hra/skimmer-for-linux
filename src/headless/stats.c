@@ -8,7 +8,7 @@
  * slot of a minute in tier t is (minute / res mod len); a slot whose start
  * is not the current one is cleared first.
  *
- * File (version 10): a header, then the three rings one after the other.
+ * File (version 12): a header, then the three rings one after the other.
  * Native byte order — the file never leaves the machine that wrote it.
  * Versions 1 and 2 (the minutes only) are read, their week merged into the
  * coarser rings; versions 3–9 (the rings: 8 or 16 bands, two to four modes,
@@ -37,7 +37,8 @@
  *                 "rp_temp": …, "rp_load": …, "rp_mbps_a": …, "rp_mbps_b": …,
  *                 "rp_ovf": …, "rp_peak1": …, "rp_peak2": …, "rp_clip1": …, "rp_clip2": …,
  *                 "digi_drop": …, "pipe_drop": …, "ft8_skip": …, "js8_skip": …, "v4_late": …,
- *                 "rp_boot": …, "lost_mean": …, "digi_drop_mean": …, "v4_late_mean": … } }
+ *                 "rp_boot": …, "pipe_blocks": …, "ft8_cycles": …, "js8_periods": …, "rp_pkts": …,
+ *                 "lost_mean": …, "digi_drop_mean": …, "v4_late_mean": … } }
  *   A bucket sums the counts (spots, stations, folded, gate_below), averages
  *   the levels (active, cpu, clients, snr, streaming = the share of minutes
  *   streamed) over the minutes that had them, takes the worst lost, the
@@ -57,7 +58,7 @@
 #include "json.h"
 
 #define MAGIC   "SKIMSTAT"
-#define VERSION 11                   /* 3: the 15-minute and hour rings;
+#define VERSION 12                   /* 3: the 15-minute and hour rings;
                                       * 4: the CPU temperature;
                                       * 5: the thermal guard's pauses;
                                       * 6: FT8, the helpers' CPU;
@@ -66,7 +67,9 @@
                                       * 9: its overflows, ADC peaks and clips;
                                       * 10: what the decoders let go;
                                       * 11: the CW v4 guard's pauses, the
-                                      *     Red Pitaya's restarts          */
+                                      *     Red Pitaya's restarts;
+                                      * 12: the totals behind the losses   */
+#define V11_SG_N 24                  /* version 11's global metrics          */
 #define V10_SM_N 7                   /* versions 5–10's band metrics         */
 #define V10_SG_N 23                  /* version 10's global metrics          */
 #define V8_SG_N 13                   /* version 8's global metrics           */
@@ -111,6 +114,8 @@ static const struct { const char *name; Agg agg; } GLOB_M[SKIM_SG_N] = {
   [SKIM_SG_DIGI_DROP] = { "digi_drop", AGG_MAX }, [SKIM_SG_PIPE_DROP] = { "pipe_drop", AGG_SUM },
   [SKIM_SG_FT8_SKIP] = { "ft8_skip", AGG_SUM },  [SKIM_SG_JS8_SKIP] = { "js8_skip", AGG_SUM },
   [SKIM_SG_V4_LATE] = { "v4_late", AGG_MAX },   [SKIM_SG_RP_BOOT] = { "rp_boot", AGG_SUM },
+  [SKIM_SG_PIPE_BLOCKS] = { "pipe_blocks", AGG_SUM }, [SKIM_SG_FT8_CYCLES] = { "ft8_cycles", AGG_SUM },
+  [SKIM_SG_JS8_PERIODS] = { "js8_periods", AGG_SUM }, [SKIM_SG_RP_PKTS] = { "rp_pkts", AGG_SUM },
 };
 
 typedef struct {
@@ -230,6 +235,19 @@ typedef struct {
   MinuteV10 m;
   guint8    n[NV10];
 } SlotV10;
+
+/* Version 11: this version's bands, modes and band metrics, 24 global ones
+ * (no totals behind the losses). */
+typedef struct {
+  float band[SKIM_STATS_BANDS][SKIM_STATS_MODES][SKIM_SM_N];
+  float glob[V11_SG_N];
+} MinuteV11;
+#define NV11 (SKIM_STATS_BANDS * SKIM_STATS_MODES * SKIM_SM_N + V11_SG_N)
+typedef struct {
+  gint64    start;
+  MinuteV11 m;
+  guint8    n[NV11];
+} SlotV11;
 
 /* Version 3: a ring slot of those. */
 typedef struct {
@@ -478,7 +496,9 @@ static gboolean load(SkimStats *s) {
                       len == file_len8_of(sizeof(SlotV9));
   const gboolean v10 = head_ok && rings8_ok && h->version == 10 && h->sg_n == V10_SG_N &&
                        len == file_len8_of(sizeof(SlotV10));
-  const gboolean v11 = head_ok && rings8_ok && h->version == VERSION && h->sg_n == SKIM_SG_N &&
+  const gboolean v11 = head_ok && rings8_ok && h->version == 11 && h->sg_n == V11_SG_N &&
+                       len == file_len8_of(sizeof(SlotV11));
+  const gboolean v12 = head_ok && rings8_ok && h->version == VERSION && h->sg_n == SKIM_SG_N &&
                        len == file_len();
   gboolean same = FALSE;
   if (v1 || v2) {
@@ -592,7 +612,29 @@ static gboolean load(SkimStats *s) {
     g_message("stats: %s is a version 10 history — carried over, the CW v4 guard's pauses start "
               "now (the old file kept as %s, for an older build)", s->path, kept);
     g_free(kept);
-  } else if (v11) {
+  } else if (v11) {                            /* slot by slot, the losses' totals empty */
+    int from[SKIM_STATS_BANDS];
+    columns(h8->names, SKIM_STATS_BANDS, s, from);
+    for (guint t = 0; t < NTIER; t++) {
+      const SlotV11 *in = (const SlotV11 *)(data + ring_offset8_of(t, sizeof(SlotV11)));
+      for (guint i = 0; i < TIER[t].len; i++) {
+        SkimStatsMinute m;
+        guint8 n[NV];
+        from_older(&m, n, SKIM_STATS_BANDS, &in[i].m.band[0][0][0], SKIM_SM_N, in[i].m.glob, V11_SG_N,
+                   in[i].n, SKIM_STATS_MODES);
+        Slot *o = &s->ring[t][i];
+        o->start = in[i].start;
+        remap(&o->m, &m, from, s->nb, o->n, n);
+      }
+    }
+    s->dirty = TRUE;                           /* written as this version   */
+    char *kept;
+    keep_old(s, data, len, h->version, &kept);
+    g_message("stats: %s is a version 11 history — carried over, the totals behind the losses "
+              "(blocks, cycles, periods, packets) start now (the old file kept as %s, for an older build)",
+              s->path, kept);
+    g_free(kept);
+  } else if (v12) {
     int from[SKIM_STATS_BANDS];
     columns(h8->names, SKIM_STATS_BANDS, s, from);
     for (guint t = 0; t < NTIER; t++) {

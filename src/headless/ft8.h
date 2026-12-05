@@ -232,6 +232,9 @@ gboolean skim_hd_ft8_minute(SkimHdFt8 *f, guint b, SkimHdFt8Minute *out);
 /* The cycles skipped since the start (a dial's next cycle came while the
  * one before still waited for a decoder: the machine behind). */
 guint64 skim_hd_ft8_skipped(SkimHdFt8 *f);
+/* Every cycle handed to the decoders since the start, the skipped ones too
+ * (merged decoding: each antenna's own) — what the skipped are a part of. */
+guint64 skim_hd_ft8_offered(SkimHdFt8 *f);
 
 /* Wait until every cycle handed over so far is decoded (the gate). */
 void skim_hd_ft8_drain(SkimHdFt8 *f);

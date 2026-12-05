@@ -335,6 +335,8 @@ struct _SkimHdFt8 {
   GHashTable *seen;                     /* "CALL|rx" → gint64 *: last decoded (ms) */
   GHashTable *grids;                    /* call → its locator, from any decode   */
   guint64  cycles, ndecodes, skipped, spots;
+  guint64  offered;              /* every cycle handed to the decoders (each antenna's own
+                                  * where merged): what the skipped are a part of */
   gint64   last_cycle;
   guint    last_decodes;
   char    *error;
@@ -439,6 +441,7 @@ static void cycle_cb(gint64 start_ms, gint16 *pcm, guint n, gpointer user) {
   j->pcm = pcm;
   j->n = n;
   g_mutex_lock(&f->lock);
+  f->offered++;
   if (s->waiting[src]) {                        /* still queued: the machine is behind */
     s->waiting[src]->skip = TRUE;
     f->skipped++;
@@ -801,6 +804,14 @@ guint64 skim_hd_ft8_skipped(SkimHdFt8 *f) {
   if (!f) { return 0; }
   g_mutex_lock(&f->lock);
   const guint64 v = f->skipped;
+  g_mutex_unlock(&f->lock);
+  return v;
+}
+
+guint64 skim_hd_ft8_offered(SkimHdFt8 *f) {
+  if (!f) { return 0; }
+  g_mutex_lock(&f->lock);
+  const guint64 v = f->offered;
   g_mutex_unlock(&f->lock);
   return v;
 }

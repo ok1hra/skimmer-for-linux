@@ -185,6 +185,8 @@ typedef struct {
 gboolean   skim_hd_js8_minute(SkimHdJs8 *j, guint b, SkimHdJs8Minute *out);
 /* The periods skipped since the start (as FT8's). */
 guint64    skim_hd_js8_skipped(SkimHdJs8 *j);
+/* Every period handed to the decoders since the start (as FT8's). */
+guint64    skim_hd_js8_offered(SkimHdJs8 *j);
 
 char      *skim_hd_js8_dials_text(SkimHdJs8 *j);
 char      *skim_hd_js8_status_json(SkimHdJs8 *j);

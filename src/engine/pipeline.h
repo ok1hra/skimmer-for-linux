@@ -495,6 +495,9 @@ guint64 skim_pipeline_spots(const SkimPipeline *p);
 guint64 skim_pipeline_rbn_spots(const SkimPipeline *p);
 guint   skim_pipeline_stations(const SkimPipeline *p);
 guint64 skim_pipeline_dropped_blocks(const SkimPipeline *p);
+/* Every IQ block the source handed over, the dropped ones too: what the
+ * dropped are a part of (the Losses table's "/ of how many"). */
+guint64 skim_pipeline_offered_blocks(const SkimPipeline *p);
 /* CW decodes dropped for lying on an RTTY pair (cfg.rtty_pairs). */
 guint64 skim_pipeline_rtty_suppressed(const SkimPipeline *p);
 /* Decoder channels in the bank (0 until the first block sized it). */

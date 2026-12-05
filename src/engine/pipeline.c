@@ -344,6 +344,7 @@ struct _SkimPipeline {
   volatile guint64 cpu_ns;      /* the engine thread's CPU time (live mode)    */
   volatile guint64 pf_cpu_ns;   /* the helpers' CPU time, all of it            */
   volatile guint64 dropped;
+  volatile guint64 offered;                    /* every block that came, dropped or not */
   guint64          spots_total;                /* survives stop()            */
 };
 
@@ -498,7 +499,7 @@ gboolean skim_pipeline_station_phase(const SkimStation *st, SkimRbnPhase *out) {
   const gboolean held = st->held && isfinite(st->ab_held_db);
   *out = (SkimRbnPhase){ st->phase_gain_db, st->phase_a_db, held ? st->ab_held_db : meter,
                          st->phase_deg, st->share_a, held, meter, st->phase_meter_db,
-                         held && st->phase_meas };
+                         held && st->phase_meas, st->phase_how };
   return TRUE;
 }
 
@@ -582,6 +583,9 @@ static void phase_fill(SkimPipeline *p, SkimStation *st, guint c) {
   SkimCombinerChanInfo ci;
   const gboolean info = p->comb && !p->b_missing && skim_combiner_chan_info(p->comb, c, &ci);
   st->phase_deg = info ? ci.sig_phase_deg : NAN;
+  /* what its channel's weight is — Auto's own choice there (the DX cluster's
+   * A↔B); antenna B's stream missing: A alone */
+  st->phase_how = (guint8)(info ? ci.how : p->b_missing ? SKIM_PHASE_HOW_A : SKIM_PHASE_HOW_NONE);
   /* each antenna's part of the station in the output (Dan, 2026-12-04: "z
    * jaké antény šel signál z kolika procent"): |ca|²·P_A against |cb|²·P_B —
    * the station's power on each (the combiner's, while it steers there),
@@ -1447,6 +1451,7 @@ static void tx_fwd_cb(gboolean tx, gpointer user) {
 static void iq2_cb(const float *iq, const float *iq_b, guint nframes, double rate,
                    double center, gpointer user) {
   SkimPipeline *p = user;
+  p->offered++;
   const gint qlen = g_async_queue_length(p->queue);
   if (qlen >= QUEUE_MAX &&
       (double)g_atomic_int_get(&p->q_frames) >= QUEUE_S * MAX(rate, 1.0)) {
@@ -3088,6 +3093,7 @@ guint skim_pipeline_stations(const SkimPipeline *p) {
   return skim_station_table_size(p->stations);
 }
 guint64 skim_pipeline_dropped_blocks(const SkimPipeline *p) { return p->dropped; }
+guint64 skim_pipeline_offered_blocks(const SkimPipeline *p) { return p->offered; }
 
 guint64 skim_pipeline_rtty_suppressed(const SkimPipeline *p) { return p->rtty_supp; }
 

@@ -928,6 +928,99 @@ int main(void) {
     g_remove(path);
   }
 
+  printf("== a version 11 file (no totals behind the losses)\n");
+  {
+    enum { G11 = 24, NB = SKIM_STATS_BANDS, M = SKIM_STATS_MODES, SM = SKIM_SM_N, N11 = NB * M * SM + G11 };
+    typedef struct {
+      char    magic[8];
+      guint32 version, minutes, bands, modes, sm_n, sg_n;
+      char    names[NB][16];
+      guint32 ntier, tier_res[3], tier_len[3], pad;
+    } H11;
+    typedef struct {
+      gint64 start;
+      float  band[NB][M][SM];
+      float  glob[G11];
+      guint8 n[N11];
+    } S11;
+    const guint res[3] = { 1, 15, 60 }, tl[3] = { SKIM_STATS_MINUTES, 90 * 24 * 4, 2 * 365 * 24 };
+    gsize len = sizeof(H11);
+    for (int t = 0; t < 3; t++) { len += tl[t] * sizeof(S11); }
+    char *buf = g_malloc0(len);
+    H11 *h = (H11 *)buf;
+    memcpy(h->magic, "SKIMSTAT", 8);
+    h->version = 11;
+    h->bands = NB;
+    h->modes = M;
+    h->sm_n = SM;
+    h->sg_n = G11;
+    h->ntier = 3;
+    for (int t = 0; t < 3; t++) { h->tier_res[t] = res[t]; h->tier_len[t] = tl[t]; }
+    g_strlcpy(h->names[0], "20m", 16);
+    g_strlcpy(h->names[1], "40m", 16);
+    gsize off = sizeof(H11);
+    for (int t = 0; t < 3; t++) {
+      S11 *sl = (S11 *)(buf + off);
+      for (guint i = 0; i < tl[t]; i++) {
+        for (guint b = 0; b < NB; b++)
+          for (guint k = 0; k < M; k++)
+            for (guint j = 0; j < SM; j++) sl[i].band[b][k][j] = NAN;
+        for (guint j = 0; j < G11; j++) sl[i].glob[j] = NAN;
+      }
+      S11 *one = &sl[(now / res[t]) % tl[t]];
+      one->start = now - now % res[t];
+      /* 40m CW (band 1, mode 0): 5 spots, the v4 guard's share; 3 FT8 cycles skipped, a restart of the board */
+      one->band[1][0][SKIM_SM_SPOTS] = 5;
+      one->n[(1 * M + 0) * SM + SKIM_SM_SPOTS] = 1;
+      one->band[1][0][SKIM_SM_LOAD] = 0.5f;
+      one->n[(1 * M + 0) * SM + SKIM_SM_LOAD] = 1;
+      one->glob[SKIM_SG_FT8_SKIP] = 3;
+      one->n[NB * M * SM + SKIM_SG_FT8_SKIP] = 1;
+      one->glob[SKIM_SG_RP_BOOT] = 1;
+      one->n[NB * M * SM + SKIM_SG_RP_BOOT] = 1;
+      off += tl[t] * sizeof(S11);
+    }
+    g_file_set_contents(path, buf, (gssize)len, NULL);
+    g_free(buf);
+    const char *bands[] = { "20m", "40m" };
+    SkimStats *s = skim_stats_open(path, bands, 2);
+    char *j = skim_stats_json(s, now, 1, 60);
+    char *sp = series_of(j, "spots", "40m"), *ld = series_of(j, "load_shed", "40m");
+    check("40m CW's spots, the v4 guard's share, the FT8 skips and the board's restart carried over",
+          sp && strcmp(sp, "5") == 0 && ld && strcmp(ld, "0.5") == 0 && strstr(j, "\"ft8_skip\":[3]") &&
+          strstr(j, "\"rp_boot\":[1]"));
+    check("… the totals behind the losses empty", strstr(j, "\"pipe_blocks\":[null]") &&
+          strstr(j, "\"ft8_cycles\":[null]") && strstr(j, "\"js8_periods\":[null]") && strstr(j, "\"rp_pkts\":[null]"));
+    g_free(sp); g_free(ld); g_free(j);
+    for (int i = 0; i < 2; i++) {                 /* from now on: of how many */
+      SkimStatsMinute m = minute_of(0, 0, 0, NAN);
+      m.glob[SKIM_SG_PIPE_DROP] = i;
+      m.glob[SKIM_SG_PIPE_BLOCKS] = 2500;
+      m.glob[SKIM_SG_FT8_SKIP] = 1;
+      m.glob[SKIM_SG_FT8_CYCLES] = 16;
+      m.glob[SKIM_SG_JS8_PERIODS] = 22;
+      m.glob[SKIM_SG_RP_PKTS] = 3000;
+      skim_stats_put(s, now + 1 + i, &m);
+    }
+    skim_stats_free(s);                          /* written as this version  */
+    s = skim_stats_open(path, bands, 2);
+    j = skim_stats_json(s, now + 2, 1, 60);
+    check("saved as this version and reopened: the totals summed (5000 blocks, 32 cycles, 44 periods, "
+          "6000 packets) beside what was let go (1 block, 5 cycles)",
+          strstr(j, "\"pipe_blocks\":[5000]") && strstr(j, "\"ft8_cycles\":[32]") &&
+          strstr(j, "\"js8_periods\":[44]") && strstr(j, "\"rp_pkts\":[6000]") &&
+          strstr(j, "\"pipe_drop\":[1]") && strstr(j, "\"ft8_skip\":[5]"));
+    g_free(j);
+    skim_stats_free(s);
+    char *keep = g_strconcat(path, ".v11", NULL);
+    GStatBuf kb;
+    check("… the version 11 file kept beside it, as it was (for an older build)",
+          g_stat(keep, &kb) == 0 && (gsize)kb.st_size == len);
+    g_remove(keep);
+    g_free(keep);
+    g_remove(path);
+  }
+
   printf("== the 15-minute and hour rings\n");
   {
     char *p2 = g_build_filename(dir, "tiers.bin", NULL);

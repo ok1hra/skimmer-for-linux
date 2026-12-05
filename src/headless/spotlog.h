@@ -39,6 +39,8 @@ typedef struct {
                                 * on the decoder's marks and spaces (the file:
                                 * HELD = 2)                                  */
   double ab_meter_db;          /* the meters' SNR B − A (NAN)                  */
+  guint8 how;                  /* what its channel was combined by (combiner.h's
+                                * SkimPhaseHow: Auto resolved; 0 = not known)  */
   double phase_meter_db;       /* phase_db by the three meters (NAN): the tip;
                                 * phase_db, phase_a_db are the combiner's own
                                 * estimate where it held the station        */

@@ -91,6 +91,8 @@ typedef struct {
    * and share_a come from; FALSE: the weight is the noise's (MRC: A alone) */
   gboolean held;
   double  ab_held_db;
+  guint8  phase_how;          /* what its channel's weight is (combiner.h's
+                               * SkimPhaseHow; 0 = not known)                */
   /* phase_gain_db, phase_a_db and ab_held_db were measured on the decoder's
    * marks and spaces (combiner.h meas_*), not estimated */
   gboolean phase_meas;

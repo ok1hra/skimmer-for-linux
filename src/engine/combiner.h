@@ -84,6 +84,35 @@ typedef enum {
                             * source (the product's default)                */
 } SkimPhaseMode;
 
+/* What a channel's weight is, whatever the band's mode asks for — AUTO
+ * resolved to what it does there (chan_info's how; a spot's "how", the DX
+ * cluster's A↔B — Dan, 2026-12-05: "namísto auto skutečně použitá metoda").
+ * One antenna alone: the mode A or B, the measured guard, the better
+ * antenna by the estimates, or a channel nobody holds where no null is
+ * steered (its reference antenna). */
+typedef enum {
+  SKIM_PHASE_HOW_NONE = 0,   /* not known: an older record, antenna B's stream  */
+  SKIM_PHASE_HOW_A,          /* antenna A alone                                */
+  SKIM_PHASE_HOW_B,          /* antenna B alone                                */
+  SKIM_PHASE_HOW_MRC,        /* both added, their noise taken as independent   */
+  SKIM_PHASE_HOW_MVDR,       /* both, with the noise's correlation: a null     */
+  SKIM_PHASE_HOW_FIXED,      /* a hand-set weight: the mode Fixed, the Φ panel */
+} SkimPhaseHow;
+
+/* "" | "a" | "b" | "mrc" | "mvdr" | "fixed"; anything else parses as NONE.
+ * In the header: the spot log and the data log write it without the engine. */
+static inline const char *skim_phase_how_name(SkimPhaseHow h) {
+  static const char *const N[] = { "", "a", "b", "mrc", "mvdr", "fixed" };
+  return (guint)h < G_N_ELEMENTS(N) ? N[h] : "";
+}
+
+static inline SkimPhaseHow skim_phase_how_parse(const char *s) {
+  for (guint i = SKIM_PHASE_HOW_A; s && i <= SKIM_PHASE_HOW_FIXED; i++) {
+    if (g_strcmp0(s, skim_phase_how_name((SkimPhaseHow)i)) == 0) { return (SkimPhaseHow)i; }
+  }
+  return SKIM_PHASE_HOW_NONE;
+}
+
 /* MVDR, MRC and AUTO estimate their weights; A, B and Fixed do not. */
 #define SKIM_PHASE_ADAPTIVE(m) \
   ((m) == SKIM_PHASE_MVDR || (m) == SKIM_PHASE_MRC || (m) == SKIM_PHASE_AUTO)
@@ -228,6 +257,7 @@ typedef struct {
   double   meas_gain_db, meas_gain_a_db, meas_ab_db;
   gboolean guard;          /* measured under the better antenna: the channel
                             * is on that antenna alone for now               */
+  SkimPhaseHow how;        /* what the weight the ramp is heading for is     */
 } SkimCombinerChanInfo;
 
 gboolean skim_combiner_chan_info(const SkimCombiner *c, guint chan,

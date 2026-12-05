@@ -25,7 +25,8 @@
  * are read and carried over: version 1 (no CPU split), 3 (no CPU
  * temperature), 4 (no thermal pauses), 5 (no FT8, no helpers' CPU), 6
  * (no JS8), 7 (8 bands, no Red Pitaya series), 8 (no overflows, peaks,
- * clips), 9 (no losses) and 10 (no CW v4 guard's pauses) with those empty.
+ * clips), 9 (no losses), 10 (no CW v4 guard's pauses) and 11 (no totals
+ * behind the losses) with those empty.
  *
  * Part of IonoSpotter. GPL-3.0-or-later.
  */
@@ -89,6 +90,13 @@ typedef enum {
   SKIM_SG_V4_LATE,         /* % of CW v4's windows skipped (its workers late) */
   SKIM_SG_RP_BOOT,         /* the Red Pitaya restarted (v11): its uptime fell, or
                             * both IPs silent ≥ 90 s while its status is unreadable */
+  /* v12: what the counted losses are a part of (the Losses table's "/ of
+   * how many" — Dan, 2026-12-05: a bare count does not say half or a
+   * thousandth) */
+  SKIM_SG_PIPE_BLOCKS,     /* IQ blocks handed to the CW/RTTY pipelines       */
+  SKIM_SG_FT8_CYCLES,      /* FT8/FT4 cycles handed to the decoders           */
+  SKIM_SG_JS8_PERIODS,     /* JS8 periods handed to the decoders              */
+  SKIM_SG_RP_PKTS,         /* packets the Red Pitaya's instances sent         */
   SKIM_SG_N,
 } SkimStatsGlobalMetric;
 
