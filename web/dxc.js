@@ -26,10 +26,9 @@ const Dxc = (() => {
   ];
   // Φ dB: what phasing gave a phased band's spot (its SNR over the better
   // antenna alone); the column is there only while a spot of a phased band
-  // is. Of the three phasing columns it is the one a first look shows (Dan,
-  // 2026-12-05: "one column, the one that tells the most, stays") — A|B % and
-  // A↔B are off until switched on under "columns", and what they say is in
-  // the Φ dB cell's tip
+  // is. All three phasing columns — Φ dB, A|B %, A↔B — are on at a first look
+  // (Dan, 2026-12-05: "defaultně zapni všechny fázovací sloupce"); each goes
+  // off under "columns", and the Φ dB cell's tip says the other two in words
   // after the call: the VOACAP wheel of its DXCC, while the server has a prediction
   const VOA_ICON = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
     '<circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 1.5V5.4M8 10.6v3.9M1.5 8h3.9M10.6 8h3.9" stroke="currentColor" stroke-width="1.2"/></svg>';
@@ -43,9 +42,13 @@ const Dxc = (() => {
   const msgRow = (s) => !!s.msg && !('phase' in s) && !('phase_a' in s);
   const PCOLS = new Set(['phase', 'mix', 'ab']);
   const pcolsOn = () => phaseSeen() || rows.some(msgRow);
-  // the phasing the band runs now (status.json bands[].phase.mode): an icon
-  // in A↔B instead of the phase's arrow (Dan, 2026-12-05) — MRC adds the two
-  // antennas, MVDR also puts a null on what interferes
+  // What combined the station, an icon in A↔B instead of the phase's arrow
+  // (Dan, 2026-12-05) — MRC adds the two antennas, MVDR also puts a null on
+  // what interferes, A or B is that antenna alone, F a hand-set weight. The
+  // spot's own "how" (v0.11.2: what its channel's weight was when it was
+  // spotted — Auto resolved, Dan: "namísto auto skutečně použitá metoda");
+  // a spot without it: the phasing the band runs now (status.json
+  // bands[].phase.mode), nothing where that is Auto
   const bandPhase = (band) => {
     const st = typeof status !== 'undefined' ? status : null;
     const b = st && (st.bands || []).find((x) => x.band === band);
@@ -58,6 +61,7 @@ const Dxc = (() => {
   const PH_NAME = { mrc: 'MRC — the two antennas added, each by how well it hears the station',
                     mvdr: 'MVDR — the antennas added for the station, with a null on what interferes',
                     fixed: 'Fixed — a hand-set gain and phase on B', a: 'A alone', b: 'B alone' };
+  const HOW_SHORT = { mrc: 'MRC', mvdr: 'MVDR (a null)', fixed: 'a hand-set weight', a: 'antenna A alone', b: 'antenna B alone' };
   const sgn = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}`;
   const antA = () => (typeof antIn === 'function' ? antIn(0) : 'IN1');
   const antB = () => (typeof antIn === 'function' ? antIn(1) : 'IN2');
@@ -69,7 +73,7 @@ const Dxc = (() => {
                 // WSPR, FT8 and FT4 a click away (they would bury the rest)
                 modes: { CW: true, RTTY: true, JTTY: true, JS8: true, WSPR: false, FT8: false, FT4: false }, country: '',
                 src: { here: true, worker: true, peer: true }, conts: {}, age: 30,
-                hidden: { src: true, speed: true, band: true, mix: true, ab: true }, nocq: false };
+                hidden: { src: true, speed: true, band: true }, nocq: false };
   // every mode on: what "clear", ALL and a column's reset mean — DEF.modes is
   // only a page's first look
   const ALL_MODES = Object.fromEntries(Object.keys(DEF.modes).map((m) => [m, true]));
@@ -95,7 +99,10 @@ const Dxc = (() => {
   // v6 (Dan, 2026-12-05): one phasing column — Φ dB stays (shown again where
   // it was off), A|B % and A↔B go off once; every other choice stays
   if (!(F.v >= 6)) F.hidden = { ...(F.hidden || {}), phase: false, mix: true, ab: true };
-  F.v = 6;
+  // v7 (Dan, 2026-12-05): every phasing column on — Φ dB, A|B % and A↔B shown
+  // once (v6 had put the last two off); switched off after it, they stay off
+  if (!(F.v >= 7)) F.hidden = { ...(F.hidden || {}), phase: false, mix: false, ab: false };
+  F.v = 7;
   // every change is the user's: the ladder and the map's age buttons follow
   const save = () => {
     try { localStorage.setItem('skdxc', JSON.stringify(F)); } catch (e) { /* private window */ }
@@ -296,10 +303,11 @@ const Dxc = (() => {
   }
 
   // ---- the table ------------------------------------------------------------------------
-  // The Φ dB cell's tip: the one phasing column a first look shows says in
-  // words what the other two (A↔B, A|B %) draw — what the combination gave,
-  // which antenna heard the station better and by how much, whose signal went
-  // out, and the gain over antenna A alone (the band unphased)
+  // The Φ dB cell's tip says in words what the other two phasing columns
+  // (A↔B, A|B %) draw, for a page that has them off — what the combination
+  // gave, which antenna heard the station better and by how much, whose signal
+  // went out, what combined it, and the gain over antenna A alone (the band
+  // unphased)
   function phaseTip(s) {
     const A = antShort(0), B = antShort(1), g = s.phase, ga = s.phase_a, r = s.ab_db, a = s.share_a;
     const t = [g != null ? `the two antennas together gave this station ${sgn(g)} dB over the better one alone`
@@ -317,6 +325,7 @@ const Dxc = (() => {
         : Math.min(pa, pb) === 0 ? `what went out came from ${pb > pa ? B : A} alone`
         : `${Math.max(pa, pb)} % of what went out came from ${pb > pa ? B : A}, ${Math.min(pa, pb)} % from ${pb > pa ? A : B}`);
     }
+    if (s.how) t.push(`combined by ${HOW_SHORT[s.how] || s.how}`);
     if (ga != null) t.push(`over ${A} alone (the band unphased) ${sgn(ga)} dB`);
     return `phasing: ${t.join(' · ')}`;
   }
@@ -367,9 +376,15 @@ const Dxc = (() => {
                        : s.held === false ? 'the meters\' estimate (the combiner did not hold the station)' : null].filter(Boolean).join(' · ');
         const w = r == null ? 0 : Math.max(-1, Math.min(1, r / 12)) * 28;
         const bar = r == null ? '' : `<rect x="${w < 0 ? 30 + w : 30}" y="3" width="${Math.max(1.5, Math.abs(w))}" height="8" fill="${w < 0 ? '#18b0c9' : '#ffb21f'}"/>`;
-        const pm = bandPhase(s.band);
-        const icon = PH_ICON[pm] || (pm ? `<text x="69" y="11" text-anchor="middle" class="ph-l">${pm === 'fixed' ? 'F' : esc(pm.toUpperCase())}</text>` : '');
-        const tip2 = pm ? `${tip} · the band's phasing now: ${PH_NAME[pm] || pm}` : tip;
+        const pm = bandPhase(s.band), how = s.how || '';
+        const key = how || (pm !== 'auto' ? pm : '');
+        const icon = PH_ICON[key] || (key ? `<text x="69" y="11" text-anchor="middle" class="ph-l ph-${esc(key)}">${key === 'fixed' ? 'F' : esc(key.toUpperCase())}</text>` : '');
+        // one antenna alone under a combining mode: why
+        const alone = (k) => `${antShort(k)} (${'AB'[k]}) alone${pm === 'a' || pm === 'b' || pm === 'fixed' ? ''
+          : ' — the combination measured or estimated under it, or nobody held the station yet'}`;
+        const by = { mrc: PH_NAME.mrc, mvdr: PH_NAME.mvdr, fixed: 'a hand-set gain and phase on B', a: alone(0), b: alone(1) };
+        const tip2 = how ? `${tip} · combined by ${by[how] || how}${pm === 'auto' ? ' (Auto\'s choice for this station)' : ''}`
+          : pm ? `${tip} · the band's phasing now: ${pm === 'auto' ? 'Auto — what it chose for this spot was not recorded' : PH_NAME[pm] || pm}` : tip;
         return `<td class="c-ab" title="${esc(tip2)}"><svg viewBox="0 0 78 14" width="78" height="14" aria-hidden="true">` +
           `<line x1="30" y1="1" x2="30" y2="13" class="mid"/>${bar}${icon}</svg></td>`;
       }
@@ -405,10 +420,10 @@ const Dxc = (() => {
     el.querySelector('.dxc-watch-n').textContent = W.calls.length ? `${new Set(nw.map((x) => x.call)).size} of ${W.calls.length} heard` : '';
     el.querySelector('thead').innerHTML = `<tr>${vis.map(([c, n]) => c === 'play' ? '<th class="c-play"></th>' :
       c === 'phase' ? (phaseSeen()
-        ? `<th class="c-phase" title="what combining the two antennas gave the station: its SNR over the better single antenna (+ better, − worse); a phased band's spots only. A cell's tip says which antenna heard it better and whose signal went out — A|B % and A↔B show that as columns (columns, top right). A digital mode's message is written here too">${n}</th>`
+        ? `<th class="c-phase" title="what combining the two antennas gave the station: its SNR over the better single antenna (+ better, − worse); a phased band's spots only. A cell's tip says which antenna heard it better, whose signal went out and what combined it — A|B % and A↔B show that as columns. A digital mode's message is written here too">${n}</th>`
         : '<th class="c-phase c-msgh" title="what the station sent: a digital mode\'s message (FT8, FT4, JS8, JTTY, WSPR)">message</th>') :
       c === 'mix' ? `<th class="c-mix" title="where the station came from in the combination: A's (${esc(antA())}) and B's (${esc(antB())}) part of its signal in what phasing sends on, in % — 20|80 = mostly B; a phased band's spots only">${n}</th>` :
-      c === 'ab' ? `<th class="c-ab" title="how the two antennas hear the station: the bar from the middle — left ${esc(antA())} (A) stronger, right ${esc(antB())} (B) stronger, ±12 dB to the end; the triangle — its phase on B against A (up = in phase, down = opposite, turned right = B ahead); a phased band's spots only">${n}</th>` :
+      c === 'ab' ? `<th class="c-ab" title="how the two antennas hear the station: the bar from the middle — left ${esc(antA())} (A) stronger, right ${esc(antB())} (B) stronger, ±12 dB to the end; the sign after it — what combined the station when it was spotted: joined arrows = MRC (the two added), a lobe with a cross = MVDR (added, with a null on what interferes), A or B = that antenna alone, F = a hand-set weight; a phased band's spots only">${n}</th>` :
       `<th data-c="${c}" class="c-${c}"><span>${n}</span><button type="button" class="fbtn${active[c] && active[c]() ? ' on' : ''}" title="filter">▾</button></th>`).join('')}</tr>`;
     el.querySelector('tbody').innerHTML = shown.length ? shown.map((s) =>
       `<tr data-call="${esc(s.call)}" data-khz="${s.khz}" data-mode="${esc(s.mode)}" data-band="${esc(s.band || '')}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}${watched(s.call) ? ' watch' : ''}${s.nocq ? ' nocq' : ''}">${cells(s)}</tr>`).join('')
@@ -602,12 +617,20 @@ const Dxc = (() => {
   // chips under the bands' legend (app.js); unchip(id) lifts just that one.
   // modesShown: the modes the page has (the ladder's legend, the spots') — a
   // mode nobody decodes here is no chip.
-  function chips(modesShown) {
+  // eachMode: the modes one chip each, never "every mode hidden" or "only …"
+  // — the caller shows the rest of the modes itself (the bands' legend: a
+  // "hidden" tag under each of its own) and passes only what it has not.
+  function chips(modesShown, eachMode) {
     const out = [], db = (v) => String(v).replace('-', '−');
-    const group = (kind, keys, isOn, label, every) => {
+    const group = (kind, keys, isOn, label, every, each) => {
       const off = keys.filter((k) => !isOn(k)), onK = keys.filter((k) => isOn(k));
       if (!off.length) return;
-      if (!onK.length) {
+      if (each) {
+        for (const k of off) {
+          out.push({ id: `${kind}:${k}`, text: `${label(k)} hidden`,
+                     tip: `${label(k)} is left out of the map, the bands' counts and the DX cluster — × brings it back` });
+        }
+      } else if (!onK.length) {
         out.push({ id: `${kind}:*`, text: `${every} hidden`, tip: `${every} is left out — × brings them all back` });
       } else if (onK.length <= 2 && onK.length < off.length) {
         out.push({ id: `${kind}:*`, text: `only ${onK.map(label).join(', ')}`,
@@ -620,7 +643,7 @@ const Dxc = (() => {
       }
     };
     const modes = Object.keys(DEF.modes).filter((m) => !modesShown || modesShown.includes(m));
-    group('mode', modes, (m) => F.modes[m] !== false, (m) => m, 'every mode');
+    group('mode', modes, (m) => F.modes[m] !== false, (m) => m, 'every mode', !!eachMode);
     const bands = [...new Set([...bandsKnown, ...rows.map((s) => s.band)].filter(Boolean))];
     group('band', bands, (b) => F.bands[b] !== false, (b) => b, 'every band');
     group('cont', CONTS.map(([c]) => c), (c) => F.conts[c] !== false, (c) => CONTS.find(([k]) => k === c)[1], 'every continent');

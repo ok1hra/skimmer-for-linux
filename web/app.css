@@ -333,8 +333,18 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 /* the legend over the bars: a mode, its colour and its eye */
 .ladder tr.legend-row th { border-bottom: 0; padding-bottom: 0; cursor: default; }
 /* the modes and "clear filters" on one centre line (Dan, 2026-12-02) */
-.ladder .lad-legend { display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; padding-bottom: 2px; }
-.ladder .lg { display: inline-flex; align-items: center; gap: 4px; margin: 0 10px 0 0; padding: 1px 2px;
+.ladder .lad-legend { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px 10px; padding-bottom: 2px; }
+/* a mode's column: the mode, and under it "hidden ×" while it is left out —
+   so what is filtered stands under what it filters (v0.11.2, Dan); the other
+   filters' chips beside the columns, on the tags' line */
+.ladder .lad-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px 14px; }
+.ladder .lg-col { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.ladder .lg-tag { display: inline-flex; align-items: center; gap: 1px; margin: 0 0 3px 2px; padding: 0 2px 0 6px; font: inherit; font-size: 11px;
+  line-height: 1.45; letter-spacing: .08em; text-transform: uppercase; color: var(--warn); border: 1px solid var(--warn); border-radius: 9px;
+  background: #1d1708; cursor: pointer; white-space: nowrap; }
+.ladder .lg-tag b { font-size: 13px; font-weight: 400; padding: 0 3px; }
+.ladder .lg-tag:hover { color: var(--fg); }
+.ladder .lg { display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 1px 2px;
   border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 11px; letter-spacing: .1em; cursor: pointer; }
 .ladder .lg i { display: inline-block; width: 14px; height: 8px; }
 .ladder .lg svg { color: var(--mut); }
@@ -346,7 +356,7 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--panel); b
 .ladder .lad-clear:disabled { opacity: .35; cursor: default; }
 /* what is filtered now, in words, under the legend (Dan, 2026-12-05): a chip a
    restriction with its ×, "clear all" at their end; no row while nothing is */
-.ladder .lad-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; padding: 3px 0 4px;
+.ladder .lad-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; padding: 1px 0 4px;
   text-transform: none; letter-spacing: .02em; cursor: default; }
 .ladder .lad-chips .lc-h { color: var(--warn); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; margin-right: 2px; }
 .ladder .fchip { display: inline-flex; align-items: center; gap: 1px; padding: 0 2px 0 7px; font-size: 12px; line-height: 1.5;
@@ -523,6 +533,23 @@ legend { font-weight: 700; padding: 0 6px; font-size: 12px; letter-spacing: .14e
 /* Bands & modes: how two antennas combine, under the table while a band is on both */
 #settings label.phase-mode { max-width: 660px; margin: 10px 0 4px; padding: 8px 10px; border: 1px solid var(--ln); background: var(--deep); }
 #settings label.phase-mode select { max-width: 100%; }
+/* off its recommended setting (app.js recShow): the box and the choice in the warning colour */
+#settings label.phase-mode.off-rec { border-color: var(--warn); box-shadow: inset 3px 0 0 var(--warn); }
+#settings label.phase-mode.off-rec select { border-color: var(--warn); color: var(--warn); }
+#settings .rec-note { display: block; margin: 5px 0 2px; color: var(--warn); font-size: 12px; }
+#settings .rec-note button { margin-left: 6px; }
+/* a setting that costs CPU as it stands (index.html data-cost, app.js
+   costShow — Dan, 2026-12-05): an amber edge, and "CPU" with what it costs */
+#settings label.costly { box-shadow: inset 3px 0 0 var(--warn); }
+#settings label.costly:not(.phase-mode) { padding-left: 9px; }
+#settings label.costly select { border-color: var(--warn); }
+#settings label.check.costly { flex-wrap: wrap; }
+#settings label.check.costly > .cost-note { flex-basis: 100%; margin-left: 24px; }
+.cost-note { display: block; margin: 4px 0 2px; color: var(--warn); font-size: 12px; line-height: 1.4; letter-spacing: 0; text-transform: none; }
+.cost-note[hidden] { display: none; }
+.cost-note b { display: inline-block; margin-right: 6px; padding: 0 5px; font-size: 10px; font-weight: 700; letter-spacing: .1em;
+  color: #1d1708; background: var(--warn); border-radius: 3px; vertical-align: 1px; }
+.mx-t.mx-eng.cost { color: var(--warn); border-bottom-color: var(--warn); }
 #settings .actions { position: sticky; bottom: 0; z-index: 2; background: var(--bg); margin: 0; padding: 10px 0 12px;
   border-top: 1px solid var(--ln); }
 #settings label { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; font-size: 12px; color: var(--mut);
@@ -1221,6 +1248,10 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 /* the engine's name under a CW / RTTY tick: the way to that band's own engine (app.js drawMatrix) */
 .mx-t.mx-eng { display: block; margin: 2px auto 0; padding: 0 2px; font-size: 11px; color: var(--mut); border-bottom: 1px dotted var(--faint); }
 .mx-t.mx-eng.own { color: var(--accent); border-bottom-color: var(--accent); }
+.mx-t.mx-dig { white-space: nowrap; }
+.mx-pop-dig { display: grid; gap: 4px; }
+.mx-pop-dig[hidden] { display: none; }
+.mx-subs { display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .mx-pop { position: absolute; z-index: 20; width: min(380px, calc(100% - 16px)); background: var(--deep); border: 1px solid var(--ln2);
   box-shadow: 0 6px 24px rgba(0, 0, 0, .45); padding: 8px 12px 10px; display: grid; gap: 6px; }
 .mx-pop[hidden] { display: none; }
@@ -1320,7 +1351,7 @@ td.mx-c.now-off small, th.mx-b.now-off small { color: var(--warn); }
 .rp-set input[type=number] { width: 52px; }
 
 /* basic / advanced settings (Dan, 2026-11-27): the expert ones hidden, their values kept */
-#settings:not(.adv-on) .adv { display: none !important; }
+#settings:not(.adv-on) .adv:not(.costly) { display: none !important; }   /* a setting that costs CPU now stays in sight (costShow) */
 .adv-tg { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mut); cursor: pointer; }
 /* the bar's two ways in, stressed (Dan, 2026-11-28): the guide a filled button,
    "advanced settings" a switch in capitals, green while on */
@@ -1435,6 +1466,8 @@ header.has-banner nav, header.has-banner .brand-tip { cursor: auto; }
   stroke-linecap: round; stroke-linejoin: round; }
 .dxc .c-ab .ph-mvdr path:first-child { fill: currentColor; fill-opacity: .25; }
 .dxc .c-ab text.ph-l { font-size: 10px; font-weight: 700; fill: currentColor; }
+.dxc .c-ab text.ph-a { fill: #18b0c9; }                /* one antenna alone: its input's colour, as the bar */
+.dxc .c-ab text.ph-b { fill: #ffb21f; }
 
 /* a row another page sent you to (Statistics → Phasing: "run it on one antenna alone") */
 .bands-edit tr.flash td { background: rgba(242,179,61,.18); transition: background .4s; }

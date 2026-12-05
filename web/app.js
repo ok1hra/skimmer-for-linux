@@ -389,16 +389,26 @@ function engines(d) {
 }
 // The CPU load in the header: status.json's cpu_pct is the percent of ONE
 // core ("724 %" read as a fault) — shown as the share of the whole machine
-// where the status carries its CPU count (cpus), else as cores busy.
-function cpuLoad(d) {
+// where the status carries its CPU count (cpus), else as cores busy. With
+// the helper programs' load in it (cpu_helpers_pct, v0.11.2: the FT8, JS8,
+// WSPR and JTTY decoders run beside the spotter's own process — Dan,
+// 2026-12-05: "CPU 16 %, 87 °C" was that process alone, the helpers another
+// 9 cores); the tip says the two apart. worker: a worker's status in the
+// hub's table — the same figure of the worker's machine.
+function cpuLoad(d, worker = false) {
   if (d.cpu_pct == null) return null;
-  const one = `${fmt(d.cpu_pct)} % of one core`;
+  const own = d.cpu_pct, help = d.cpu_helpers_pct > 0 ? d.cpu_helpers_pct : 0, all = own + help;
+  const cores = (v) => { const t = fmt(v / 100, 1); return `${t} core${t === '1.0' || t === '1' ? '' : 's'}`; };
+  // no reading of the helpers: the first seconds, or a worker older than 0.11.2
+  const parts = d.cpu_helpers_pct != null
+    ? ` — the spotter's own threads ${cores(own)}, its helper decoders (FT8, JS8, WSPR, JTTY) ${cores(help)} over the last half minute`
+    : ' — its own process; the helper decoders (FT8, JS8, WSPR, JTTY) are not in this figure';
   if (d.cpus > 0) {
-    return { text: `${fmt(d.cpu_pct / d.cpus)} %`,
-             tip: `IonoSpotter's load: ${fmt(d.cpu_pct / d.cpus)} % of this PC's ${d.cpus} CPU${d.cpus === 1 ? '' : 's'} (${one})` };
+    return { text: `${fmt(all / d.cpus)} %`,
+             tip: `IonoSpotter's load: ${fmt(all / d.cpus)} % of ${worker ? "the worker's" : "this PC's"} ${d.cpus} CPU${d.cpus === 1 ? '' : 's'} (${cores(all)} busy)${parts}` };
   }
-  return { text: `${fmt(d.cpu_pct / 100, 1)} cores`,
-           tip: `IonoSpotter's load on this PC: ${one} — its threads together keep ${fmt(d.cpu_pct / 100, 1)} CPU cores busy` };
+  return { text: `${fmt(all / 100, 1)} cores`,
+           tip: `IonoSpotter's load on ${worker ? 'the worker' : 'this PC'}: ${cores(all)} busy${parts}` };
 }
 // The receiver's state in the header, in plain words: "receiving 8 bands",
 // or why it does not (status.json offline.why, as the offline card's).
@@ -563,29 +573,38 @@ function renderStatus(d) {
     return `<td class="n${k ? ' act' : ' sp'}" title="${t}">${fmt(counted)}${of}</td><td class="bar stack${k ? ' act' : ''}" title="${t}"><span>${segs.join('')}</span></td>`;
   };
   // the head: the columns, and over them the legend — each mode in its
-  // colour, in the bars' order, its eye counting it in or out
+  // colour, in the bars' order, its eye counting it in or out. A mode left
+  // out says so under itself, in its own column: "hidden ×", the × (the
+  // whole tag) brings it back (v0.11.2 — Dan, 2026-12-05: "filtry (WSPR
+  // hidden) a dalsi dej pod wspr s ocickem, at jsou zarovnane"; of three
+  // drawn designs he took this one)
   const legend = present.map(([m, cls]) => {
     const on = modeOn(m);
-    return `<button type="button" class="lg${on ? '' : ' x'}" data-mode="${m}" aria-pressed="${on}" aria-haspopup="menu" title="${m} ${on
-      ? 'counted' : 'left out'} — click: OFF/ON, ONLY ${m}, or ALL the modes (the bands, the heat map, the map and the DX cluster)">${on ? EYE_ON : EYE_OFF}<i class="m-${cls}"></i>${m}</button>`;
+    return `<span class="lg-col"><button type="button" class="lg${on ? '' : ' x'}" data-mode="${m}" aria-pressed="${on}" aria-haspopup="menu" title="${m} ${on
+      ? 'counted' : 'left out'} — click: OFF/ON, ONLY ${m}, or ALL the modes (the bands, the heat map, the map and the DX cluster)">${on ? EYE_ON : EYE_OFF}<i class="m-${cls}"></i>${m}</button>` +
+      (on ? '' : `<button type="button" class="lg-tag" data-unchip="mode:${m}" aria-label="${m} is hidden: show it again" ` +
+        `title="${m} is left out of the map, the bands' counts and the DX cluster — click brings it back">hidden<b>×</b></button>`) + '</span>';
   }).join('');
+  const anyModeOff = present.some(([m]) => !modeOn(m));
   const nCols = 2 + 4 + CONT.length + 2 + 1;
-  // What is filtered now, in words, under the legend (Dan, 2026-12-05: a
-  // first look leaves FT8, FT4 and WSPR out, and an eye or a column filter can
-  // empty the page without saying why): a chip a restriction, its × lifts
-  // just that one; at their end every filter of the page off at once (Dan,
-  // 2026-11-30: the modes, the bands, the continents, the age, the DX
-  // cluster's columns). Nothing filtered = no row. The modes named: the ones
-  // this spotter decodes and the ones its spots carry (a peer's).
-  const chipModes = [...new Set([...present.map(([m]) => m), ...(window.spots ? window.spots.list.map((x) => x.mode) : [])])];
-  const chipList = typeof Dxc !== 'undefined' && Dxc.chips ? Dxc.chips(chipModes) : [];
-  const chips = chipList.length ? '<div class="lad-chips" role="group" aria-label="the filters on now"><span class="lc-h">filtered:</span>' +
+  // What else is filtered now, in words, beside the legend (Dan, 2026-12-05:
+  // a first look leaves FT8, FT4 and WSPR out, and an eye or a column filter
+  // can empty the page without saying why): a chip a restriction, its ×
+  // lifts just that one; at their end every filter of the page off at once
+  // (Dan, 2026-11-30: the modes, the bands, the continents, the age, the DX
+  // cluster's columns). Nothing filtered = nothing there. The legend's own
+  // modes say "hidden" under themselves; a chip names only a mode the legend
+  // has not — one this spotter does not decode, but its spots carry (a peer's).
+  const chipModes = [...new Set(window.spots ? window.spots.list.map((x) => x.mode) : [])].filter((m) => !present.some(([p]) => p === m));
+  const chipList = typeof Dxc !== 'undefined' && Dxc.chips ? Dxc.chips(chipModes, true) : [];
+  const chips = chipList.length || anyModeOff ? '<div class="lad-chips" role="group" aria-label="the filters on now">' +
+    (chipList.length ? `<span class="lc-h">${anyModeOff ? 'also' : 'filtered'}:</span>` : '') +
     chipList.map((c) => `<span class="fchip" title="${esc(c.tip)}">${esc(c.text)}<button type="button" data-unchip="${esc(c.id)}" ` +
       `aria-label="${esc(`remove this filter: ${c.text}`)}">×</button></span>`).join('') +
     '<button type="button" class="small lad-clear" title="every filter off: the modes, the bands, the continents, the age (back to 30 min) and the DX ' +
     'cluster\'s columns — the map, the bands and the cluster show everything again">clear all</button></div>' : '';
   $('#ladder').innerHTML =
-    `<tr class="head-row legend-row"><th colspan="2"></th><th colspan="${nCols - 2}" class="l"><div class="lad-legend">${legend}</div>${chips}</th></tr>` +
+    `<tr class="head-row legend-row"><th colspan="2"></th><th colspan="${nCols - 2}" class="l"><div class="lad-top"><div class="lad-legend">${legend}</div>${chips}</div></th></tr>` +
     '<tr class="head-row"><th title="on the map"></th><th class="l">band</th>' +
     `<th colspan="2" class="l" title="the spots of the last ${ageMin} min, mode by mode (WSPR: its stations decoded) — the age is the map's">spots ${ageMin} min</th>` +
     '<th colspan="2" class="l" title="now: CW and RTTY channel decoders reading a signal, FT8/FT4 and JS8 the senders of the last minute, WSPR the stations of its newest cycle">active decoders</th>' +
@@ -745,7 +764,7 @@ function renderStatus(d) {
           ? esc(w.bands.map((i) => d.bands[i] ? d.bands[i].band : `#${i}`).join(', '))
           : '<span class="mut">none assigned — Settings → Bands & modes → decoded by</span>'}</td>` +
         `<td>${fmt(w.mbps, 1)}</td><td class="${w.dropped ? 'bad' : ''}">${fmt(w.dropped)}</td><td>${fmt(w.spots)}</td>` +
-        `<td>${w.status && w.status.cpu_pct != null ? `${fmt(w.status.cpu_pct)} %` : '–'}</td></tr>`).join('');
+        `${((c) => c ? `<td title="${esc(c.tip)}">${c.text}</td>` : '<td>–</td>')(w.status && cpuLoad(w.status, true))}</tr>`).join('');
   }
   const peers = d.peers || [];
   $('#peers-box').hidden = !peers.length;
@@ -1320,7 +1339,11 @@ function renderStatsSummary(dd) {
 // small questions of their own (5-minute and hourly buckets); from outside
 // the LAN the series come empty, and then nothing more is asked. A share
 // (%) is of the column's whole time — the mean of its minutes (Dan,
-// 2026-12-02), its worst minute in the value's tip; a count is the sum.
+// 2026-12-02), its worst minute in the value's tip; a count is the sum, and
+// over zero it stands with what it is a part of — "12 / 34.6k" (Dan,
+// 2026-12-05: "samotné číslo nevypovídá, zda jde o polovinu nebo promile"):
+// the row's total series (stats v12: blocks, cycles, periods handed over; the
+// board's packets), where the whole column has it.
 const lossH = { at: 0, h1: null, h24: null, busy: false };
 function fetchLoss(force) {
   const g = stats.data && stats.data.global;
@@ -1331,6 +1354,16 @@ function fetchLoss(force) {
     .catch(() => {})
     .finally(() => { lossH.busy = false; renderLossSummary(); });
 }
+// a total too long for its cell, short: 34 560 → "34.6k", 2 880 000 → "2.88M"
+const fmtBig = (v) => {
+  if (v < 10000) return fmt(v);
+  const [d, u] = v < 999500 ? [1e3, 'k'] : v < 999.5e6 ? [1e6, 'M'] : [1e9, 'G'];
+  const x = v / d;
+  return `${x < 9.995 ? x.toFixed(2) : x < 99.95 ? x.toFixed(1) : x.toFixed(0)}${u}`;
+};
+// a part of a whole in %, with the digits its size needs
+const fmtShare = (p) => (p >= 10 ? `${fmt(p)} %` : p >= 1 ? `${fmt(p, 1)} %` : p >= 0.01 ? `${fmt(p, 2)} %`
+  : p >= 0.001 ? `${fmt(p, 3)} %` : 'under 0.001 %');
 // one cell of the Losses table: the value and what it says, for its tip
 function lossCell(d, row, span) {
   const g = d.global, a = g[row.key];
@@ -1343,7 +1376,7 @@ function lossCell(d, row, span) {
   };
   const [wv, wi] = idx.reduce((m, x) => (x[0] > m[0] ? x : m));
   const lines = [row.tip, ''];
-  let v;
+  let v, of = null;
   if (row.pct) {
     const mm = (g[`${row.key}_mean`] || []).filter((x) => x != null);
     v = mm.length ? mean(mm) : wv;                     // an older build: the worst minute
@@ -1351,12 +1384,22 @@ function lossCell(d, row, span) {
     if (wv > 0) lines.push(`the worst minute: ${fmt(wv, row.dp)} % (${at(wi)})`);
   } else {
     v = sum(idx.map(([x]) => x));
-    lines.push(`${span}: ${fmt(v)} ${row.unit} in all`);
+    // of how many: the total over the same buckets — only where each of them
+    // has one (a history from before v0.11.2 has none: the bare count then)
+    const tt = row.total && g[row.total];
+    if (tt && idx.every(([, i]) => tt[i] != null)) {
+      const t = sum(idx.map(([, i]) => tt[i]));
+      if (t > 0 && t >= v) of = t;
+    }
+    lines.push(of == null ? `${span}: ${fmt(v)} ${row.unit} in all`
+      : row.beside ? `${span}: ${fmt(v)} ${row.unit} while ${row.beside.replace('%', fmtBig(of))}`
+      : `${span}: ${fmt(v)} of ${fmtBig(of)} ${row.unit}${v > 0 ? ` — ${fmtShare(100 * v / of)}` : ''}`);
+    if (of == null && v > 0 && row.total) lines.push('of how many: counted from v0.11.2 on — shown once this whole column has it');
     if (wv > 0 && wv < v) lines.push(`the most: ${fmt(wv)} ${at(wi)}`);
     else if (wv > 0) lines.push(`all of it ${at(wi)}`);
   }
   if (v > 0 && row.why) lines.push('', row.why);
-  return { v, tip: lines.join('\n') };
+  return { v, of, tip: lines.join('\n') };
 }
 function renderLossSummary() {
   const box = $('#stats-losses');
@@ -1372,20 +1415,20 @@ function renderLossSummary() {
     { label: 'FT8/JS8/WSPR front ends dropped', key: 'digi_drop', pct: true, dp: 2,
       tip: 'IQ the FT8, JS8 and WSPR front ends could not take — their queue more than 2 s behind; % of their IQ (the worst front end of each minute)',
       why: 'the PC was too busy to filter the digital dials in time' },
-    { label: 'CW/RTTY decoders dropped', key: 'pipe_drop', unit: 'blocks',
+    { label: 'CW/RTTY decoders dropped', key: 'pipe_drop', unit: 'blocks', total: 'pipe_blocks',
       tip: 'IQ blocks the CW and RTTY pipelines dropped because their thread was behind — a gap in that band\'s decoding',
       why: 'a wide band\'s threads were behind (more of them: Settings → Decoders → Threads per band, [decode] engine_threads — the Status table shows each band\'s), or the PC too busy (other programs, or too many bands and modes for its CPU)' },
     { label: 'CW v4 windows late', key: 'v4_late', pct: true, dp: 1,
       tip: 'CW v4 windows its workers could not run in time and skipped, % of all windows; the CW v4 guard pauses the quietest band when it lasts',
       why: 'more CW signals than the v4 workers manage ([decode] v4_workers), or the CPU busy with something else' },
-    { label: 'FT8/FT4 cycles skipped', key: 'ft8_skip', unit: 'cycles',
+    { label: 'FT8/FT4 cycles skipped', key: 'ft8_skip', unit: 'cycles', total: 'ft8_cycles',
       tip: 'FT8/FT4 cycles not decoded: the next one was ready while it still waited for a decoder',
       why: 'more FT8/FT4 dials than the decoders keep up with — [ft8] threads, or fewer dials (FT4) in Settings → Bands & modes' },
-    { label: 'JS8 periods skipped', key: 'js8_skip', unit: 'periods',
+    { label: 'JS8 periods skipped', key: 'js8_skip', unit: 'periods', total: 'js8_periods',
       tip: 'JS8 periods not decoded: the next one was ready while it still waited for a decoder',
       why: 'the JS8 helpers behind — the CPU busy' },
-    { label: 'Red Pitaya FIFO overflows', key: 'rp_ovf', unit: 'overflows',
-      tip: 'the board\'s FIFO ran over: it could not send the IQ in time',
+    { label: 'Red Pitaya FIFO overflows', key: 'rp_ovf', unit: 'overflows', total: 'rp_pkts', beside: 'the board sent % packets',
+      tip: 'the board\'s FIFO ran over: it could not send the IQ in time (an overflow loses a FIFO\'s worth of IQ, not one packet — the packets sent say how rare it is)',
       why: 'the board\'s CPU or its network link' },
   ];
   const a = lossH.h1, b = lossH.h24;
@@ -1399,17 +1442,18 @@ function renderLossSummary() {
   // a share too small for its digits says so ("< 0.01"), not "0.00" in amber
   // (Dan, 2026-12-04: a zero that is not green looked like a mistake)
   const tiny = (r, v) => v > 0 && v < Math.pow(10, -r.dp);
-  const show = (r, v) => (r.pct ? `${v === 0 ? '0' : tiny(r, v) ? `&lt;&#8202;${fmt(Math.pow(10, -r.dp), r.dp)}` : fmt(v, v < 0.1 ? r.dp : 1)}<small>%</small>`
-    : `${fmt(v)}${r.unit === 'blocks' ? '<small>blocks</small>' : ''}`);
+  // a count over zero: "/ of how many" after it (the total short: 34.6k, 2.88M)
+  const show = (r, v, of) => (r.pct ? `${v === 0 ? '0' : tiny(r, v) ? `&lt;&#8202;${fmt(Math.pow(10, -r.dp), r.dp)}` : fmt(v, v < 0.1 ? r.dp : 1)}<small>%</small>`
+    : `${fmt(v)}${v > 0 && of != null ? `<small class="of">/&#8202;${fmtBig(of)}</small>` : ''}${r.unit === 'blocks' ? '<small>blocks</small>' : ''}`);
   const cell = (r, c) => (c
-    ? `<b class="${c.v === 0 ? 'ok' : 'warn'}" title="${esc(c.tip)}">${show(r, c.v)}</b>`
+    ? `<b class="${c.v === 0 ? 'ok' : 'warn'}" title="${esc(c.tip)}">${show(r, c.v, c.of)}</b>`
     : '<b title="nothing recorded in this time">–</b>');
   const clean = rows.every(([, x, y]) => !(x && x.v) && !(y && y.v));
   box.innerHTML = '<div class="k">Losses</div>' + (rows.length
     ? '<div class="sum-kv sum-kv3"><i></i><em title="the last 60 minutes">1 h</em><em title="the last 24 hours">24 h</em>' +
       rows.map(([r, x, y]) => `<span title="${esc(r.tip)}">${esc(r.label)}</span>${cell(r, x)}${cell(r, y)}`).join('') + '</div>' +
       (clean ? '<div class="small ok">nothing let go — the machine keeps up</div>'
-        : '<div class="small mut">a share (%) is of the column\'s whole time; the worst minute is in its tip</div>')
+        : '<div class="small mut">a share (%) is of the column\'s whole time, a count stands as “let go / of how many”; the worst minute is in its tip</div>')
     : '<div class="mut small">nothing recorded yet</div>');
 }
 // the ladder's rows: the highest band on top, 160 m at the bottom (as a
@@ -1757,8 +1801,8 @@ function renderLoss(x, g) {
 function renderLoad(x, g) {
   const cpuCw = g.cpu_cw || g.cpu.map(() => null), cpuRt = g.cpu_rtty || g.cpu.map(() => null);
   const anyRt = cpuRt.some((v) => v != null);
-  // the helper programs (ionospotter-ft8d, ionospotter-js8d, ionospotter-wsprd) run beside the process:
-  // on top of it, and in "all"
+  // the helper programs (ionospotter-ft8d, ionospotter-js8d, ionospotter-wsprd, and since
+  // v0.11.2 ionospotter-jttyd, which never ends) run beside the process: on top of it, and in "all"
   const help = g.cpu_helpers || g.cpu.map(() => null), anyHelp = help.some((v) => v != null);
   const layers = [
     { name: 'CW decoders', color: modeColor('cw'), values: cpuCw },
@@ -1766,7 +1810,7 @@ function renderLoad(x, g) {
     { name: 'rest (IQ in, feed, web)', color: getComputedStyle(document.documentElement).getPropertyValue('--axis').trim(),
       values: g.cpu.map((v, i) => v == null || cpuCw[i] == null ? null
         : Math.max(0, v - cpuCw[i] - (anyRt ? cpuRt[i] || 0 : 0))) },
-    ...(anyHelp ? [{ name: 'FT8, JS8 and WSPR decoders (helpers)', color: modeColor('ft8'), values: help }] : []),
+    ...(anyHelp ? [{ name: 'FT8, JS8, WSPR and JTTY decoders (helper programs)', color: modeColor('ft8'), values: help }] : []),
   ];
   const all = anyHelp ? g.cpu.map((v, i) => (v == null ? null : v + (help[i] || 0))) : g.cpu;
   const lostColor = Charts.seriesColor(7);
@@ -2587,6 +2631,62 @@ function defaultEngineText() {
   const e = $('[name="decode.engine"]').value || 'v3';
   return `default (${ENGINE_SHORT[e] || e})`;
 }
+// A digital mode's depth under its tick, as the engine's name under CW's and
+// RTTY's (Dan, 2026-12-05: "pod digitální módy nastavení hloubky dekódování,
+// když u CW a RTTY je dekodér"): the decoder's own setting — one for every
+// band (Decoders, advanced) — in a word, def = it is the default
+const JS8_SUBS = [['normal', '15 s'], ['fast', '10 s'], ['turbo', '6 s'], ['slow', '30 s, the deepest']];
+function js8Subs() {
+  const got = (($('[name="js8.submodes"]') || {}).value || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
+  const set = JS8_SUBS.map(([k]) => k).filter((k) => got.includes(k));
+  return set.length ? set : JS8_SUBS.map(([k]) => k);            // empty = all four
+}
+function digDepth(k) {
+  const f = (n) => $(`[name="${n}"]`) || {};
+  if (k === 'ft8' || k === 'ft4') {
+    const d = f('ft8.depth').value || '2';
+    return { text: { 1: 'Fast', 2: 'Normal', 3: 'Deep' }[d] || `depth ${d}`, def: d === '2', cost: costOf(f('ft8.depth')),
+             tip: `FT8 and FT4 depth ${d} of 3 (WSJT-X's Decode menu: Fast, Normal, Deep)` };
+  }
+  if (k === 'js8') {
+    // the decoder started anew every period (js8.serve off) costs about ten
+    // times the CPU of the kept-running one (34 s against 3 s of CPU in 180 s
+    // a frequency, 2026-12-05; docs/JS8.md 144 against 14): said under the
+    // tick — it hid in Decoders' advanced settings
+    const set = js8Subs(), kept = f('js8.serve').checked !== false;
+    return { text: `${set.length === JS8_SUBS.length ? '4 submodes' : set.length <= 2 ? set.join('+') : `${set.length} submodes`}${kept ? '' : ' · restarted'}`,
+             def: set.length === JS8_SUBS.length && kept, cost: costOf(f('js8.serve')),
+             tip: `JS8 submodes decoded: ${set.join(', ')}${kept ? '' : ' · not kept running'}` };
+  }
+  if (k === 'wspr') {
+    const deep = !!f('wspr.deep').checked, sub = f('wspr.subtract').checked !== false;
+    return { text: `${deep ? 'Deep' : 'Normal'}${sub ? '' : ' · 1 pass'}`, def: !deep && sub,
+             tip: `WSPR: ${deep ? 'the deeper candidate search' : 'the normal candidate search'}, ${sub ? 'decoded signals subtracted and the rest decoded again' : 'one pass (nothing subtracted)'}` };
+  }
+  return null;
+}
+// … and in the cell's panel: the same setting, changed there (it writes the
+// Decoders field, so Save lists it once)
+function digPanel(mode) {
+  const f = (n) => $(`[name="${n}"]`) || {};
+  const note = '<small>the decoder\'s own setting — one for every band (the same field as under Decoders, advanced settings)</small>';
+  if (mode === 'ft8' || mode === 'ft4') {
+    const s = f('ft8.depth');
+    return `<label>Depth — FT8 and FT4 <select data-dig="ft8.depth">${[...(s.options || [])].map((o) =>
+      `<option value="${esc(o.value)}"${o.value === s.value ? ' selected' : ''}>${esc(o.textContent)}</option>`).join('')}</select>${costNote('ft8.depth')}${note}</label>`;
+  }
+  if (mode === 'js8') {
+    const set = js8Subs();
+    return `<div>Submodes — JS8</div><div class="mx-subs">${JS8_SUBS.map(([k, t]) =>
+      `<label class="check"><input type="checkbox" data-sub="${k}"${set.includes(k) ? ' checked' : ''}> ${k} <small>(${t})</small></label>`).join('')}</div>` +
+      `<label class="check"><input type="checkbox" data-dig="js8.serve"${f('js8.serve').checked !== false ? ' checked' : ''}> one decoder per frequency kept running</label>${costNote('js8.serve')}${note}`;
+  }
+  if (mode === 'wspr') {
+    return `<label class="check"><input type="checkbox" data-dig="wspr.deep"${f('wspr.deep').checked ? ' checked' : ''}> Deeper candidate search <small>(slower, a few more decodes)</small></label>` +
+      `<label class="check"><input type="checkbox" data-dig="wspr.subtract"${f('wspr.subtract').checked !== false ? ' checked' : ''}> Subtract decoded signals <small>(off = one pass)</small></label>${note}`;
+  }
+  return '';
+}
 // the RTTY engine the same way: a band's own (rtty:deep) or [decode] rtty_engine's
 const RTTY_ENGINE_SHORT = { classic: 'classic', deep: 'DeepRTTY' };
 function defaultRttyEngineText() {
@@ -2822,6 +2922,10 @@ on('#settings', 'change', (e) => {
   if (e.target.name && /^(ft8|js8)\./.test(e.target.name)) wsprShow();
   if (e.target.name === 'decode.engine' || e.target.name === 'decode.rtty_engine') drawMatrix();
 });
+// what stands under the digital modes' ticks follows its fields
+const MX_DIG_FIELDS = /^(ft8\.depth|js8\.submodes|js8\.serve|wspr\.deep|wspr\.subtract|phase\.digital)$/;   // (their costs: costShow)
+on('#settings', 'input', (e) => { if (MX_DIG_FIELDS.test(e.target.name || '')) drawMatrix(); });
+on('#settings', 'change', (e) => { if (MX_DIG_FIELDS.test(e.target.name || '')) drawMatrix(); });
 
 const rowName = (tr) => tr.dataset.seg || tr.querySelector('[data-k=name]').value.trim();
 // the rows stand top-down (the highest band first): read back in frequency order
@@ -2996,6 +3100,8 @@ function drawMatrix() {
   // off = on none; half-checked while some bands have it
   const colState = (k) => (list.length && list.every((b) => b[k]) ? 'all' : list.some((b) => b[k]) ? 'some' : 'none');
   const defCw = $('[name="decode.engine"]').value || 'v3', defRtty = $('[name="decode.rtty_engine"]').value || 'classic';
+  const both = (b) => rpOn() && (b.ip === 'ab' || b.input === 12);     // a band on both antennas
+  const digiWay = ($('[name="phase.digital"]') || {}).value || 'combined';
   let h = `<thead><tr><th>band</th>${MX_MODES.map(([k, l]) => `<th><label class="mx-col" title="${esc(l)} on every band, or on none"><span>${l}</span>` +
     `<input type="checkbox" data-col="${k}"${colState(k) === 'all' ? ' checked' : ''}${dis || (list.length ? '' : ' disabled')}></label></th>`).join('')}</tr></thead><tbody>`;
   for (const b of [...list].reverse()) {                 /* top-down, as the bands above */
@@ -3009,9 +3115,23 @@ function drawMatrix() {
       const own = k === 'cw' ? b.engine : k === 'rtty' ? b.rtty_engine : '';
       const engName = k === 'cw' ? ENGINE_SHORT[own || defCw] || own || defCw
         : k === 'rtty' ? RTTY_ENGINE_SHORT[own || defRtty] || own || defRtty : '';
+      // … and under a digital mode's tick how deep its decoder goes (one setting for every band; in the accent
+      // where it is off its default), with ×3 / A·B on a band on both antennas whose digital modes are decoded
+      // on each antenna too ([phase] digital — WSPR and JTTY never)
+      const dig = b[k] ? digDepth(k) : null;
+      const way = dig && both(b) ? digiWay : '';
+      const x3 = way === 'merged' && k !== 'wspr';
+      const cost = dig ? [dig.cost, x3 ? costOf($('[name="phase.digital"]')) : ''].filter(Boolean).join('; ') : '';
+      const more = x3 ? [' ×3', ' · here decoded three times — the combination and each antenna alone, the messages merged (FT8, FT4 and JS8 on both antennas, under the bands\' table)']
+        : way === 'window' && (k === 'ft8' || k === 'ft4') ? [' A·B', ' · here each cycle on the antenna its own window hears better (FT8, FT4 and JS8 on both antennas, under the bands\' table)'] : ['', ''];
+      // an engine that costs CPU (DeepCW, DeepRTTY) is marked as a costly setting is (costShow): the default's
+      // select carries what each costs
+      const engCost = (k === 'cw' || k === 'rtty') && b[k] ? costOfValue($(`[name="decode.${k === 'cw' ? 'engine' : 'rtty_engine'}"]`), own || (k === 'cw' ? defCw : defRtty)) : '';
       const eng = (k === 'cw' || k === 'rtty') && b[k]
-        ? `<button type="button" class="mx-t mx-eng${own ? ' own' : ''}" data-band="${esc(b.name)}" data-mode="${k}"` +
-          ` title="${own ? 'this band\'s own engine' : 'the default engine (Decoders)'} — click to choose this band\'s"${dis}>${esc(engName)}</button>` : '';
+        ? `<button type="button" class="mx-t mx-eng${own ? ' own' : ''}${engCost ? ' cost' : ''}" data-band="${esc(b.name)}" data-mode="${k}"` +
+          ` title="${esc(`${own ? 'this band\'s own engine' : 'the default engine (Decoders)'} — click to choose this band\'s${engCost ? ` · costs CPU: ${engCost}` : ''}`)}"${dis}>${esc(engName)}</button>`
+        : dig ? `<button type="button" class="mx-t mx-eng mx-dig${dig.def ? '' : ' own'}${cost ? ' cost' : ''}" data-band="${esc(b.name)}" data-mode="${k}"` +
+          ` title="${esc(`${dig.tip} — one setting for every band${dig.def ? '' : ', not the default'}; click to change it${more[1]}${cost ? ` · costs CPU: ${cost}` : ''}`)}"${dis}>${esc(dig.text + more[0])}</button>` : '';
       h += `<td class="mx-c${b[k] ? ' on' : ''}${now ? ' now-off' : ''}${dial ? '' : ' nodial'}"` +
         ` title="${esc(`${b.name} ${l}`)}${dial ? '' : ' — no frequency of this mode inside the band at its rate'}${now ? ' — off now: its schedule' : ''}">` +
         `<input type="checkbox" data-band="${esc(b.name)}" data-mx="${k}"${b[k] ? ' checked' : ''}${dis}>${k === 'jtty' ? '' : clock(b.name, k, w)}` +   /* JTTY: the band's schedule only, for now */
@@ -3075,6 +3195,10 @@ function mxOpen(btn) {
       '<option value="v4">v4.1 DeepCW</option><option class="adv" value="v2">v2</option>';
     $('#mx-pop-engine').value = m.engine || '';
   }
+  const dig = $('#mx-pop-dig');
+  dig.innerHTML = digPanel(mode);
+  dig.hidden = !dig.innerHTML;
+  if (!cfg.data.may_change) for (const x of dig.querySelectorAll('input, select')) x.disabled = true;
   $('#mx-pop-sched').value = (m.sched || {})[mode] || '';
   $('#mx-pop-sun').textContent = sunText();
   $('#mx-pop-err').textContent = '';
@@ -3082,8 +3206,27 @@ function mxOpen(btn) {
   const card = $('#mx-card').getBoundingClientRect(), r = btn.getBoundingClientRect();
   pop.style.top = `${r.bottom - card.top + 4}px`;
   pop.style.left = `${Math.max(8, Math.min(r.left - card.left - 20, card.width - pop.offsetWidth - 8))}px`;
-  (btn.classList.contains('mx-eng') ? $('#mx-pop-engine') : $('#mx-pop-sched')).focus();
+  (btn.classList.contains('mx-dig') ? dig.querySelector('input, select') || $('#mx-pop-sched')
+    : btn.classList.contains('mx-eng') ? $('#mx-pop-engine') : $('#mx-pop-sched')).focus();
 }
+// the panel's digital setting → the Decoders field it stands for (as typed
+// there: the form goes unsaved, Save lists it, the matrix redraws)
+on('#mx-pop-dig', 'change', (e) => {
+  const t = e.target;
+  const put = (inp, fn) => {
+    if (!inp) return;
+    fn(inp);
+    for (const ev of ['input', 'change']) inp.dispatchEvent(new Event(ev, { bubbles: true }));
+  };
+  if (t.dataset.dig) {
+    put($(`[name="${t.dataset.dig}"]`), (inp) => { if (inp.type === 'checkbox') inp.checked = t.checked; else inp.value = t.value; });
+  } else if (t.dataset.sub) {
+    const boxes = [...$('#mx-pop-dig').querySelectorAll('input[data-sub]')];
+    if (!boxes.some((x) => x.checked)) { t.checked = true; return; }       // one at least: an empty list means all four
+    const set = boxes.filter((x) => x.checked).map((x) => x.dataset.sub);
+    put($('[name="js8.submodes"]'), (inp) => { inp.value = set.length === boxes.length ? '' : set.join(','); });
+  }
+});
 function mxSchedInput() {
   if (!mxCell) return;
   const v = $('#mx-pop-sched').value.trim(), w = schedParse(v);
@@ -5399,7 +5542,81 @@ function inlineWarn() {
   const b = rp.d && rp.d.board, st = $('[name="rp.stream"]');
   warnAt(st && st.closest('label'), 'w-skrs', skrsOn() && rp.d && rp.d.connected && b && b.installed && b.fpga !== 'ionospotter'
     ? 'the board runs Pavel Demin\'s bitstream — Install the agent (below) puts IonoSpotter\'s own bitstream there, then save' : '');
+  recShow();
+  costShow();
 }
+// The phasing choices off their recommended setting stand out (Dan,
+// 2026-12-05: "měly by být zvýrazněné, pokud nejsou v doporučeném nastavení"):
+// a select with data-rec — its box in the warning colour and a line that says
+// so, with the way back (data-default is the value, data-rec the word for it)
+// A setting that costs CPU as it stands says so: a "CPU" mark and what it
+// costs under the control (index.html data-cost="VALUE=what;;VALUE=what", a
+// tick's values are on and off), an amber edge, and it stays in sight
+// without "advanced settings" (Dan, 2026-12-05: "nastaveni, ktera maji
+// negativni dopad na vykon maji byt zvyraznene, aby se user orientoval" —
+// his spotter ran JS8 started anew every period and FT8 at Deep, eight cores
+// of helper decoders, and nothing on the page said which setting it was).
+// The figures are measured ones: docs and CLAUDE.md name the recordings.
+function costOfValue(el, v) {
+  if (!el || !el.dataset || !el.dataset.cost) return '';
+  for (const part of el.dataset.cost.split(';;')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i) === v) return part.slice(i + 1);
+  }
+  return '';
+}
+const costOf = (el) => (el ? costOfValue(el, el.type === 'checkbox' ? (el.checked ? 'on' : 'off') : el.value) : '');
+const costHtml = (what) => `<b>CPU</b>${esc(what)}`;
+// … the same line for a panel that edits the setting from elsewhere (the matrix's)
+const costNote = (name) => { const what = costOf($(`[name="${name}"]`)); return `<span class="cost-note" data-cost-of="${esc(name)}"${what ? '' : ' hidden'}>${what ? costHtml(what) : ''}</span>`; };
+function costShow() {
+  for (const el of document.querySelectorAll('#settings [data-cost]')) {
+    const l = el.closest('label');
+    if (!l) continue;
+    const what = costOf(el);
+    l.classList.toggle('costly', !!what);
+    let n = l.querySelector(':scope > .cost-note');
+    if (!what) { if (n) n.remove(); continue; }
+    if (!n) {
+      n = document.createElement('span');
+      n.className = 'cost-note';
+      if (el.type === 'checkbox') l.append(n); else (l.querySelector(':scope > .rec-note') || el).after(n);
+    }
+    const html = costHtml(what);
+    if (n.innerHTML !== html) n.innerHTML = html;
+  }
+  for (const n of document.querySelectorAll('[data-cost-of]')) {
+    const what = costOf($(`[name="${n.dataset.costOf}"]`));
+    n.hidden = !what;
+    const html = what ? costHtml(what) : '';
+    if (n.innerHTML !== html) n.innerHTML = html;
+  }
+}
+function recShow() {
+  for (const s of document.querySelectorAll('#settings select[data-rec]')) {
+    const l = s.closest('label'), def = s.dataset.default;
+    if (!l) continue;
+    const off = s.value !== def;
+    l.classList.toggle('off-rec', off);
+    let n = l.querySelector('.rec-note');
+    if (!off) { if (n) n.remove(); continue; }
+    if (!n) { n = document.createElement('span'); n.className = 'rec-note'; s.after(n); }
+    const o = [...s.options].find((x) => x.value === def);
+    const name = (o ? o.textContent : def).replace(/\s*\(recommended\)$/, '');
+    const html = `not the ${esc(s.dataset.rec)} setting <button type="button" class="small rec-back" data-rec-back="${esc(s.name)}"` +
+      `${cfg.data && cfg.data.may_change ? '' : ' disabled'} title="${esc(`set it back to: ${name}`)}">back to “${esc(name)}”</button>`;
+    if (n.innerHTML !== html) n.innerHTML = html;
+  }
+}
+on('#settings', 'click', (e) => {
+  const b = e.target.closest && e.target.closest('button[data-rec-back]');
+  if (!b) return;
+  e.preventDefault();
+  const s = $(`[name="${b.dataset.recBack}"]`);
+  if (!s) return;
+  s.value = s.dataset.default;
+  for (const ev of ['input', 'change']) s.dispatchEvent(new Event(ev, { bubbles: true }));
+});
 on('#settings', 'input', inlineWarn);
 on('#settings', 'change', inlineWarn);
 on('#wz-find', 'click', async () => {

@@ -420,7 +420,7 @@
               spotter's own FPGA: 24 slots, each with its own antenna (IN1 or IN2), frequency and rate, all of them in one
               stream from the first address in Hosts; a band on both antennas takes two slots. <i>Install the agent</i>
               below puts the bitstream this choice needs on the board.</small></label>
-            <label>Rate <select name="radio.rate" data-default="96000">
+            <label>Rate <select name="radio.rate" data-default="96000" data-cost="192000=each band takes about twice the CPU of 96 kHz;;384000=each band takes about seven times the CPU of 96 kHz">
               <option value="48000">48 kHz</option><option value="96000">96 kHz</option>
               <option value="192000">192 kHz</option><option value="384000" title="4 receivers per IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select>
               <small>How wide a band is: its centre ± half of this. Original: every receiver of IP A (and of IP B unless
@@ -446,7 +446,7 @@
               <small>Which antenna each receiver hears. Custom: the column antenna in Bands &amp; modes (needs the agent
               on the board); Split: the band's IP decides (A = IN1, B = IN2), as Pavel Demin's two IPs do without the
               agent.</small></label>
-            <label class="adv p1-only">Rate IP B <select name="rp.b_rate" data-default="">
+            <label class="adv p1-only">Rate IP B <select name="rp.b_rate" data-default="" data-cost="192000=each band takes about twice the CPU of 96 kHz;;384000=each band takes about seven times the CPU of 96 kHz">
               <option value="">as IP A</option><option value="48000">48 kHz</option><option value="96000">96 kHz</option>
               <option value="192000">192 kHz</option><option value="384000" title="4 receivers per IP; each band costs ~7× the CPU of 96 kHz on this PC (measured: 54 % of a core for CW+RTTY)">384 kHz (4 receivers)</option></select>
               <small>the receivers 9–16 (the board's second IP); a band combined over both IPs (A + B) needs one rate on both</small></label>
@@ -488,7 +488,7 @@
             <tbody id="band-rows"></tbody>
           </table></div>
           <datalist id="worker-names"></datalist>
-          <label id="phase-mode-l" class="phase-mode rp-only" hidden>Combining the two antennas <select name="phase.mode" data-default="auto">
+          <label id="phase-mode-l" class="phase-mode rp-only" hidden>Combining the two antennas <select name="phase.mode" data-default="auto" data-rec="recommended">
             <option value="auto">Auto (recommended)</option>
             <optgroup class="adv" label="Expert — one method for every band">
             <option value="mrc">MRC — always the most signal, no nulls</option>
@@ -504,7 +504,7 @@
             you watch it there — 15 s after nobody watches the band, it is back to this. The expert choices (advanced
             settings) hold every band to one method: MRC adds the antennas for the most signal, MVDR keeps the station
             and nulls what comes from elsewhere, Fixed is one weight set by hand, A or B alone is one antenna.</small></label>
-          <label id="phase-digi-l" class="phase-mode rp-only" hidden>FT8, FT4 and JS8 on both antennas <select name="phase.digital" data-default="combined">
+          <label id="phase-digi-l" class="phase-mode rp-only" hidden>FT8, FT4 and JS8 on both antennas <select name="phase.digital" data-default="combined" data-rec="default" data-cost="merged=three times the FT8, FT4 and JS8 decoders' CPU on a band on both antennas, for about 10 % more messages">
             <option value="combined">The combination alone</option>
             <option value="window">FT8 and FT4 on the antenna their own window hears better</option>
             <option value="merged">Each antenna decoded beside it, the messages merged</option></select>
@@ -532,6 +532,7 @@
           <div id="mx-pop" class="mx-pop" hidden role="dialog" aria-label="a cell's settings">
             <div class="mx-pop-h"><b id="mx-pop-title"></b><button type="button" class="ab-close" id="mx-pop-close" title="close" aria-label="close">×</button></div>
             <label id="mx-pop-eng"><span id="mx-pop-eng-l">CW engine</span> <select id="mx-pop-engine"></select></label>
+            <div id="mx-pop-dig" class="mx-pop-dig" hidden></div>
             <label>Schedule <input id="mx-pop-sched" placeholder="always" spellcheck="false" autocomplete="off">
               <small>windows, "," between them: <code>2000-0600</code> (UTC), <code>sunset-60..sunrise+60</code>,
               <code>night</code>, <code>day</code>, <code>grayline</code>; empty = always</small></label>
@@ -541,7 +542,9 @@
           </div>
           <small class="note-s">What each band decodes: a tick per mode. A click on <b>⏱</b> sets a schedule — the band's
             own beside its name, a mode's in its cell — and a click on the engine's name under a CW or RTTY tick picks
-            that band's own engine (the default for every band: Decoders). A band whose modes are all off — by a tick or
+            that band's own engine (the default for every band: Decoders). Under an FT8, FT4, JS8 or WSPR tick stands how
+            deep its decoder goes — one setting for every band, a click changes it — and on a band on both antennas
+            <b>×3</b> where each antenna is decoded beside the combination. A band whose modes are all off — by a tick or
             by their schedules — is not received, and on IonoSpotter's own bitstream its slot is off. The sun is at the
             station's locator (Station → Locator, its 4 characters). FT8, FT4, JS8 and WSPR decode where the band holds
             their frequency; they report to PSK Reporter and WSPRnet under Station → Call and Locator.</small>
@@ -552,7 +555,7 @@
         <div class="set-grid">
           <fieldset>
             <legend>CW</legend>
-            <label>CW engine <select name="decode.engine">
+            <label>CW engine <select name="decode.engine" data-cost="v4=about three times the CPU of v3 on a busy band">
               <option value="v3">v3.1 (classical, weak-signal, precision rules)</option><option value="v4">v4.1 DeepCW (neural, on the CPU)</option><option class="adv" value="v2">v2 (classical, v0.7)</option></select>
               <small data-nofold>The CW decoder of every band that does not name its own. A band's own engine: <a href="#" class="set-link" data-goto="mx">Bands
               &amp; modes → Modes and schedules</a>, the engine's name under its CW tick.</small>
@@ -578,7 +581,7 @@
           </fieldset>
           <fieldset>
             <legend>RTTY</legend>
-            <label>RTTY engine <select name="decode.rtty_engine" data-default="classic">
+            <label>RTTY engine <select name="decode.rtty_engine" data-default="classic" data-cost="deep=about fifteen times the classic decoder's CPU on a busy band (0.6 of a core against 0.04 in a contest)">
               <option value="classic">classic (demodulator, framers)</option><option value="deep">DeepRTTY (neural, on the CPU)</option></select>
               <small>The RTTY decoder of every band that does not name its own (a band's own: the engine's name under its
               RTTY tick in <a href="#" class="set-link" data-goto="mx">Bands &amp; modes</a>). DeepRTTY is e04's network:
@@ -627,7 +630,7 @@
           <fieldset>
             <legend>FT8 / FT4</legend>
             <div class="dig-now" id="ft8-note"></div>
-            <label class="adv">Depth <select name="ft8.depth" data-default="2">
+            <label class="adv">Depth <select name="ft8.depth" data-default="2" data-cost="3=about three times the CPU of Normal for some 5 % more messages — and ten times on a band with nothing to decode">
               <option value="1">1 — Fast: one pass</option>
               <option value="2">2 — Normal: subtraction, three passes</option>
               <option value="3">3 — Deep: a few more decodes, much more CPU</option></select>
@@ -651,7 +654,7 @@
             <div class="dig-now" id="js8-note"></div>
             <label class="adv">Submodes <input name="js8.submodes" placeholder="normal,fast,turbo,slow" spellcheck="false">
               <small>normal (15 s), fast (10 s), turbo (6 s), slow (30 s, the deepest: −28 dB) — all decoded at once from the same audio; empty = all four</small></label>
-            <label class="adv check"><input type="checkbox" name="js8.serve" data-default="true"> one decoder per frequency kept running <small>(it combines a repeated frame across periods, and costs a tenth of the CPU of one run per period)</small></label>
+            <label class="adv check"><input type="checkbox" name="js8.serve" data-default="true" data-cost="off=the decoder is started anew every period: about ten times the JS8 decoders' CPU"> one decoder per frequency kept running <small>(it combines a repeated frame across periods, and costs a tenth of the CPU of one run per period)</small></label>
             <label class="adv">Clean from quality <input name="js8.clean" inputmode="decimal" placeholder="0.80" size="5">
               <small>0.50–1.00: the decoder's quality (1 − hard errors/60) from which a frame is clean; under it a frame is deep and its call waits for a confirmation before the feed</small></label>
             <label class="adv">Audio from <input name="js8.lo_hz" inputmode="numeric" placeholder="200" size="6"> to
