@@ -954,9 +954,10 @@ static void dec_json(GString *json, Dec *d, const char *paused, gint64 now) {
   json_opt_str(json, paused);
   g_string_append_printf(json,
       ",\"engine\":\"%s\",\"decoders\":%u,\"active\":%u,\"stations\":%u,"
-      "\"spots\":%" G_GUINT64_FORMAT ",\"drops\":%" G_GUINT64_FORMAT ",\"recent\":[",
+      "\"spots\":%" G_GUINT64_FORMAT ",\"drops\":%" G_GUINT64_FORMAT ",\"threads\":%u,"
+      "\"recent\":[",
       d->p ? skim_pipeline_cw_engine_name(d->p) : "", s.channels, s.active, s.stations,
-      s.spots, s.drops);
+      s.spots, s.drops, d->p ? skim_pipeline_threads(d->p) : 0);
   GPtrArray *rec = d->p ? band_recent(d, RECENT_STATIONS) : g_ptr_array_new();
   for (guint k = 0; k < rec->len; k++) {
     const SkimStation *st = rec->pdata[k];
@@ -3864,6 +3865,7 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
     .ev_preset = c->ev_preset,
     .rtty_ev = c->rtty_ev,
     .rtty_ev_preset = c->rtty_ev_preset,
+    .threads = c->engine_threads,
     .decode_log_path = dlog,
     /* the local feed relays to the RBN's port; without it the RBN's alone —
      * RTTY too: each one's modes ([feed] telnet, rbn) write the line or not,

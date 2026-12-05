@@ -510,6 +510,10 @@
               against RBN; CW Skimmer 1.1 %).</small></label>
             <label class="adv">v4 threads <input name="decode.v4_workers" inputmode="numeric" placeholder="0">
               <small>CW v4's inference threads; 0 = half the CPUs</small></label>
+            <label class="adv">Threads a band <input name="decode.engine_threads" inputmode="numeric" placeholder="0">
+              <small>the threads one band's channels share, CW and RTTY each (the channelizers of both antennas,
+              the phasing and every channel's decoder); 0 = by the band's width: 1 up to 192 kHz, 2 at 384 kHz,
+              4 at 384 kHz phased. More when a wide band drops IQ in the Losses table while the CPU has room.</small></label>
             <label class="adv check"><input type="checkbox" name="decode.v4_guard" data-default="true"> v4 load guard — when v4
               cannot keep up, the v4 band with the fewest spots is paused (one always stays)</label>
             <div id="v4" class="dcw adv"></div>

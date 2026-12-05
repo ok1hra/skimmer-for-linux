@@ -215,6 +215,25 @@ here; what was done and why is in git.
   (`skim-digi-<band>`, `digi_thread`) pushes it with its arrival time; more
   than 2 s behind drops the block, counted (`digi_dropped`). The UDP
   receive buffer asks 16 MB (SO_RCVBUFFORCE, else ≤ rmem_max), P1 and SKRS.
+- **A band's threads** (2026-12-05, Dan: "nepotřebovali by také více
+  vláken?"; `[decode] engine_threads`, Settings → CW · RTTY, advanced;
+  `SkimPipelineConfig.threads`, `SKIM_ENGINE_THREADS` overrides): one
+  `skim-engine` thread a band × mode was the ceiling — hra3 12-05 06:56Z,
+  10 m opening at sunrise (384 kHz, phased, 3072 channels) dropped 21 k
+  blocks, 15 m 3 k, the machine ¾ idle. Now a block's work runs on the
+  engine thread + helpers (`skim-engine-h`, `pf_for` in pipeline.c): A's and
+  B's channelizer side by side, then the channels in chunks of 32
+  (`chan_pass`), each chunk's decodes in its own array, joined in channel
+  order — byte for byte the single thread's (gate `engine-threads`: a
+  phased 20 m pair, v4/v3/DeepRTTY on 1, 3, 4 threads; the whole golden
+  ran identical on 4). 0 = auto (`skim_pipeline_auto_threads`): one a 1536
+  channels, phased counts twice — 1 up to 192 kHz, 2 at 384 kHz, 4 at
+  384 kHz phased, ≤ ¼ of the CPUs. DeepCW v1 (its `g_band_floor`) and the
+  tone splitter stay on one. Every helper acknowledges every round
+  (`pf_acked`) — a helper waking late once read one round's task count
+  against the next's counter (a hang under load). Phased 20 m replay, v4
+  async: 6.8 s on 1 thread, 3.6 on 4. The helpers' CPU is in
+  `cpu_cw`/`cpu_rtty`; status.json bands `threads`, ×N in the Status table.
 - **The managed Red Pitaya** (`docs/REDPITAYA.md`, branch redpitaya
   2026-11-25): the skimmer's agent `rp/agent/ionospotter-rp.c` (static armhf,
   `-Drp_agent`, shipped in the AppImage) replaces Pavel Demin's two
@@ -408,7 +427,7 @@ here; what was done and why is in git.
   has its own switch (all bands on / off, half-checked when mixed); Feed
   starts with Where the spots go; a band on A+B Φ shows its input fixed
   (IN1 at A + IN2 at B) and a band on IN1+IN2 Φ cannot take A+B Φ.
-- **`meson test` = 57 gates** (DeepCW skips without the model, golden skips
+- **`meson test` = 58 gates** (DeepCW skips without the model, golden skips
   without its inputs in `/var/tmp/skimmer-iq/golden`; `ft8d` and `ft8` exist
   only with gfortran, `cw-palette-net` and `neteq-js` only with node, `js8` only with C++20 + Boost headers). `headless-mock` runs
   the whole ionospotter on `[radio] type=mock` (no radio).

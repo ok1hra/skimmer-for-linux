@@ -53,6 +53,8 @@ static const struct { const char *name; SkimSwitchKind kind; } KNOWN[] = {
   { "SKIM_DCW4_CALLREAD", B }, { "SKIM_DCW4_CALL_SEP", B }, { "SKIM_DCW4_DROP_P", B },
   { "SKIM_DCW4_BREAK", B },
   { "SKIM_DCW4_ISA", S }, { "SKIM_DCW4_WORKERS", S },
+  /* a band's channels on threads (pipeline.c pf_*): the output the same */
+  { "SKIM_ENGINE_THREADS", S },
   { "SKIM_DCW4_DEBUG", D }, { "SKIM_DCW4_WTAP", D },
   /* the DeepRTTY engine (drtty_kernel.c) */
   { "SKIM_RTTY_ENGINE", B }, { "SKIM_DRTTY_SYNC", B }, { "SKIM_DRTTY_HOP", B }, { "SKIM_DRTTY_FIRST", B },

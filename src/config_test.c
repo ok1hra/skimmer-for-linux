@@ -105,6 +105,10 @@ int main(void) {
     ok = parse(&c, "[decode]\nv4_guard=false\n[bands]\n40m=7045500 cw:v4\n", NULL);
     check("v4_guard=false, cw:v4 per band", ok && !c.v4_guard && c.band[0].cw_engine == SKIM_CW_ENGINE_V4);
     check("v4_workers 65 is refused", !parse(&c, "[decode]\nv4_workers=65\n[bands]\n40m=7045500\n", NULL));
+    check("engine_threads: 0 by default, 4 parses, 65 is refused",
+          parse(&c, "[bands]\n40m=7045500\n", NULL) && c.engine_threads == 0 &&
+          parse(&c, "[decode]\nengine_threads=4\n[bands]\n40m=7045500\n", NULL) && c.engine_threads == 4 &&
+          !parse(&c, "[decode]\nengine_threads=65\n[bands]\n40m=7045500\n", NULL));
     check("engine=v5 is refused, the message names v4",
           !parse(&c, "[decode]\nengine=v5\n[bands]\n40m=7045500\n", &err) && err && strstr(err->message, "v4"));
     g_clear_error(&err);

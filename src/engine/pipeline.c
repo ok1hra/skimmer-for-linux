@@ -312,8 +312,26 @@ struct _SkimPipeline {
   gpointer              vfo_user;
 
 
+  /* cfg.threads: the helpers that share a block's channels (pf_*) */
+  guint            nthreads;                   /* 1 + helpers in use         */
+  struct _PfWorker *pw;
+  guint            npw;
+  GMutex           pf_lock;
+  GCond            pf_wake, pf_done;
+  guint            pf_gen;                     /* a new round (under lock)   */
+  gboolean         pf_quit;
+  void           (*pf_fn)(SkimPipeline *p, guint task);
+  guint            pf_ntask;
+  gint             pf_next;                    /* the next task (atomic)     */
+  gint             pf_left;                    /* tasks not done (atomic)    */
+  guint            pf_acked;                   /* helpers done with the round */
+  GArray         **chits;                      /* Hit — a chunk's decodes    */
+  guint            nchunk;
+  const IqBlock   *pf_block;                   /* the round's block          */
+
   volatile guint64 frames;
   volatile guint64 cpu_ns;      /* the engine thread's CPU time (live mode)    */
+  volatile guint64 pf_cpu_ns;   /* the helpers' CPU time, all of it            */
   volatile guint64 dropped;
   guint64          spots_total;                /* survives stop()            */
 };
@@ -623,6 +641,9 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
     p->use_split = g_getenv("SKIM_TONE_SPLIT") != NULL || fenv != NULL;
   }
   g_mutex_init(&p->phase_lock);
+  g_mutex_init(&p->pf_lock);
+  g_cond_init(&p->pf_wake);
+  g_cond_init(&p->pf_done);
   if (cfg->phased) {
     if (cfg->phase) { p->phase_cfg = *cfg->phase; }
     else { skim_combiner_config_default(&p->phase_cfg); }
@@ -764,6 +785,155 @@ SkimPipeline *skim_pipeline_new(const SkimPipelineConfig *cfg) {
   return p;
 }
 
+/* ---- the helpers (cfg.threads) ---------------------------------------------------
+ *
+ * One engine thread a band and mode was the ceiling of a wide band: 10 m at
+ * 384 kHz, phased, 3072 channels, ran its thread at 45 % on average and past
+ * 100 % for minutes when the band opened (hra3, 2026-12-05 06:56Z: 21 k
+ * blocks dropped on 10 m, 3 k on 15 m, the machine three quarters idle). A
+ * block's work splits by channel: each channel's combiner, meters and
+ * decoder are its own, and the channelizer's ring is read a channel at a
+ * time. So a round runs tasks on the engine thread and its helpers — A's and
+ * B's channelizer, then the channels in chunks, each chunk's decodes in its
+ * own array; the arrays are joined in chunk order, which is the single
+ * thread's order, so the output does not move by a byte (gate
+ * engine-threads). What the backends share between channels is theirs to
+ * guard, as it already was between bands. */
+
+#define PF_CHUNK 32                            /* channels a task            */
+
+typedef struct _PfWorker {
+  SkimPipeline *p;
+  GThread      *th;
+  guint64       cpu_ns;                        /* added to p->pf_cpu_ns so far */
+  guint         gen0;                          /* pf_gen when it was made     */
+} PfWorker;
+
+static void pf_run_tasks(SkimPipeline *p) {
+  const guint n = p->pf_ntask;
+  gint t;
+  while ((t = g_atomic_int_add(&p->pf_next, 1)) < (gint)n) {
+    p->pf_fn(p, (guint)t);
+    if (g_atomic_int_dec_and_test(&p->pf_left)) {
+      g_mutex_lock(&p->pf_lock);
+      g_cond_signal(&p->pf_done);
+      g_mutex_unlock(&p->pf_lock);
+    }
+  }
+}
+
+/* Every helper takes part in every round and says so (pf_acked): the next
+ * round cannot start while one is still in this one — a helper that woke
+ * late would else read this round's task count against the next round's
+ * counter, run a task the next round does not have and leave its count
+ * wrong (2026-12-05: a replay on 3 threads, 3 replays at once, hung). */
+static gpointer pf_thread(gpointer data) {
+  PfWorker *w = data;
+  SkimPipeline *p = w->p;
+  g_mutex_lock(&p->pf_lock);
+  guint seen = w->gen0;                        /* a round begun before the
+                                                * thread ran is still ours   */
+  for (;;) {
+    while (p->pf_gen == seen && !p->pf_quit) { g_cond_wait(&p->pf_wake, &p->pf_lock); }
+    if (p->pf_quit)
+      break;
+    seen = p->pf_gen;
+    g_mutex_unlock(&p->pf_lock);
+    pf_run_tasks(p);
+    struct timespec ts;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) {
+      const guint64 ns = (guint64)ts.tv_sec * 1000000000u + (guint64)ts.tv_nsec;
+      __atomic_add_fetch(&p->pf_cpu_ns, ns - w->cpu_ns, __ATOMIC_RELAXED);
+      w->cpu_ns = ns;
+    }
+    g_mutex_lock(&p->pf_lock);
+    if (++p->pf_acked == p->npw) { g_cond_signal(&p->pf_done); }
+  }
+  g_mutex_unlock(&p->pf_lock);
+  return NULL;
+}
+
+/* fn(p, 0 … ntask-1) on the engine thread and the helpers; back when all ran
+ * and every helper has been through the round (none can take a task of the
+ * next). */
+static void pf_for(SkimPipeline *p, guint ntask, void (*fn)(SkimPipeline *, guint)) {
+  if (p->npw == 0 || ntask <= 1) {
+    for (guint t = 0; t < ntask; t++) { fn(p, t); }
+    return;
+  }
+  g_mutex_lock(&p->pf_lock);
+  p->pf_fn = fn;
+  p->pf_ntask = ntask;
+  g_atomic_int_set(&p->pf_next, 0);
+  g_atomic_int_set(&p->pf_left, (gint)ntask);
+  p->pf_acked = 0;
+  p->pf_gen++;
+  g_cond_broadcast(&p->pf_wake);
+  g_mutex_unlock(&p->pf_lock);
+  pf_run_tasks(p);
+  g_mutex_lock(&p->pf_lock);
+  while (g_atomic_int_get(&p->pf_left) > 0 || p->pf_acked < p->npw) {
+    g_cond_wait(&p->pf_done, &p->pf_lock);
+  }
+  g_mutex_unlock(&p->pf_lock);
+}
+
+static void pf_stop(SkimPipeline *p) {
+  if (p->npw) {
+    g_mutex_lock(&p->pf_lock);
+    p->pf_quit = TRUE;
+    g_cond_broadcast(&p->pf_wake);
+    g_mutex_unlock(&p->pf_lock);
+    for (guint i = 0; i < p->npw; i++) { g_thread_join(p->pw[i].th); }
+    p->pf_quit = FALSE;
+  }
+  g_clear_pointer(&p->pw, g_free);
+  p->npw = 0;
+  for (guint i = 0; i < p->nchunk; i++) { g_array_free(p->chits[i], TRUE); }
+  g_clear_pointer(&p->chits, g_free);
+  p->nchunk = 0;
+  p->nthreads = 0;
+}
+
+guint skim_pipeline_auto_threads(guint nchan, gboolean phased) {
+  const guint work = nchan * (phased ? 2u : 1u);
+  const guint cap = MAX(g_get_num_processors() / 4, 1u);
+  return CLAMP((work + 1535) / 1536, 1u, cap);
+}
+
+static guint pf_wanted(const SkimPipeline *p) {
+  if (p->split || (p->cfg.mode == SKIM_PIPELINE_MODE_CW &&
+                   p->cw_engine == SKIM_CW_ENGINE_DEEPCW))
+    return 1;                                  /* shared state across channels */
+  guint n = p->cfg.threads;
+  const char *e = g_getenv("SKIM_ENGINE_THREADS");
+  if (e && e[0]) { n = (guint)g_ascii_strtoull(e, NULL, 10); }
+  if (n == 0) { n = skim_pipeline_auto_threads(p->nchan, p->bank_b != NULL || p->cfg.phased); }
+  return CLAMP(n, 1u, 64u);
+}
+
+/* After a bank is built: the helpers it wants (a new rate may want others). */
+static void pf_setup(SkimPipeline *p) {
+  const guint want = pf_wanted(p);
+  const guint nchunk = (p->nchan + PF_CHUNK - 1) / PF_CHUNK;
+  if (want == p->nthreads && nchunk == p->nchunk)
+    return;
+  pf_stop(p);
+  p->nthreads = want;
+  if (want <= 1)
+    return;
+  p->nchunk = nchunk;
+  p->chits = g_new(GArray *, nchunk);
+  for (guint i = 0; i < nchunk; i++) { p->chits[i] = g_array_new(FALSE, FALSE, sizeof(Hit)); }
+  p->npw = want - 1;
+  p->pw = g_new0(PfWorker, p->npw);
+  for (guint i = 0; i < p->npw; i++) {
+    p->pw[i].p = p;
+    p->pw[i].gen0 = p->pf_gen;                 /* the engine thread: no round now */
+    p->pw[i].th = g_thread_new("skim-engine-h", pf_thread, &p->pw[i]);
+  }
+}
+
 static void bank_teardown(SkimPipeline *p) {
   const SkimDecodeBackend *cw = pipe_backend(p);
   for (guint i = 0; i < p->nchan * NSLOT; i++) {
@@ -798,6 +968,7 @@ void skim_pipeline_free(SkimPipeline *p) {
   if (!p)
     return;
   skim_pipeline_stop(p);
+  pf_stop(p);
   bank_teardown(p);
   skim_station_table_free(p->stations);
   g_clear_pointer(&p->spots, skim_spot_out_free);
@@ -836,6 +1007,9 @@ void skim_pipeline_free(SkimPipeline *p) {
   g_free(p->phase_bc);
   g_free(p->phase_ci);
   g_mutex_clear(&p->phase_lock);
+  g_mutex_clear(&p->pf_lock);
+  g_cond_clear(&p->pf_wake);
+  g_cond_clear(&p->pf_done);
   g_array_free(p->hits, TRUE);
   g_free(p->host);
   g_free(p->dlog_path);
@@ -1473,6 +1647,7 @@ static void bank_build(SkimPipeline *p, double rate) {
       }
     }
   }
+  pf_setup(p);
   if (p->state_cb) {
     char detail[128];
     g_snprintf(detail, sizeof(detail), "%u channels × %.0f Hz @ %.0f kHz IQ",
@@ -2037,6 +2212,125 @@ static void pairs_publish(SkimPipeline *p, const IqBlock *b, const SkimDecodeBac
   skim_rtty_pairs_publish(p->pairs, pipe_now_us(p), p->pair_hz, n);
 }
 
+/* Pass 1 of a block for channel c: drain it (through the combiner when
+ * phased, the splitter when armed), feed its decoders, collect its decodes
+ * in hits. Touches channel c's state only (the helpers run chunks of
+ * channels side by side; pf_wanted keeps the splitter on one thread). */
+static void chan_pass(SkimPipeline *p, const SkimDecodeBackend *cw, const IqBlock *b,
+                      guint c, GArray *hits) {
+  float buf[DRAIN_FRAMES * 2];
+  SkimDecode d;
+  SkimToneSplit *sp = p->split ? p->split[c] : NULL;
+  if (cw->set_floor && p->snr && !sp) {
+    cw->set_floor(p->dec[SL(c, WIDE_LANE)], skim_snr_meter_noise(p->snr, c));
+  }
+  const double chan_hz = cw->set_freq
+      ? b->center_hz + skim_channelizer_offset_hz(p->bank, c) : 0.0;
+  if (cw->set_freq && !sp) {
+    cw->set_freq(p->dec[SL(c, WIDE_LANE)], chan_hz);
+  }
+  guint n;
+  while ((n = skim_channelizer_read(p->bank, c, buf, DRAIN_FRAMES)) > 0) {
+    float la[DRAIN_FRAMES * 2], lb[DRAIN_FRAMES * 2];
+    gboolean have_ab = FALSE;
+    if (p->comb) {
+      have_ab = phase_channel(p, c, buf, n, la, lb);   /* buf: A → the combination */
+    } else {
+      skim_snr_meter_push(p->snr, c, buf, n);
+    }
+    if (G_UNLIKELY(p->chdump) && p->chdump[c]) {
+      fwrite(buf, 2 * sizeof(float), n, p->chdump[c]);
+    }
+    if (!sp) {
+      const gboolean got = cw->process(p->dec[SL(c, WIDE_LANE)], buf, n, &d);
+      if (have_ab && cw->mark_prob) {        /* layer 2: its marks steer it */
+        const float *mp = NULL;
+        guint delay = 0;
+        if (cw->mark_prob(p->dec[SL(c, WIDE_LANE)], &mp, &delay) == n) {
+          skim_combiner_mark(p->comb, c, la, lb, mp, n, delay);
+        }
+      }
+      char *aux = cw->take_aux_text
+                      ? cw->take_aux_text(p->dec[SL(c, WIDE_LANE)]) : NULL;
+      GArray *ops = hit_take_ops(cw, p->dec[SL(c, WIDE_LANE)]);
+      if (!got && !aux && !ops)
+        continue;
+      if (!got) { hit_placeholder(cw, p->dec[SL(c, WIDE_LANE)], &d); }
+      Hit h = { .chan = c, .slot = WIDE_LANE, .eff_off = d.freq_offset_hz,
+                .contested = FALSE, .d = d, .aux = aux, .ops = ops };
+      g_array_append_val(hits, h);
+      continue;
+    }
+    skim_tone_split_push(sp, buf, n);
+    /* Narrow slots (split/focus) run lanes 0..ns-1 with generation
+     * resets; the wide passthrough runs the PERSISTENT wide lane — an
+     * engage parks it mid-state, a collapse resumes it (v2 reads the
+     * gap as a pause and reopens; the extractor keeps its candidates). */
+    const gboolean insplit = skim_tone_split_is_split(sp);
+    const guint ns = skim_tone_split_slots(sp);
+    for (guint s = 0; s < ns; s++) {
+      const guint lane = insplit ? s : WIDE_LANE;
+      if (insplit) { slot_sync(p, c, s, cw); }
+      if (cw->set_freq) {
+        cw->set_freq(p->dec[SL(c, lane)],
+                     chan_hz + skim_tone_split_slot_hz(sp, s));
+      }
+      float sbuf[DRAIN_FRAMES * 2];
+      guint m;
+      while ((m = skim_tone_split_read(sp, s, sbuf, DRAIN_FRAMES)) > 0) {
+        const gboolean got = cw->process(p->dec[SL(c, lane)], sbuf, m, &d);
+        if (got && d.speed > 0) {          /* focus cutoff rides the WPM   */
+          skim_tone_split_slot_hint_wpm(sp, s, d.speed);
+        }
+        /* Solid = elem_err under ~0.1 — a beat-garbled channel still
+         * emits CONFIDENT mutations around 0.6-0.7 (that is why beat
+         * text validates), so the bar sits where clean copy lives. */
+        if (!insplit && got && d.text[0] && d.confidence >= 0.85) {
+          skim_tone_split_hint_wide_solid(sp);
+        }
+        char *aux = cw->take_aux_text
+                        ? cw->take_aux_text(p->dec[SL(c, lane)]) : NULL;
+        GArray *ops = hit_take_ops(cw, p->dec[SL(c, lane)]);
+        if (!got && !aux && !ops)
+          continue;
+        if (!got) { hit_placeholder(cw, p->dec[SL(c, lane)], &d); }
+        Hit h = { .chan = c, .slot = lane,
+                  .eff_off = skim_tone_split_slot_hz(sp, s) +
+                             d.freq_offset_hz,
+                  .contested = skim_tone_split_slot_contested(sp, s),
+                  .d = d, .aux = aux, .ops = ops };
+        g_array_append_val(hits, h);
+      }
+    }
+  }
+  const gboolean c_split = sp && skim_tone_split_is_split(sp);
+  for (guint s = 0; s < NSLOT; s++) {
+    const gboolean live = c_split ? (s < skim_tone_split_slots(sp))
+                                  : (s == WIDE_LANE);
+    p->lvl[SL(c, s)] = (live && p->dec[SL(c, s)] && cw->level)
+                           ? cw->level(p->dec[SL(c, s)]) : 0.0;
+  }
+}
+
+static void bank_push_task(SkimPipeline *p, guint t) {
+  const IqBlock *b = p->pf_block;
+  if (t == 0) {
+    skim_channelizer_push(p->bank, b->iq, b->nframes);
+  } else if (p->b_missing) {
+    float *z = g_new0(float, 2 * (gsize)b->nframes);
+    skim_channelizer_push(p->bank_b, z, b->nframes);
+    g_free(z);
+  } else {
+    skim_channelizer_push(p->bank_b, b->iq_b, b->nframes);
+  }
+}
+
+static void chan_chunk_task(SkimPipeline *p, guint t) {
+  const SkimDecodeBackend *cw = pipe_backend(p);
+  const guint c1 = MIN((t + 1) * PF_CHUNK, p->nchan);
+  for (guint c = t * PF_CHUNK; c < c1; c++) { chan_pass(p, cw, p->pf_block, c, p->chits[t]); }
+}
+
 static void process_block(SkimPipeline *p, IqBlock *b) {
   /* TX hold (TX hold): while the operator's own TX deafens the RX
    * (T/R relay + 31 dB TX attenuators), the band the decoders would see is
@@ -2139,27 +2433,19 @@ static void process_block(SkimPipeline *p, IqBlock *b) {
     p->center_hz = b->center_hz;
   }
 
-  skim_channelizer_push(p->bank, b->iq, b->nframes);
   if (p->bank_b) {
     /* B missing: silence keeps B's channels aligned with A's */
     p->b_missing = b->iq_b == NULL;
-    if (p->b_missing) {
-      float *z = g_new0(float, 2 * (gsize)b->nframes);
-      skim_channelizer_push(p->bank_b, z, b->nframes);
-      g_free(z);
-    } else {
-      if (p->b_was_missing) { phase_restart(p); }
-      skim_channelizer_push(p->bank_b, b->iq_b, b->nframes);
-    }
+    if (!p->b_missing && p->b_was_missing) { phase_restart(p); }
     p->b_was_missing = p->b_missing;
   }
+  p->pf_block = b;
+  pf_for(p, p->bank_b ? 2 : 1, bank_push_task);   /* A and B side by side */
   p->frames += b->nframes;
   p->stream_us = (gint64)((double)p->frames * G_USEC_PER_SEC /
                           MAX(b->rate, 1.0));
 
   const SkimDecodeBackend *cw = pipe_backend(p);
-  float buf[DRAIN_FRAMES * 2];
-  SkimDecode d;
 
   /* Pass 1: drain every channel, collect its decodes (dispatch waits until
    * all levels for this block are known — arbitration needs the neighbours).
@@ -2177,99 +2463,16 @@ static void process_block(SkimPipeline *p, IqBlock *b) {
     p->snr_due_us = p->stream_us + G_USEC_PER_SEC;
   }
   g_array_set_size(p->hits, 0);
-  for (guint c = 0; c < p->nchan; c++) {
-    SkimToneSplit *sp = p->split ? p->split[c] : NULL;
-    if (cw->set_floor && p->snr && !sp) {
-      cw->set_floor(p->dec[SL(c, WIDE_LANE)], skim_snr_meter_noise(p->snr, c));
+  if (p->nchunk) {                             /* the helpers: by chunks     */
+    pf_for(p, p->nchunk, chan_chunk_task);
+    for (guint i = 0; i < p->nchunk; i++) {    /* in channel order           */
+      GArray *h = p->chits[i];
+      if (h->len) { g_array_append_vals(p->hits, h->data, h->len); }
+      g_array_set_size(h, 0);
     }
-    const double chan_hz = cw->set_freq
-        ? b->center_hz + skim_channelizer_offset_hz(p->bank, c) : 0.0;
-    if (cw->set_freq && !sp) {
-      cw->set_freq(p->dec[SL(c, WIDE_LANE)], chan_hz);
-    }
-    guint n;
-    while ((n = skim_channelizer_read(p->bank, c, buf, DRAIN_FRAMES)) > 0) {
-      float la[DRAIN_FRAMES * 2], lb[DRAIN_FRAMES * 2];
-      gboolean have_ab = FALSE;
-      if (p->comb) {
-        have_ab = phase_channel(p, c, buf, n, la, lb);   /* buf: A → the combination */
-      } else {
-        skim_snr_meter_push(p->snr, c, buf, n);
-      }
-      if (G_UNLIKELY(p->chdump) && p->chdump[c]) {
-        fwrite(buf, 2 * sizeof(float), n, p->chdump[c]);
-      }
-      if (!sp) {
-        const gboolean got = cw->process(p->dec[SL(c, WIDE_LANE)], buf, n, &d);
-        if (have_ab && cw->mark_prob) {        /* layer 2: its marks steer it */
-          const float *mp = NULL;
-          guint delay = 0;
-          if (cw->mark_prob(p->dec[SL(c, WIDE_LANE)], &mp, &delay) == n) {
-            skim_combiner_mark(p->comb, c, la, lb, mp, n, delay);
-          }
-        }
-        char *aux = cw->take_aux_text
-                        ? cw->take_aux_text(p->dec[SL(c, WIDE_LANE)]) : NULL;
-        GArray *ops = hit_take_ops(cw, p->dec[SL(c, WIDE_LANE)]);
-        if (!got && !aux && !ops)
-          continue;
-        if (!got) { hit_placeholder(cw, p->dec[SL(c, WIDE_LANE)], &d); }
-        Hit h = { .chan = c, .slot = WIDE_LANE, .eff_off = d.freq_offset_hz,
-                  .contested = FALSE, .d = d, .aux = aux, .ops = ops };
-        g_array_append_val(p->hits, h);
-        continue;
-      }
-      skim_tone_split_push(sp, buf, n);
-      /* Narrow slots (split/focus) run lanes 0..ns-1 with generation
-       * resets; the wide passthrough runs the PERSISTENT wide lane — an
-       * engage parks it mid-state, a collapse resumes it (v2 reads the
-       * gap as a pause and reopens; the extractor keeps its candidates). */
-      const gboolean insplit = skim_tone_split_is_split(sp);
-      const guint ns = skim_tone_split_slots(sp);
-      for (guint s = 0; s < ns; s++) {
-        const guint lane = insplit ? s : WIDE_LANE;
-        if (insplit) { slot_sync(p, c, s, cw); }
-        if (cw->set_freq) {
-          cw->set_freq(p->dec[SL(c, lane)],
-                       chan_hz + skim_tone_split_slot_hz(sp, s));
-        }
-        float sbuf[DRAIN_FRAMES * 2];
-        guint m;
-        while ((m = skim_tone_split_read(sp, s, sbuf, DRAIN_FRAMES)) > 0) {
-          const gboolean got = cw->process(p->dec[SL(c, lane)], sbuf, m, &d);
-          if (got && d.speed > 0) {          /* focus cutoff rides the WPM   */
-            skim_tone_split_slot_hint_wpm(sp, s, d.speed);
-          }
-          /* Solid = elem_err under ~0.1 — a beat-garbled channel still
-           * emits CONFIDENT mutations around 0.6-0.7 (that is why beat
-           * text validates), so the bar sits where clean copy lives. */
-          if (!insplit && got && d.text[0] && d.confidence >= 0.85) {
-            skim_tone_split_hint_wide_solid(sp);
-          }
-          char *aux = cw->take_aux_text
-                          ? cw->take_aux_text(p->dec[SL(c, lane)]) : NULL;
-          GArray *ops = hit_take_ops(cw, p->dec[SL(c, lane)]);
-          if (!got && !aux && !ops)
-            continue;
-          if (!got) { hit_placeholder(cw, p->dec[SL(c, lane)], &d); }
-          Hit h = { .chan = c, .slot = lane,
-                    .eff_off = skim_tone_split_slot_hz(sp, s) +
-                               d.freq_offset_hz,
-                    .contested = skim_tone_split_slot_contested(sp, s),
-                    .d = d, .aux = aux, .ops = ops };
-          g_array_append_val(p->hits, h);
-        }
-      }
-    }
-    const gboolean c_split = sp && skim_tone_split_is_split(sp);
-    for (guint s = 0; s < NSLOT; s++) {
-      const gboolean live = c_split ? (s < skim_tone_split_slots(sp))
-                                    : (s == WIDE_LANE);
-      p->lvl[SL(c, s)] = (live && p->dec[SL(c, s)] && cw->level)
-                             ? cw->level(p->dec[SL(c, s)]) : 0.0;
-    }
+  } else {
+    for (guint c = 0; c < p->nchan; c++) { chan_pass(p, cw, b, c, p->hits); }
   }
-
   dispatch_hits(p, b, cw);
   if (p->pairs && cw->held_pair) { pairs_publish(p, b, cw); }
 }
@@ -2657,8 +2860,10 @@ void skim_pipeline_set_spot_round_hz(SkimPipeline *p, guint hz) {
 
 guint64 skim_pipeline_frames(const SkimPipeline *p) { return p->frames; }
 guint64 skim_pipeline_cpu_ns(const SkimPipeline *p) {
-  return __atomic_load_n(&p->cpu_ns, __ATOMIC_RELAXED);
+  return __atomic_load_n(&p->cpu_ns, __ATOMIC_RELAXED) +
+         __atomic_load_n(&p->pf_cpu_ns, __ATOMIC_RELAXED);   /* + the helpers' */
 }
+guint skim_pipeline_threads(const SkimPipeline *p) { return p->nthreads; }
 guint64 skim_pipeline_spots(const SkimPipeline *p) {
   return p->spots ? skim_spot_out_count(p->spots) : p->spots_total;
 }

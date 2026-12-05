@@ -57,6 +57,9 @@ static const char DEFAULT_CONFIG[] =
   "# v4's inference threads (0 = half the CPUs); v4_guard: when they cannot keep\n"
   "# up, the v4 band with the fewest spots is paused (one always stays)\n"
   "#v4_workers=0\n#v4_guard=true\n"
+  "# the threads one band's channels share (CW and RTTY; 0 = by the band's\n"
+  "# width: 1 up to 192 kHz, 2 at 384 kHz, 4 at 384 kHz phased)\n"
+  "#engine_threads=0\n"
   "# who decides a v4 band's spots: the evidence extractor (fast, balanced or\n"
   "# strict: how long a call waits for its proof)\n"
   "#extractor=balanced\n# per-band raw decode logs in ~/.local/share/ionospotter/headless\n"
@@ -994,6 +997,10 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
       return FALSE;
     }
     h->v4_workers = (guint)w;
+    if (!opt_num(kf, "decode", "engine_threads", 0, 0, 64, TRUE, &w, path, error)) {
+      return FALSE;
+    }
+    h->engine_threads = (guint)w;
   }
   {
     char *ex = g_key_file_get_string(kf, "decode", "extractor", NULL);
@@ -2180,6 +2187,7 @@ const char *const SKIM_HD_EDITABLE[] = {
   "bands", "schedule",
   "decode.engine", "decode.log", "decode.suppress_cw_on_rtty", "decode.rtty_adaptive",
   "decode.rtty_adaptive_spots", "decode.rtty_adaptive_minutes", "decode.v4_workers", "decode.v4_guard",
+  "decode.engine_threads",
   "decode.rtty_engine", "decode.rtty_deep_hop", "decode.rtty_extractor",
   "decode.extractor",
   "feed.call", "feed.port", "feed.rtty", "feed.address", "page.banner_text",

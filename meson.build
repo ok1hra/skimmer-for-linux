@@ -807,6 +807,14 @@ test('golden', find_program('tests/golden/run.sh'),
   timeout : 1800,     # CW v4 on the generic encoder: ~10 min a slice
 )
 
+# A band's channels on several threads ([decode] engine_threads): a phased
+# 384 kHz-wide band's work on 1 and on 4 threads gives the same bytes — CW
+# v4, v3 and DeepRTTY over a recorded A+B pair (skips without it).
+test('engine-threads', find_program('tests/engine-threads.sh'),
+  args : [ionospotter_replay],
+  timeout : 600,
+)
+
 # gh#15: offline gate — the MASTER.SCP updater against a mock HTTP server:
 # the good path, every way a server or a download can be wrong (the old file
 # and the loaded dictionary must survive each), the persisted rate limits,

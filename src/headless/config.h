@@ -47,6 +47,8 @@
  *            panel's Save writes them, with the band's phase=)
  *   [decode] engine=v3|v4|v2|deepcw (the bands that name none), log=true|false,
  *            v4_workers (0 = half the CPUs): CW v4's inference threads,
+ *            engine_threads (0 = by the band's width): the threads a band's
+ *            channels are spread over (SkimPipelineConfig.threads),
  *            v4_guard (default true): the governor's v4 load guard,
  *            extractor = fast|balanced|strict|current (default balanced): who
  *            decides a CW v4 band's spots — the evidence extractor with that
@@ -298,6 +300,7 @@ typedef struct {
   guint            rtty_adaptive_spots;   /* … more spots than this …        */
   guint            rtty_adaptive_minutes; /* … in this many minutes an hour  */
   guint            v4_workers;        /* CW v4's inference threads (0 auto)  */
+  guint            engine_threads;    /* a band's channels' threads (0 auto) */
   gboolean         v4_guard;          /* pause v4 bands when it is late      */
   gboolean         ev;                /* [decode] extractor: v4's evidence   */
   SkimCallevPreset ev_preset;         /* extractor and its preset (callev.h) */

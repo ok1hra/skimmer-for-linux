@@ -202,6 +202,15 @@ typedef struct {
    * overrides. FALSE (the classic engine always): the text extractor. */
   gboolean     rtty_ev;
   SkimCallevPreset rtty_ev_preset;
+
+  /* Threads a block's channels are spread over (the engine thread and
+   * threads - 1 helpers): the channelizers of A and B side by side, then
+   * every channel's combiner and decoder in chunks, the decodes gathered in
+   * channel order — the output is byte for byte the single thread's. 0 =
+   * auto (skim_pipeline_auto_threads), 1 = the engine thread alone. DeepCW
+   * v1 and the tone splitter always run on one. SKIM_ENGINE_THREADS
+   * overrides. */
+  guint        threads;
 } SkimPipelineConfig;
 
 typedef struct _SkimPipeline SkimPipeline;
@@ -418,10 +427,17 @@ const char *skim_pipeline_feed_gate_stats(const SkimPipeline *p,
 
 /* Counters for the status line / gates. */
 guint64 skim_pipeline_frames(const SkimPipeline *p);
-/* CPU time the pipeline's engine thread has used (ns, since its start;
- * live mode only — 0 offline). The DeepCW inference worker, shared by
- * every pipeline, is not in it. */
+/* CPU time the pipeline's engine thread and its helpers (cfg.threads) have
+ * used (ns, since their start; live mode only — 0 offline). The shared
+ * inference pools (CW v4, DeepRTTY, DeepCW) are not in it. */
 guint64 skim_pipeline_cpu_ns(const SkimPipeline *p);
+/* The threads a block's channels run on now (1 = the engine thread alone;
+ * 0 before the first block). */
+guint   skim_pipeline_threads(const SkimPipeline *p);
+/* cfg.threads = 0: by the bank's size — one thread a 1536 channels (a
+ * 192 kHz CW band), A and B counted twice when phased — at most a quarter
+ * of the CPUs. */
+guint   skim_pipeline_auto_threads(guint nchan, gboolean phased);
 guint64 skim_pipeline_spots(const SkimPipeline *p);
 guint64 skim_pipeline_rbn_spots(const SkimPipeline *p);
 guint   skim_pipeline_stations(const SkimPipeline *p);

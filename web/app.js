@@ -625,9 +625,12 @@ function renderStatus(d) {
   // a paused mode decodes nothing now: OFF over its live counters (its spots
   // and drops since the start stay — they happened)
   const live = (b, v) => b.paused ? `<td class="${offClass(b.paused)}" title="${esc(pausedText(b.paused))}">OFF</td>` : `<td>${fmt(v)}</td>`;
+  // the decoders and, past one, the threads their channels share ([decode] engine_threads)
+  const decCell = (b) => b.paused || !(b.threads > 1) ? live(b, b.decoders)
+    : `<td title="its channels on ${b.threads} threads ([decode] engine_threads)">${fmt(b.decoders)} <small>×${b.threads}</small></td>`;
   $('#bands').innerHTML = head + ladderOrder(modes).map((b) =>
     `<tr><td>${esc(b.band)}</td><td class="l">${b.mode}</td><td>${fmtKhz(b.centre_hz / 1000, 1)}</td>${engineCell(b)}` +
-    `${live(b, b.decoders)}${live(b, b.active)}${live(b, b.stations)}` +
+    `${decCell(b)}${live(b, b.active)}${live(b, b.stations)}` +
     `<td>${fmt(b.spots)}</td><td>${fmt(b.drops)}</td><td>${fmt(b.ksps)}</td></tr>`).join('');
 
   $('#workers-box').hidden = !workers.length;
@@ -1264,7 +1267,7 @@ function renderLossSummary() {
       why: 'the PC was too busy to filter the digital dials in time' },
     { label: 'CW/RTTY decoders dropped', key: 'pipe_drop', unit: 'blocks',
       tip: 'IQ blocks the CW and RTTY pipelines dropped because their thread was behind — a gap in that band\'s decoding',
-      why: 'the PC was too busy (other programs, or too many bands and modes for its CPU)' },
+      why: 'a wide band\'s threads were behind (more of them: Settings → CW · RTTY → Threads a band, [decode] engine_threads — the Status table shows each band\'s), or the PC too busy (other programs, or too many bands and modes for its CPU)' },
     { label: 'CW v4 windows late', key: 'v4_late', pct: true, dp: 1,
       tip: 'CW v4 windows its workers could not run in time and skipped, % of all windows; the CW v4 guard pauses the quietest band when it lasts',
       why: 'more CW signals than the v4 workers manage ([decode] v4_workers), or the CPU busy with something else' },
