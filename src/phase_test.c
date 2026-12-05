@@ -72,6 +72,11 @@ typedef struct {
   gboolean b_dead;         /* no station or interferer reaches B             */
   SkimPhaseMode mode;
   double  fixed_gain_db, fixed_phase_deg;
+  double  hold_at;         /* s: the weights held from here (0 = HOLD_AT);
+                            * the truth from 2 s later, the run 10 s longer  */
+  gboolean marks;          /* a keyed station's own keying is its channel's
+                            * decoder (skim_combiner_mark): the measured gain */
+  gboolean no_layer2;
 } Scenario;
 
 /* What a run leaves for the checks. */
@@ -86,6 +91,15 @@ typedef struct {
   SkimPhaseSummary sum;
   gboolean a_exact;              /* mode A: y == a bit for bit, all along   */
   guint   group_of[16384];
+  /* per station, at the end: the combiner's measured gain (NAN: none), its
+   * channel steered, held by the measured guard, its coefficients */
+  double  meas[8];
+  gboolean steered[8], guard[8];
+  float   st_ca[8][2], st_cb[8][2];
+  /* a channel with no station (+1 kHz): its weight, the digital modes',
+   * and its true noise on A over that on B */
+  float   q_ca[2], q_cb[2], qd_ca[2], qd_cb[2];
+  double  q_nr;
 } Result;
 
 /* --- signal sources ------------------------------------------------------ */
@@ -263,6 +277,10 @@ static void run(const Scenario *sc, Result *res) {
   cfg.mode = sc->mode;
   cfg.fixed_gain_db = sc->fixed_gain_db;
   cfg.fixed_phase_deg = sc->fixed_phase_deg;
+  if (sc->no_layer2) { cfg.layer2 = FALSE; }
+  const double hold_at = sc->hold_at > 0 ? sc->hold_at : HOLD_AT;
+  const double truth_at = hold_at + (TRUTH_AT - HOLD_AT), secs = hold_at + (SECS - HOLD_AT);
+  double peak[8] = { 0 };                      /* a station's own channel power, its loudest */
   SkimCombiner *comb = skim_combiner_new(nchan, rate, &cfg);
   SkimPhaseMeter *met = skim_phase_meter_new(nchan, rate, SKIM_SNR_CW_ENBW * SPACING);
 
@@ -277,7 +295,7 @@ static void run(const Scenario *sc, Result *res) {
   typedef double Truth[T_N];
   Truth *tr = g_new0(Truth, nchan);
   res->a_exact = TRUE;
-  const guint nblk = (guint)(SECS * FS / BLK);
+  const guint nblk = (guint)(secs * FS / BLK);
   const guint upd_every = (guint)(FS / BLK);   /* once a second */
   for (guint blk = 0; blk < nblk; blk++) {
     const double tsec = (double)blk * BLK / FS;
@@ -309,7 +327,21 @@ static void run(const Scenario *sc, Result *res) {
           res->a_exact = FALSE;
         }
         skim_phase_meter_push(met, k, a, b, y, got);
-        if (tsec >= TRUTH_AT) {
+        if (sc->marks) {                       /* the channel's "decoder": the truth */
+          for (guint st = 0; st < sc->nst; st++) {
+            if (!sc->st[st].keyed || chan_of(nchan, sc->st[st].off_hz) != k) { continue; }
+            float mp[64];
+            for (guint j = 0; j < got; j++) {
+              const double e = (double)ch[C_SA][2 * j] * ch[C_SA][2 * j] +
+                               (double)ch[C_SA][2 * j + 1] * ch[C_SA][2 * j + 1];
+              if (e > peak[st]) { peak[st] = e; }
+              mp[j] = e > 0.5 * peak[st] ? 1.0f : e < 0.05 * peak[st] ? 0.0f : 0.5f;
+            }
+            skim_combiner_mark(comb, k, a, b, y, mp, got, 0);
+            break;
+          }
+        }
+        if (tsec >= truth_at) {
           SkimCombinerChanInfo info;
           skim_combiner_chan_info(comb, k, &info);
           const float c[2][2] = { { info.ca[0], info.ca[1] }, { info.cb[0], info.cb[1] } };
@@ -333,7 +365,7 @@ static void run(const Scenario *sc, Result *res) {
     if ((blk + 1) % upd_every == 0) {
       skim_combiner_update(comb);
       skim_phase_meter_refresh(met, comb);
-      if ((blk + 1) / upd_every == HOLD_AT) { skim_combiner_hold(comb, TRUE); }
+      if ((blk + 1) / upd_every == (guint)hold_at) { skim_combiner_hold(comb, TRUE); }
     }
   }
 
@@ -351,6 +383,22 @@ static void run(const Scenario *sc, Result *res) {
     res->g_true[s] = 10.0 * log10(snr_y / MAX(snr_a, snr_b));
     res->g_meter[s] = skim_phase_meter_gain(met, k);
     res->g_est[s] = skim_phase_meter_gain_est(met, k);
+    SkimCombinerChanInfo info;
+    skim_combiner_chan_info(comb, k, &info);
+    res->meas[s] = info.meas ? info.meas_gain_db : NAN;
+    res->steered[s] = info.steered;
+    res->guard[s] = info.guard;
+    memcpy(res->st_ca[s], info.ca, sizeof(info.ca));
+    memcpy(res->st_cb[s], info.cb, sizeof(info.cb));
+  }
+  {
+    const guint k = chan_of(nchan, 1000.0);
+    SkimCombinerChanInfo info;
+    skim_combiner_chan_info(comb, k, &info);
+    memcpy(res->q_ca, info.ca, sizeof(info.ca));
+    memcpy(res->q_cb, info.cb, sizeof(info.cb));
+    skim_combiner_digi_coef(comb, k, res->qd_ca, res->qd_cb);
+    res->q_nr = tr[k][T_NB] > 0 ? tr[k][T_NA] / tr[k][T_NB] : NAN;
   }
   res->drop_true = g_new(double, nchan);
   res->drop_meter = g_new(double, nchan);
@@ -691,7 +739,7 @@ static double l2_sinr(gboolean layer2) {
         }
       }
       skim_combiner_process(c, k, a, b, y, RATE);
-      skim_combiner_mark(c, k, a, b, k == K ? pm : NULL, RATE, 0);
+      skim_combiner_mark(c, k, a, b, y, k == K ? pm : NULL, RATE, 0);
     }
     key_t += RATE;
     skim_combiner_update(c);
@@ -872,7 +920,7 @@ static double check_drop_meter(const Result *r, guint g0, guint g1, double tol,
 static const Scenario BENCH = { "bench", {
     { -17000 + 5, 35, 0, -60, TRUE }, { -5000 + 5, 35, -3, 100, FALSE },
     { 7000 + 5, 35, 0, 170, TRUE },   { 15000 + 5, 38, 0, 20, FALSE }, }, 4,
-    { { 30, 0.8, 57, 0, 0 } }, 1, 0.0, FALSE, FALSE, SKIM_PHASE_MVDR, 0, 0 };
+    { { 30, 0.8, 57, 0, 0 } }, 1, 0.0, FALSE, FALSE, SKIM_PHASE_MVDR, 0, 0, .hold_at = 0 };
 
 static int write_pair(const char *pa, const char *pb, double secs) {
   FILE *f[2] = { fopen(pa, "wb"), fopen(pb, "wb") };
@@ -927,7 +975,7 @@ int main(int argc, char **argv) {
         { -17000 + 5, 15, 0, 40, TRUE },  { -9000 + 5, 15, 0, -120, FALSE },
         { 3000 + 5, 15, 0, 170, TRUE },   { 11000 + 5, 12, -6, 75, FALSE },
         { 19000 + 5, 10, +6, -30, TRUE }, }, 5, { { .inr_db = 0 } }, 0, 0.0, FALSE, FALSE,
-        SKIM_PHASE_MVDR, 0, 0 };
+        SKIM_PHASE_MVDR, 0, 0, .hold_at = 0 };
     Result r = { 0 };
     run(&sc, &r);
     print_stations(&sc, &r);
@@ -951,7 +999,7 @@ int main(int argc, char **argv) {
     const Scenario sc = { "null", {
         { -17000 + 5, 35, 0, -60, TRUE }, { -5000 + 5, 35, -3, 100, FALSE },
         { 7000 + 5, 35, 0, 170, TRUE },   { 15000 + 5, 38, 0, 20, FALSE }, }, 4,
-        { { 30, 0.8, 57, 0, 0 } }, 1, 0.0, FALSE, FALSE, SKIM_PHASE_MVDR, 0, 0 };
+        { { 30, 0.8, 57, 0, 0 } }, 1, 0.0, FALSE, FALSE, SKIM_PHASE_MVDR, 0, 0, .hold_at = 0 };
     Result r = { 0 };
     run(&sc, &r);
     print_stations(&sc, &r);
@@ -977,7 +1025,7 @@ int main(int argc, char **argv) {
     const Scenario sc = { "two", {
         { -13000 + 5, 30, 0, 30, TRUE }, { 13000 + 5, 30, 0, -150, TRUE }, }, 2,
         { { 25, 0.8, 57, -23000, -1000 }, { 25, 1.2, -100, 1000, 23000 } }, 2,
-        0.0, FALSE, FALSE, SKIM_PHASE_MVDR, 0, 0 };
+        0.0, FALSE, FALSE, SKIM_PHASE_MVDR, 0, 0, .hold_at = 0 };
     Result r = { 0 };
     run(&sc, &r);
     print_stations(&sc, &r);
@@ -995,7 +1043,7 @@ int main(int argc, char **argv) {
   {
     const Scenario sc = { "copy", {
         { -9000 + 5, 15, 0, 0, TRUE }, { 9000 + 5, 20, 0, 0, FALSE }, }, 2, { { .inr_db = 0 } }, 0,
-        0.0, TRUE, FALSE, SKIM_PHASE_MVDR, 0, 0 };
+        0.0, TRUE, FALSE, SKIM_PHASE_MVDR, 0, 0, .hold_at = 0 };
     Result r = { 0 };
     run(&sc, &r);
     print_stations(&sc, &r);
@@ -1015,7 +1063,7 @@ int main(int argc, char **argv) {
   {
     const Scenario sc = { "empty", {
         { -9000 + 5, 15, 0, 0, TRUE }, { 5000 + 5, 5, 0, 0, FALSE }, { 17000 + 5, 25, 0, 0, TRUE }, },
-        3, { { .inr_db = 0 } }, 0, -20.0, FALSE, TRUE, SKIM_PHASE_MVDR, 0, 0 };
+        3, { { .inr_db = 0 } }, 0, -20.0, FALSE, TRUE, SKIM_PHASE_MVDR, 0, 0, .hold_at = 0 };
     Result r = { 0 };
     run(&sc, &r);
     print_stations(&sc, &r);
@@ -1033,7 +1081,7 @@ int main(int argc, char **argv) {
   printf("== mode A\n");
   {
     const Scenario sc = { "a", { { 3000 + 5, 35, 0, 90, TRUE }, }, 1,
-        { { 30, 0.8, 57, 0, 0 } }, 1, 0.0, FALSE, FALSE, SKIM_PHASE_A, 0, 0 };
+        { { 30, 0.8, 57, 0, 0 } }, 1, 0.0, FALSE, FALSE, SKIM_PHASE_A, 0, 0, .hold_at = 0 };
     Result r = { 0 };
     run(&sc, &r);
     check("the output is antenna A bit for bit, from the first sample", r.a_exact);
@@ -1052,13 +1100,155 @@ int main(int argc, char **argv) {
     const double hm = 0.8, hp = 57;
     const Scenario sc = { "fixed", { { 7000 + 5, 35, 0, 170, TRUE }, }, 1,
         { { 30, hm, hp, 0, 0 } }, 1, 0.0, FALSE, FALSE, SKIM_PHASE_FIXED,
-        -20.0 * log10(hm), 180.0 - hp };
+        -20.0 * log10(hm), 180.0 - hp, .hold_at = 0 };
     Result r = { 0 };
     run(&sc, &r);
     print_stations(&sc, &r);
     const double drop = check_drop_meter(&r, 0, 1000, 1.0, "whole band");
     g_snprintf(what, sizeof(what), "the Fixed weight nulls it ≥ 20 dB (true drop %.1f dB)", drop);
     check(what, drop >= 20.0);
+    result_free(&r);
+  }
+
+  printf("== the mode's name\n");
+  {
+    SkimPhaseMode m = SKIM_PHASE_A;
+    check("auto parses and names itself", skim_phase_mode_parse("auto", &m) && m == SKIM_PHASE_AUTO &&
+          strcmp(skim_phase_mode_name(SKIM_PHASE_AUTO), "auto") == 0 && SKIM_PHASE_ADAPTIVE(m) &&
+          !SKIM_PHASE_ADAPTIVE(SKIM_PHASE_FIXED));
+  }
+
+  printf("== the reference antenna: B's noise 8 dB lower, the stations alike on both\n");
+  {
+    const Scenario sc = { "ref-b", {
+        { -17000 + 5, 12, 0, 40, TRUE },  { -9000 + 5, 12, 0, -120, TRUE },
+        { 3000 + 5, 12, 0, 170, TRUE },   { 11000 + 5, 12, 0, 75, TRUE },
+        { 19000 + 5, 12, 0, -30, TRUE }, }, 5, { { .inr_db = 0 } }, 0, -8.0, FALSE, FALSE,
+        SKIM_PHASE_AUTO, 0, 0, .hold_at = 25 };
+    Result r = { 0 };
+    run(&sc, &r);
+    print_stations(&sc, &r);
+    g_snprintf(what, sizeof(what), "every group's reference is B (share %.2f)", r.sum.ref_b);
+    check(what, r.sum.ref_b >= 0.99);
+    const double a2 = (double)r.q_ca[0] * r.q_ca[0] + (double)r.q_ca[1] * r.q_ca[1];
+    const double b2 = (double)r.q_cb[0] * r.q_cb[0] + (double)r.q_cb[1] * r.q_cb[1];
+    g_snprintf(what, sizeof(what), "a channel with no station is antenna B, at A's floor: |ca|² %.4f, "
+               "|cb|² %.2f against the noise's A/B %.2f (±1 dB)", a2, b2, r.q_nr);
+    check(what, a2 < 0.01 * b2 && fabs(10.0 * log10(b2 / r.q_nr)) <= 1.0);
+    const double da2 = (double)r.qd_ca[0] * r.qd_ca[0] + (double)r.qd_ca[1] * r.qd_ca[1];
+    const double db2 = (double)r.qd_cb[0] * r.qd_cb[0] + (double)r.qd_cb[1] * r.qd_cb[1];
+    g_snprintf(what, sizeof(what), "the digital modes' band IQ there is B too (|ca|² %.4f, |cb|² %.2f)",
+               da2, db2);
+    check(what, da2 < 0.01 * db2 && fabs(10.0 * log10(db2 / r.q_nr)) <= 1.0);
+    gboolean ok = TRUE;
+    for (guint s = 0; s < sc.nst; s++) { ok = ok && r.g_true[s] >= 0.0; }
+    check("and every station is at or over B, its better antenna", ok);
+    result_free(&r);
+  }
+
+  printf("== the gate, each antenna against its own noise: a station 10 dB up on the quiet one only\n");
+  {
+    /* -12 dB (2500 Hz) on A is the channel's own noise there; on B, 10 dB
+     * quieter, the same signal stands 10 dB out — the sum of the raw powers
+     * against the sum of the noises would not let it through */
+    const Scenario sc = { "gate", {
+        { -9000 + 5, -12, 0, 30, TRUE },  { 5000 + 5, 12, 0, 0, TRUE },
+        { 13000 + 5, 12, 0, 90, TRUE },   { 17000 + 5, 12, 0, 60, TRUE }, }, 4,
+        { { .inr_db = 0 } }, 0, -10.0, FALSE, FALSE, SKIM_PHASE_MRC, 0, 0, .hold_at = 25 };
+    Result r = { 0 };
+    run(&sc, &r);
+    print_stations(&sc, &r);
+    check("its channel is steered", r.steered[0]);
+    g_snprintf(what, sizeof(what), "and not under antenna B (G %+.2f dB ≥ -0.5)", r.g_true[0]);
+    check(what, r.g_true[0] >= -0.5);
+    result_free(&r);
+  }
+
+  printf("== Auto: a diffuse correlation (|γ|² 0.25) is left alone\n");
+  {
+    const Scenario sc = { "auto-diffuse", {
+        { -17000 + 5, 15, 0, 40, TRUE },  { -9000 + 5, 15, 0, -120, FALSE },
+        { 3000 + 5, 15, 0, 170, TRUE },   { 11000 + 5, 12, -6, 75, FALSE },
+        { 19000 + 5, 10, +6, -30, TRUE }, }, 5, { { 0, 1.0, 57, 0, 0 } }, 1, 0.0, FALSE, FALSE,
+        SKIM_PHASE_AUTO, 0, 0, .hold_at = 25 };
+    Result r = { 0 };
+    run(&sc, &r);
+    print_stations(&sc, &r);
+    g_snprintf(what, sizeof(what), "no group takes its noise as one source (share %.2f, |γ|² %.2f)",
+               r.sum.corr, r.sum.coherence);
+    check(what, r.sum.corr == 0.0 && r.sum.coherence < 0.4);
+    /* MRC leaves the correlation alone, so a station from the noise's own
+     * direction (75° against 57°) pays a few tenths — within the estimates' */
+    gboolean ok = TRUE;
+    for (guint s = 0; s < sc.nst; s++) { ok = ok && r.g_true[s] >= -0.5; }
+    check("and no station is more than 0.5 dB under its better antenna", ok);
+    result_free(&r);
+  }
+
+  printf("== Auto: a steady interferer 30 dB over the noise gets its null\n");
+  {
+    const Scenario sc = { "auto-null", {
+        { -17000 + 5, 35, 0, -60, TRUE }, { -5000 + 5, 35, -3, 100, FALSE },
+        { 7000 + 5, 35, 0, 170, TRUE },   { 15000 + 5, 38, 0, 20, FALSE }, }, 4,
+        { { 30, 0.8, 57, 0, 0 } }, 1, 0.0, FALSE, FALSE, SKIM_PHASE_AUTO, 0, 0, .hold_at = 15 };
+    Result r = { 0 };
+    run(&sc, &r);
+    print_stations(&sc, &r);
+    g_snprintf(what, sizeof(what), "every group's noise is one source (share %.2f)", r.sum.corr);
+    check(what, r.sum.corr >= 0.99);
+    const double drop = check_drop_meter(&r, 0, 1000, 1.0, "whole band");
+    g_snprintf(what, sizeof(what), "the interferer is nulled ≥ 20 dB (true drop %.1f dB)", drop);
+    check(what, drop >= 20.0);
+    gboolean big = TRUE;
+    for (guint s = 0; s < sc.nst; s++) { big = big && r.g_true[s] >= 15.0; }
+    check("every station gains ≥ 15 dB over the better antenna", big);
+    result_free(&r);
+  }
+
+  printf("== the measured gain: the output over the better antenna on the decoder's marks and spaces\n");
+  {
+    const Scenario sc = { "measured", {
+        { -17000 + 5, 15, 0, 40, TRUE },  { -9000 + 5, 15, 0, -120, TRUE },
+        { 3000 + 5, 15, 0, 170, TRUE },   { 11000 + 5, 12, -6, 75, TRUE },
+        { 19000 + 5, 10, +6, -30, TRUE }, }, 5, { { .inr_db = 0 } }, 0, 0.0, FALSE, FALSE,
+        SKIM_PHASE_AUTO, 0, 0, .hold_at = 20, .marks = TRUE };
+    Result r = { 0 };
+    run(&sc, &r);
+    print_stations(&sc, &r);
+    gboolean ok = TRUE;
+    for (guint s = 0; s < sc.nst; s++) {
+      printf("     station %u: measured %+.2f dB, true %+.2f dB\n", s, r.meas[s], r.g_true[s]);
+      ok = ok && isfinite(r.meas[s]) && fabs(r.meas[s] - r.g_true[s]) <= 1.0;
+    }
+    check("every station's measured gain is the true one (±1 dB)", ok);
+    g_snprintf(what, sizeof(what), "the band's: %u stations measured, median %+.2f dB, over A %+.2f, "
+               "over B %+.2f", r.sum.meas_n, r.sum.meas_db, r.sum.meas_a_db, r.sum.meas_b_db);
+    check(what, r.sum.meas_n == 5 && r.sum.meas_db >= 1.0 && r.sum.meas_a_db >= r.sum.meas_db &&
+          r.sum.meas_b_db >= r.sum.meas_db && r.sum.guarded == 0);
+    result_free(&r);
+  }
+
+  printf("== the measured guard: a carrier on B alone in the station's channel misleads the weight\n");
+  {
+    /* the station is on A only; B carries a steady carrier 25 Hz beside it
+     * and none of the station. The power gate takes the carrier for the
+     * station (it always stands out), the weight goes to B — and the marks
+     * and spaces say the output lost the station: back to A alone */
+    const Scenario sc = { "guard", {
+        { 3000 + 5, 12, -40, 0, TRUE },   { 3000 + 30, -40, 52, 0, FALSE },
+        { -9000 + 5, 12, 0, 60, TRUE },   { 13000 + 5, 12, 0, 90, TRUE },
+        { 17000 + 5, 12, 0, -60, TRUE }, }, 5, { { .inr_db = 0 } }, 0, 0.0, FALSE, FALSE,
+        SKIM_PHASE_MRC, 0, 0, .hold_at = 30, .marks = TRUE, .no_layer2 = TRUE };
+    Result r = { 0 };
+    run(&sc, &r);
+    const double a2 = (double)r.st_ca[0][0] * r.st_ca[0][0] + (double)r.st_ca[0][1] * r.st_ca[0][1];
+    const double b2 = (double)r.st_cb[0][0] * r.st_cb[0][0] + (double)r.st_cb[0][1] * r.st_cb[0][1];
+    g_snprintf(what, sizeof(what), "the channel is held on antenna A alone (guard %d, |ca|² %.3f, |cb|² %.5f)",
+               r.guard[0], a2, b2);
+    check(what, r.guard[0] && b2 < 1e-3 * a2);
+    check("the other stations are not touched (none guarded, each ≥ 2 dB over its better antenna)",
+          !r.guard[2] && !r.guard[3] && !r.guard[4] && r.g_true[2] >= 2.0 && r.g_true[3] >= 2.0 &&
+          r.g_true[4] >= 2.0 && r.sum.guarded == 1);
     result_free(&r);
   }
 

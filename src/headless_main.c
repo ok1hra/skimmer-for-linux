@@ -152,6 +152,17 @@ typedef struct {
   gpointer      hd;            /* the Hd (the heard stations go to its page)  */
 } Dec;
 
+/* One band-level combination of a phased band (band_combine.h). */
+typedef struct {
+  SkimBandCombine *bc;
+  float    *y;                 /* the combination of the block in hand        */
+  guint     cap;
+  float    *ca, *cb;           /* the pipeline's coefficients, last copied    */
+  guint     nc;
+  gboolean  on;                /* not A alone: there is a combination          */
+  gboolean  ran;               /* it made the last block (else: afresh)        */
+} BandComb;
+
 typedef struct {
   char          name[16];
   double        centre_hz;
@@ -180,13 +191,13 @@ typedef struct {
                                 * decodes): nothing decodes it               */
   volatile gint mode_off;      /* the modes its schedules have off now
                                 * (1 << SKIM_HD_M_*)                          */
-  /* a phased band's own IQ from both antennas (band_combine.h; source thread) */
-  SkimBandCombine *bc;
-  float        *bc_y;          /* the combination of the block in hand        */
-  guint         bc_cap;
-  float        *bc_ca, *bc_cb; /* the pipeline's coefficients, last copied    */
+  /* a phased band's own IQ from both antennas (band_combine.h; source
+   * thread): the digital modes' (never a station's weight) and the
+   * waterfall's (the band as its decoders hear it) — each made only while
+   * something takes it, and once where the two are the same */
+  BandComb      bcd, bcw;
   gint64        bc_next_us;
-  gboolean      bc_on;         /* not A alone: the combination goes out       */
+  gboolean      bc_same;
   SkimPhaseHist *phist;        /* main loop: what phasing gave, kept (phase_hist.h) */
   /* the phasing panel's state, live (main loop): what Save writes */
   gint          ph_mode;
@@ -198,6 +209,16 @@ typedef struct {
   gint          ph_conf_mode;
   double        ph_conf_gain, ph_conf_phase;
   gboolean      ph_live;       /* the waterfall changed it, not saved          */
+  /* the watchdog (main loop, phase_watch_tick): the measured gain summed
+   * over a window of measured seconds; a band that stays under the better
+   * antenna runs on that antenna alone for a while */
+  double        wd_sum, wd_ab;
+  guint         wd_n;
+  gint64        wd_from_us;    /* the window's first second                    */
+  gint          wd_ant;        /* held on SKIM_PHASE_A / _B (-1: not held)     */
+  gint64        wd_until_us;   /* … until then (monotonic)                     */
+  gint64        wd_until_unix;
+  double        wd_gain_db;    /* what the window that tripped it measured     */
   guint         ph_nman;       /* channels with a hand-set weight              */
   gint64        ph_idle_us;    /* since when nobody watches it (0 = watched)   */
 } Band;
@@ -447,46 +468,81 @@ static void state_cb(gboolean connected, const char *detail, gpointer user) {
   }
 }
 
-/* A phased band's own IQ (the waterfall, FT8/JS8/WSPR): the band-level
- * combination of A and B with the coefficients the band's pipeline
- * published (once a second), or A itself while they are A alone (mode A or
- * MRC, B missing) — so switching phasing off shows A again at once. */
-static const float *phase_band_iq(Band *b, const float *a, const float *bb, guint n,
-                                  double rate) {
-  SkimPipeline *p = b->dec[M_CW].p ? b->dec[M_CW].p : b->dec[M_RTTY].p;
-  if (!p)
+/* A phased band's own IQ (docs/PHASING.md, "Band-level output"): the
+ * band-level combination of A and B with the coefficients the band's
+ * pipeline published (once a second) — the digital modes' (FT8/FT4, JS8,
+ * WSPR, JTTY: the reference antenna and a steady interferer's null, never
+ * a station's weight) and the waterfall's (the band as its decoders hear
+ * it: the stations' weights too, in MRC and Auto). A itself while the
+ * coefficients are A alone (mode A, B missing), so switching phasing off
+ * shows A again at once. */
+static void band_comb_coef(Band *b, SkimPipeline *p, double rate) {
+  BandComb *const both[2] = { &b->bcd, &b->bcw };
+  for (guint w = 0; w < 2; w++) {
+    BandComb *c = both[w];
+    if (!c->ca) {
+      c->ca = g_new(float, 2 * 16384);
+      c->cb = g_new(float, 2 * 16384);
+    }
+    double first = 0, spacing = 0;
+    c->nc = w == 0 ? skim_pipeline_phase_digi_coef(p, c->ca, c->cb, 16384, &first, &spacing)
+                   : skim_pipeline_phase_band_coef(p, c->ca, c->cb, 16384, &first, &spacing);
+    gboolean only_a = TRUE;
+    for (guint k = 0; k < c->nc && only_a; k++) {
+      only_a = c->ca[2 * k] == 1.0f && c->ca[2 * k + 1] == 0.0f &&
+               c->cb[2 * k] == 0.0f && c->cb[2 * k + 1] == 0.0f;
+    }
+    c->on = c->nc > 0 && !only_a;
+    if (c->on) {
+      if (!c->bc) { c->bc = skim_band_combine_new(rate, 0); }
+      skim_band_combine_set_weights(c->bc, c->ca, c->cb, c->nc, first, spacing);
+    }
+  }
+  b->bc_same = b->bcd.nc == b->bcw.nc && b->bcd.on == b->bcw.on &&
+               (!b->bcd.nc || (memcmp(b->bcd.ca, b->bcw.ca, 2 * b->bcd.nc * sizeof(float)) == 0 &&
+                               memcmp(b->bcd.cb, b->bcw.cb, 2 * b->bcd.nc * sizeof(float)) == 0));
+}
+
+static const float *band_comb_run(BandComb *c, const float *a, const float *bb, guint n) {
+  if (!c->on || !bb || !c->bc) {
+    c->ran = FALSE;
     return a;
+  }
+  if (!c->ran) { skim_band_combine_reset(c->bc); }    /* after a pause: afresh */
+  c->ran = TRUE;
+  if (c->cap < n) {
+    g_free(c->y);
+    c->y = g_new(float, 2 * (gsize)n);
+    c->cap = n;
+  }
+  skim_band_combine_process(c->bc, a, bb, c->y, n);
+  return c->y;
+}
+
+/* The block's two band-level IQs, each only if wanted (NULL out = not). */
+static void phase_band_iq(Band *b, const float *a, const float *bb, guint n, double rate,
+                          const float **digi, const float **wf) {
+  SkimPipeline *p = b->dec[M_CW].p ? b->dec[M_CW].p : b->dec[M_RTTY].p;
+  if (!p) {
+    if (digi) { *digi = a; }
+    if (wf) { *wf = a; }
+    return;
+  }
   const gint64 now = g_get_monotonic_time();
   if (now >= b->bc_next_us) {
     b->bc_next_us = now + G_USEC_PER_SEC;
-    if (!b->bc_ca) {
-      b->bc_ca = g_new(float, 2 * 16384);
-      b->bc_cb = g_new(float, 2 * 16384);
-    }
-    double first = 0, spacing = 0;
-    const guint nc = skim_pipeline_phase_band_coef(p, b->bc_ca, b->bc_cb, 16384, &first, &spacing);
-    gboolean only_a = TRUE;
-    for (guint k = 0; k < nc && only_a; k++) {
-      only_a = b->bc_ca[2 * k] == 1.0f && b->bc_ca[2 * k + 1] == 0.0f &&
-               b->bc_cb[2 * k] == 0.0f && b->bc_cb[2 * k + 1] == 0.0f;
-    }
-    const gboolean on = nc > 0 && !only_a;
-    if (on) {
-      if (!b->bc) { b->bc = skim_band_combine_new(rate, 0); }
-      skim_band_combine_set_weights(b->bc, b->bc_ca, b->bc_cb, nc, first, spacing);
-    }
-    if (on && !b->bc_on && b->bc) { skim_band_combine_reset(b->bc); }   /* fresh */
-    b->bc_on = on;
+    band_comb_coef(b, p, rate);
   }
-  if (!b->bc_on || !bb || !b->bc)
-    return a;
-  if (b->bc_cap < n) {
-    g_free(b->bc_y);
-    b->bc_y = g_new(float, 2 * (gsize)n);
-    b->bc_cap = n;
+  if (b->bc_same) {                             /* one for both */
+    const float *y = digi || wf ? band_comb_run(&b->bcd, a, bb, n) : NULL;
+    if (!digi && !wf) { b->bcd.ran = FALSE; }
+    b->bcw.ran = FALSE;
+    if (digi) { *digi = y; }
+    if (wf) { *wf = y; }
+    return;
   }
-  skim_band_combine_process(b->bc, a, bb, b->bc_y, n);
-  return b->bc_y;
+  if (digi) { *digi = band_comb_run(&b->bcd, a, bb, n); } else { b->bcd.ran = FALSE; }
+  if (wf) { *wf = band_comb_run(&b->bcw, a, bb, n); } else { b->bcw.ran = FALSE; }
 }
 
 /* ---- the digital modes' front ends, off the source's thread ---------------------- */
@@ -576,19 +632,34 @@ static void rx_iq2_cb(guint i, const float *iq, const float *iq_b, guint n, doub
   Band *b = &h->band[i];
   b->frames += n;
   if (b->rec) { skim_rec_push2(b->rec, iq, iq_b, n, rate, centre); }
-  const float *band_iq = iq;                   /* what the band's own IQ is */
-  if (h->cfg.band[i].phased) { band_iq = phase_band_iq(b, iq, iq_b, n, rate); }
-  skim_hd_waterfall_push(h->wf, i, band_iq, n, rate, centre);   /* nothing unless watched */
-  if (g_atomic_int_get(&b->sched_off)) { return; }   /* outside its schedule: watched only */
+  const gboolean off = g_atomic_int_get(&b->sched_off);   /* outside its schedule: watched only */
   const guint mo = (guint)g_atomic_int_get(&b->mode_off);
   const gboolean shed = g_atomic_int_get(&b->ft8_paused);   /* the thermal guard's band */
   guint what = 0;                              /* the front ends, on their own thread */
-  if (!(mo & (1u << SKIM_HD_M_WSPR)) && skim_hd_wspr_band_used(h->wspr, i)) { what |= DIGI_WSPR; }
-  if (h->ft8 && !shed && skim_hd_ft8_band_used(h->ft8, i)) { what |= DIGI_FT8; }   /* FT8 / FT4
-                                                * by their schedules inside */
-  if (h->js8 && !shed && !(mo & (1u << SKIM_HD_M_JS8)) && skim_hd_js8_band_used(h->js8, i)) { what |= DIGI_JS8; }
-  if (h->jtty && !shed && skim_hd_jtty_band_used(h->jtty, i)) { what |= DIGI_JTTY; }
-  if (what) { digi_push(h, i, band_iq, n, rate, what); }
+  if (!off) {
+    if (!(mo & (1u << SKIM_HD_M_WSPR)) && skim_hd_wspr_band_used(h->wspr, i)) { what |= DIGI_WSPR; }
+    if (h->ft8 && !shed && skim_hd_ft8_band_used(h->ft8, i)) { what |= DIGI_FT8; }   /* FT8 / FT4
+                                                  * by their schedules inside */
+    if (h->js8 && !shed && !(mo & (1u << SKIM_HD_M_JS8)) && skim_hd_js8_band_used(h->js8, i)) { what |= DIGI_JS8; }
+    if (h->jtty && !shed && skim_hd_jtty_band_used(h->jtty, i)) { what |= DIGI_JTTY; }
+  }
+  /* what the band's own IQ is: a phased band's two combinations, each made
+   * only while something takes it — the digital modes' decoders, a viewer
+   * of the waterfall (who may ask for one antenna alone instead: the
+   * monitor switch) */
+  const float *digi_iq = iq, *wf_iq = iq;
+  if (h->cfg.band[i].phased) {
+    const guint want = skim_hd_waterfall_wants(h->wf, i);
+    const gboolean wsum = (want & (1u << SKIM_WF_SRC_SUM)) != 0;
+    phase_band_iq(b, iq, iq_b, n, rate, what ? &digi_iq : NULL, wsum ? &wf_iq : NULL);
+    if (want) {
+      skim_hd_waterfall_push3(h->wf, i, wsum ? wf_iq : NULL, iq, iq_b ? iq_b : iq, n, rate, centre);
+    }
+  } else {
+    skim_hd_waterfall_push(h->wf, i, iq, n, rate, centre);   /* nothing unless watched */
+  }
+  if (off) { return; }
+  if (what) { digi_push(h, i, digi_iq, n, rate, what); }
   if (b->worker) {                             /* decoded on another PC     */
     if (h->hub) { skim_hd_hub_push(h->hub, i, iq, n, rate, centre); }
     return;
@@ -619,19 +690,32 @@ static void phase_json(GString *json, Band *b) {
     return;
   }
   const SkimPhaseSummary *u = &ph.sum;
+  /* meas_*: measured on the decoders' marks and spaces (combiner.h) — the
+   * numbers the page leads with; the rest: the meters' and the estimates */
   const double v[] = { u->gain_db, u->gain_a_db, u->drop_db, u->drop_p90_db, u->drop_share,
                        u->coherence, u->dmax_db, u->share_b, u->same_dir, u->gain_est_db,
-                       u->drop_est_db };
+                       u->drop_est_db, u->meas_db, u->meas_a_db, u->meas_b_db, u->meas_ab_db,
+                       u->meas_lost, u->ref_b, u->ref_ba_db, u->corr };
   static const char *const k[] = { "gain_db", "gain_a_db", "drop_db", "drop_p90_db", "drop_share",
                                    "coherence", "dmax_db", "share_b", "same_dir", "gain_est_db",
-                                   "drop_est_db" };
+                                   "drop_est_db", "meas_db", "meas_a_db", "meas_b_db", "meas_ab_db",
+                                   "meas_lost", "ref_b", "ref_ba_db", "corr" };
   g_string_append_printf(json, "{\"mode\":\"%s\",\"preset\":\"%s\",\"live\":%s,\"manual\":%u,"
                          "\"b_missing\":%s,\"est\":%s,"
-                         "\"updates\":%" G_GUINT64_FORMAT ",\"stations\":%u,\"layer2\":%u",
+                         "\"updates\":%" G_GUINT64_FORMAT ",\"stations\":%u,\"layer2\":%u,"
+                         "\"meas_n\":%u,\"guarded\":%u",
                          skim_phase_mode_name(ph.mode),
                          skim_phase_mode_name((SkimPhaseMode)b->ph_conf_mode),
                          b->ph_live ? "true" : "false", b->ph_nman, ph.b_missing ? "true" : "false",
-                         ph.est ? "true" : "false", ph.updates, u->stations, u->layer2);
+                         ph.est ? "true" : "false", ph.updates, u->stations, u->layer2,
+                         u->meas_n, u->guarded);
+  if (b->wd_ant >= 0) {                        /* the watchdog holds the band on one antenna */
+    g_string_append_printf(json, ",\"watchdog\":{\"ant\":\"%s\",\"until\":%" G_GINT64_FORMAT
+                           ",\"gain_db\":%.2f}", b->wd_ant == SKIM_PHASE_B ? "b" : "a",
+                           b->wd_until_unix, b->wd_gain_db);
+  } else {
+    g_string_append(json, ",\"watchdog\":null");
+  }
   for (guint i = 0; i < G_N_ELEMENTS(v); i++) {
     if (isnan(v[i])) {
       g_string_append_printf(json, ",\"%s\":null", k[i]);
@@ -1189,34 +1273,50 @@ static char *web_phase_get(GHashTable *q, SkimHdWebWho who, guint *st, const cha
     Band *b = &h->band[i];
     SkimPipeline *p = b->dec[M_CW].p ? b->dec[M_CW].p : b->dec[M_RTTY].p;
     SkimPipelinePhase ph;
-    gint8 *rows = g_new(gint8, 3 * 16384);
+    gint8 *rows = g_new(gint8, 4 * 16384);
     if (!p || !skim_pipeline_phase_snapshot(p, &ph, rows, rows + 16384, rows + 32768, 16384)) {
       g_free(rows);
       return g_strdup("{\"phased\":false}");
     }
+    const guint nmeas = skim_pipeline_phase_meas_row(p, rows + 3 * 16384, 16384);
     GString *o = g_string_new(NULL);
     g_string_append_printf(o, "{\"phased\":true,\"band\":\"%s\",\"mode\":\"%s\",\"est\":%s,"
                            "\"b_missing\":%s,\"centre_hz\":%.0f,\"first_hz\":%.1f,"
-                           "\"spacing_hz\":%.1f", b->name, skim_phase_mode_name(ph.mode),
+                           "\"spacing_hz\":%.1f,\"enbw_hz\":%.1f", b->name, skim_phase_mode_name(ph.mode),
                            ph.est ? "true" : "false", ph.b_missing ? "true" : "false",
-                           ph.centre_hz, ph.first_hz, ph.spacing_hz);
-    /* the panel: the Fixed weight now, what MVDR's band-level weight is as
-     * one (the mean of B's coefficient over the channels: y = a + g·e^{jφ}·b),
-     * the memories */
+                           ph.centre_hz, ph.first_hz, ph.spacing_hz, ph.enbw_hz);
+    /* the panel: the Fixed weight now; the one weight that takes the most
+     * out of the band's noise now, in any mode ("Find the null": combiner.h
+     * skim_combiner_null_weight — y = a + g·e^{jφ}·b, and the coherence it
+     * rests on); the memories */
     {
-      float *ca = g_new(float, 2 * 16384), *cbf = g_new(float, 2 * 16384);
-      double first = 0, sp = 0, re = 0, im = 0;
-      const guint nc = skim_pipeline_phase_band_coef(p, ca, cbf, 16384, &first, &sp);
-      for (guint k = 0; k < nc; k++) { re += cbf[2 * k]; im += cbf[2 * k + 1]; }
-      const double mag = nc ? hypot(re, im) / nc : 0;
       g_string_append_printf(o, ",\"fixed_gain_db\":%.2f,\"fixed_phase_deg\":%.1f", b->ph_gain,
                              b->ph_phase);
-      if (mag > 1e-6 && ph.mode == SKIM_PHASE_MVDR) {
-        g_string_append_printf(o, ",\"adapt_gain_db\":%.2f,\"adapt_phase_deg\":%.1f",
-                               20.0 * log10(mag), atan2(im, re) * 180.0 / G_PI);
+      if (ph.null_coh >= 0 && isfinite(ph.null_gain_db) && isfinite(ph.null_phase_deg)) {
+        g_string_append_printf(o, ",\"adapt_gain_db\":%.2f,\"adapt_phase_deg\":%.1f,\"adapt_coh\":%.3f",
+                               ph.null_gain_db, ph.null_phase_deg, ph.null_coh);
       } else {
-        g_string_append(o, ",\"adapt_gain_db\":null,\"adapt_phase_deg\":null");
+        g_string_append(o, ",\"adapt_gain_db\":null,\"adapt_phase_deg\":null,\"adapt_coh\":null");
       }
+      {
+        char num[8][G_ASCII_DTOSTR_BUF_SIZE];
+        const SkimPhaseSummary *u = &ph.sum;
+        const double v[8] = { u->meas_db, u->meas_a_db, u->meas_b_db, u->meas_ab_db, u->meas_lost,
+                              u->ref_b, u->corr, u->coherence };
+        for (guint k = 0; k < 8; k++) {
+          if (isfinite(v[k])) { g_ascii_formatd(num[k], sizeof num[k], "%.3f", v[k]); }
+          else { g_strlcpy(num[k], "null", sizeof num[k]); }
+        }
+        g_string_append_printf(o, ",\"sum\":{\"meas_db\":%s,\"meas_a_db\":%s,\"meas_b_db\":%s,"
+                               "\"meas_ab_db\":%s,\"meas_lost\":%s,\"ref_b\":%s,\"corr\":%s,"
+                               "\"coherence\":%s,\"meas_n\":%u,\"guarded\":%u}",
+                               num[0], num[1], num[2], num[3], num[4], num[5], num[6], num[7],
+                               u->meas_n, u->guarded);
+      }
+      g_string_append_printf(o, ",\"preset\":\"%s\",\"live\":%s,\"watchdog\":%s",
+                             skim_phase_mode_name((SkimPhaseMode)b->ph_conf_mode),
+                             b->ph_live ? "true" : "false",
+                             b->wd_ant < 0 ? "null" : b->wd_ant == SKIM_PHASE_B ? "\"b\"" : "\"a\"");
       g_string_append(o, ",\"mem\":[");
       for (guint k = 0; k < 3; k++) {
         if (isnan(b->ph_mem[k][0])) {
@@ -1226,8 +1326,6 @@ static char *web_phase_get(GHashTable *q, SkimHdWebWho who, guint *st, const cha
         }
       }
       g_string_append_c(o, ']');
-      g_free(ca);
-      g_free(cbf);
     }
     /* hz=: the channel there, for the panel's phasor (the station on A and
      * on B, the weight applied, what it gives; a hand-set weight) */
@@ -1245,21 +1343,39 @@ static char *web_phase_get(GHashTable *q, SkimHdWebWho who, guint *st, const cha
       g_string_append_printf(o, ",\"chan\":{\"hz\":%.1f,\"steered\":%s,\"layer2\":%s,"
                              "\"sig_a\":%s,\"sig_b\":%s,\"noise_a\":%s,\"noise_b\":%s,"
                              "\"sig_deg\":%s,\"gain_db\":%s,\"gain_est_db\":%s,\"drop_db\":%s,"
-                             "\"ca\":[%.6g,%.6g],\"cb\":[%.6g,%.6g]",
+                             "\"ca\":[%.6g,%.6g],\"cb\":[%.6g,%.6g],"
+                             "\"ref_b\":%s,\"corr\":%s,\"guard\":%s",
                              chz, ci.steered ? "true" : "false", ci.layer2 ? "true" : "false",
                              nb[0], nb[1], nb[2], nb[3], nb[4], nb[5], nb[6], nb[7],
-                             ci.ca[0], ci.ca[1], ci.cb[0], ci.cb[1]);
+                             ci.ca[0], ci.ca[1], ci.cb[0], ci.cb[1],
+                             ci.ref_b ? "true" : "false", ci.corr ? "true" : "false",
+                             ci.guard ? "true" : "false");
+      /* measured on the decoder's marks and spaces: the SNR of A, of B and
+       * of the output in 500 Hz (as the spots' dB), the output over the
+       * better antenna, and B over A */
+      if (ci.meas) {
+        const double to500 = ph.enbw_hz > 0 ? 10.0 * log10(ph.enbw_hz / 500.0) : 0.0;
+        g_string_append_printf(o, ",\"meas\":{\"a\":%.2f,\"b\":%.2f,\"y\":%.2f,\"gain_db\":%.2f,"
+                               "\"gain_a_db\":%.2f,\"ab_db\":%.2f}",
+                               ci.meas_snr_db[0] + to500, ci.meas_snr_db[1] + to500,
+                               ci.meas_snr_db[2] + to500, ci.meas_gain_db, ci.meas_gain_a_db,
+                               ci.meas_ab_db);
+      } else {
+        g_string_append(o, ",\"meas\":null");
+      }
       if (ci.manual) {
         g_string_append_printf(o, ",\"manual\":[%.2f,%.1f]}", ci.manual_gain_db, ci.manual_phase_deg);
       } else {
         g_string_append(o, ",\"manual\":null}");
       }
     }
-    static const char *const key[3] = { "gain", "drop", "dmax" };
+    /* meas: the gain row's measured part alone (−128 where the gain is
+     * the combiner's estimate, or none) */
+    static const char *const key[4] = { "gain", "drop", "dmax", "meas" };
     const guint n = MIN(ph.nchan, 16384u);
-    for (guint r = 0; r < 3; r++) {
+    for (guint r = 0; r < 4; r++) {
       g_string_append_printf(o, ",\"%s\":[", key[r]);
-      for (guint k = 0; k < n; k++) {
+      for (guint k = 0; k < (r == 3 ? MIN(n, nmeas) : n); k++) {
         g_string_append_printf(o, "%s%d", k ? "," : "", rows[r * 16384 + k]);
       }
       g_string_append_c(o, ']');
@@ -1284,6 +1400,37 @@ static char *web_phase_hist(GHashTable *q, SkimHdWebWho who, guint *st, const ch
   const guint hours = hs ? (guint)CLAMP(g_ascii_strtoull(hs, NULL, 10), 1, 2160) : 24;
   const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
   const gint64 end = es && *es ? MIN((gint64)g_ascii_strtoll(es, NULL, 10), now) : now;
+  if (q && g_hash_table_lookup(q, "verdict")) {
+    /* verdict=1: every phased band's window as one number a series (the
+     * measured gain over the better antenna, over A, over B …: Statistics
+     * → Phasing's "does it pay") — minutes: with a row; n: with the series */
+    GString *o = g_string_new("{\"hours\":");
+    g_string_append_printf(o, "%u,\"bands\":[", hours);
+    gboolean first = TRUE;
+    for (guint i = 0; i < h->nb; i++) {
+      if (!h->cfg.band[i].phased) { continue; }
+      double mean[SKIM_PHASE_HIST_NSUM];
+      guint cnt[SKIM_PHASE_HIST_NSUM], held = 0;
+      const guint mins = skim_phase_hist_window(h->band[i].phist, end, hours, mean, cnt, &held);
+      g_string_append_printf(o, "%s{\"band\":\"", first ? "" : ",");
+      skim_json_append(o, h->band[i].name);
+      g_string_append_printf(o, "\",\"minutes\":%u,\"held\":%u", mins, held);
+      for (guint k = 0; k < SKIM_PHASE_HIST_NSUM; k++) {
+        if (cnt[k]) {
+          g_string_append_printf(o, ",\"%s\":%.3f", skim_phase_hist_key(k), mean[k]);
+        } else {
+          g_string_append_printf(o, ",\"%s\":null", skim_phase_hist_key(k));
+        }
+        if (strcmp(skim_phase_hist_key(k), "meas_db") == 0) {
+          g_string_append_printf(o, ",\"meas_minutes\":%u", cnt[k]);
+        }
+      }
+      g_string_append_c(o, '}');
+      first = FALSE;
+    }
+    g_string_append(o, "]}");
+    return g_string_free(o, FALSE);
+  }
   for (guint i = 0; band && i < h->nb; i++) {
     if (strcmp(h->band[i].name, band) == 0) {
       if (!h->band[i].phist) { return g_strdup("{\"rows\":0}"); }
@@ -1298,6 +1445,16 @@ static char *web_phase_hist(GHashTable *q, SkimHdWebWho who, guint *st, const ch
  * its own weight, y = a + g·e^{jφ}·b (gain_db, phase_deg), for the band's
  * CW and RTTY pipelines — live only, never saved: gone with the band's
  * other waterfall changes 15 s after nobody watches it (phase_revert_tick). */
+/* The watchdog's window and hold of a band, gone (its mode was changed by
+ * hand, or the band is set up again). */
+static void phase_watch_clear(Band *b) {
+  b->wd_sum = b->wd_ab = 0;
+  b->wd_n = 0;
+  b->wd_from_us = 0;
+  b->wd_ant = -1;
+  b->wd_until_us = b->wd_until_unix = 0;
+}
+
 static char *phase_chan_post(Hd *h, GHashTable *form, const char *band, const char *chan,
                              guint *st) {
   const gboolean set = strcmp(chan, "set") == 0, all = strcmp(chan, "clear_all") == 0;
@@ -1336,6 +1493,7 @@ static char *phase_chan_post(Hd *h, GHashTable *form, const char *band, const ch
                  (b->ph_mode == SKIM_PHASE_FIXED && (b->ph_gain != b->ph_conf_gain ||
                                                      b->ph_phase != b->ph_conf_phase));
     b->ph_idle_us = 0;
+    phase_watch_clear(b);
     if (set) {
       g_message("phase: %s %.1f kHz its own weight %+.1f dB %.0f° (from the web page)", band,
                 hz / 1000.0, gain, phase);
@@ -1364,7 +1522,7 @@ static char *web_phase_post(GHashTable *form, guint *st, gpointer user) {
   SkimPhaseMode m;
   if (!mode || !skim_phase_mode_parse(mode, &m)) {
     *st = 400;
-    return g_strdup("{\"error\":\"mode: mvdr, mrc, fixed, a or b\"}");
+    return g_strdup("{\"error\":\"mode: auto, mvdr, mrc, fixed, a or b\"}");
   }
   for (guint i = 0; band && i < h->nb; i++) {
     if (strcmp(h->band[i].name, band) != 0)
@@ -1391,7 +1549,10 @@ static char *web_phase_post(GHashTable *form, guint *st, gpointer user) {
       b->ph_mem[k][0] = *mv && !isnan(mp) && fabs(mg) <= 40 && fabs(mp) <= 360 ? mg : NAN;
       b->ph_mem[k][1] = isnan(b->ph_mem[k][0]) ? NAN : mp;
     }
-    if (m != (SkimPhaseMode)b->ph_mode || gain != b->ph_gain || phase != b->ph_phase) {
+    /* the manager's choice ends the watchdog's hold, whatever it asks for */
+    const gboolean held = b->wd_ant >= 0;
+    phase_watch_clear(b);
+    if (held || m != (SkimPhaseMode)b->ph_mode || gain != b->ph_gain || phase != b->ph_phase) {
       for (guint k = 0; k < M_N; k++) {
         if (b->dec[k].p) { skim_pipeline_phase_set(b->dec[k].p, m, gain, phase); }
       }
@@ -1572,7 +1733,7 @@ static void status_build(Hd *h, gboolean print) {
                         src->why ? src->why : "search", h->offline_since);
   g_string_append_printf(json,
       "{\"version\":\"%s\",\"started_us\":%" G_GINT64_FORMAT ",\"time\":\"%s\",\"radio\":\"%s\",\"streaming\":%s,\"host\":\"%s\","
-      "\"call\":\"%s\",\"locator\":\"%s\",\"clock_ppm\":%.2f,\"rate\":%u,\"lost_pct\":%.3f,\"packets_per_s\":%.0f,\"cpu_pct\":%.1f,"
+      "\"call\":\"%s\",\"locator\":\"%s\",\"clock_ppm\":%.2f,\"rate\":%u,\"lost_pct\":%.3f,\"packets_per_s\":%.0f,\"cpu_pct\":%.1f,\"cpus\":%u,"
       "\"cpu_cw_pct\":%.1f,\"cpu_rtty_pct\":%.1f,\"cpu_temp_c\":%s,"
       "\"engine\":\"%s\","
       "\"feed_policy\":{\"min_score\":%.2f,\"min_hearings\":%u,\"settle_s\":%.1f,"
@@ -1583,7 +1744,7 @@ static void status_build(Hd *h, gboolean print) {
       "\"suppress_cw_on_rtty\":%s,\"feed_port\":%d,\"feed_rtty\":%s,\"feed_clients\":%u,\"feed_lines\":%" G_GUINT64_FORMAT ","
       "\"dict_calls\":%u,\"uptime_s\":%" G_GINT64_FORMAT ",\"offline\":%s",
       SKIMMER_VERSION, h->started_us, clock, jstate, src->streaming ? "true" : "false", jhost, jcall, h->cfg.locator, src->ppm, h->cfg.rate, lost_pct,
-      h->pps, h->cpu_pct, h->cpu_mode_pct[M_CW], h->cpu_mode_pct[M_RTTY], temp, engine, pol_score,
+      h->pps, h->cpu_pct, g_get_num_processors(), h->cpu_mode_pct[M_CW], h->cpu_mode_pct[M_RTTY], temp, engine, pol_score,
       pol_hear, pol_settle, pol_nd, pol_fresh,
       pol_fold, folded, jgate, h->switches_json, supervisor_json(), jrbn, jpeers, dups,
       h->cfg.suppress_cw_on_rtty ? "true" : "false",
@@ -2051,7 +2212,77 @@ static void phase_hist_tick(Hd *h) {
       if (!b->phist)
         continue;
     }
-    skim_phase_hist_add(b->phist, g_get_real_time() / G_USEC_PER_SEC, &ph, rows, rows + 16384);
+    skim_phase_hist_add(b->phist, g_get_real_time() / G_USEC_PER_SEC, &ph, rows, rows + 16384,
+                        b->wd_ant >= 0);
+  }
+}
+
+/* The watchdog (docs/PHASING.md, "The watchdog"): a band whose phasing is
+ * measured under its better antenna — WATCH_S seconds that each measured
+ * WATCH_MIN_N stations or more, their mean under WATCH_BAD_DB — runs on
+ * that antenna alone for WATCH_HOLD_S, then phased again and measured
+ * afresh. Status and the log say so. Only the adaptive modes the config
+ * asks for: not a mode a manager tries in the waterfall, not Fixed, A or B
+ * (the operator's own choice), not while B is missing. A window that does
+ * not fill in WATCH_STALE_S starts again (a band with few stations has no
+ * verdict, and loses nothing much either way). */
+#define WATCH_S        600
+#define WATCH_MIN_N    3
+#define WATCH_BAD_DB   (-0.5)
+#define WATCH_HOLD_S   1800
+#define WATCH_STALE_S  3600
+static void phase_watch_tick(Hd *h) {
+  const gint64 now = g_get_monotonic_time();
+  for (guint i = 0; i < h->nb; i++) {
+    if (!h->cfg.band[i].phased) { continue; }
+    Band *b = &h->band[i];
+    if (b->wd_ant >= 0) {                       /* held: back when its time is up */
+      if (now < b->wd_until_us) { continue; }
+      const SkimPhaseMode m = (SkimPhaseMode)b->ph_mode;
+      for (guint k = 0; k < M_N; k++) {
+        if (b->dec[k].p) { skim_pipeline_phase_set(b->dec[k].p, m, b->ph_gain, b->ph_phase); }
+      }
+      g_message("phase: %s phased again (%s) — the watchdog's %d min on %s alone are over",
+                b->name, skim_phase_mode_name(m), WATCH_HOLD_S / 60,
+                b->wd_ant == SKIM_PHASE_B ? "antenna B" : "antenna A");
+      phase_watch_clear(b);
+      continue;
+    }
+    SkimPipeline *p = b->dec[M_CW].p ? b->dec[M_CW].p : b->dec[M_RTTY].p;
+    SkimPipelinePhase ph;
+    if (b->ph_live || !SKIM_PHASE_ADAPTIVE((SkimPhaseMode)b->ph_mode) || !p ||
+        !skim_pipeline_phase_snapshot(p, &ph, NULL, NULL, NULL, 0) || ph.b_missing) {
+      b->wd_n = 0;
+      b->wd_sum = b->wd_ab = 0;
+      b->wd_from_us = 0;
+      continue;
+    }
+    if (b->wd_n && now - b->wd_from_us > (gint64)WATCH_STALE_S * G_USEC_PER_SEC) {
+      b->wd_n = 0;
+      b->wd_sum = b->wd_ab = 0;
+    }
+    if (ph.sum.meas_n < WATCH_MIN_N || isnan(ph.sum.meas_db)) { continue; }
+    if (!b->wd_n) { b->wd_from_us = now; }
+    b->wd_sum += ph.sum.meas_db;
+    b->wd_ab += isnan(ph.sum.meas_ab_db) ? 0.0 : ph.sum.meas_ab_db;
+    if (++b->wd_n < WATCH_S) { continue; }
+    const double gain = b->wd_sum / b->wd_n, ab = b->wd_ab / b->wd_n;
+    b->wd_n = 0;
+    b->wd_sum = b->wd_ab = 0;
+    if (gain > WATCH_BAD_DB) { continue; }
+    b->wd_ant = ab > 0 ? SKIM_PHASE_B : SKIM_PHASE_A;
+    b->wd_gain_db = gain;
+    b->wd_until_us = now + (gint64)WATCH_HOLD_S * G_USEC_PER_SEC;
+    b->wd_until_unix = g_get_real_time() / G_USEC_PER_SEC + WATCH_HOLD_S;
+    for (guint k = 0; k < M_N; k++) {
+      if (b->dec[k].p) {
+        skim_pipeline_phase_set(b->dec[k].p, (SkimPhaseMode)b->wd_ant, b->ph_gain, b->ph_phase);
+      }
+    }
+    g_message("phase: %s measured %+.1f dB against its better antenna over %d min of stations (%s) — "
+              "on %s alone for %d min (B over A %+.1f dB), then phased again",
+              b->name, gain, WATCH_S / 60, skim_phase_mode_name((SkimPhaseMode)b->ph_mode),
+              b->wd_ant == SKIM_PHASE_B ? "antenna B" : "antenna A", WATCH_HOLD_S / 60, ab);
   }
 }
 
@@ -2088,6 +2319,7 @@ static void phase_revert_tick(Hd *h) {
     b->ph_phase = b->ph_conf_phase;
     b->ph_live = FALSE;
     b->ph_idle_us = 0;
+    phase_watch_clear(b);
   }
 }
 
@@ -2099,6 +2331,7 @@ static gboolean tick(gpointer data) {
   skim_iq_source_status(h->src, &h->src_st);
   rp_tick(h);
   phase_hist_tick(h);
+  phase_watch_tick(h);
   phase_revert_tick(h);
   if (h->src_st.gave_up) {
     h->exit_code = EXIT_NO_RADIO;
@@ -2221,7 +2454,7 @@ static char *status_public(const char *full, gboolean outside) {
      * IQ lost — here and in the workers' status the hub passes on. The
      * temperature (the thermal guard's too) goes to everyone: Dan,
      * 2026-11-21 — the visitors see why bands go OFF */
-    { "\"(cpu_pct|cpu_cw_pct|cpu_rtty_pct|lost_pct|packets_per_s|rp_load|rp_mem_mb|rmem_max|rmem_want)\":-?[0-9.eE+-]+",
+    { "\"(cpu_pct|cpus|cpu_cw_pct|cpu_rtty_pct|lost_pct|packets_per_s|rp_load|rp_mem_mb|rmem_max|rmem_want)\":-?[0-9.eE+-]+",
       "\"\\1\":null" },
     /* CW v4's load and the compute check: machine readings too */
     { "\"v4\":\\{[^{}]*\\}", "\"v4\":null" },
@@ -3428,6 +3661,7 @@ static void spot_log_add(Hd *h, const char *call, const char *mode, double freq_
     s->ab_deg = phase->ab_deg;
     s->share_a = phase->share_a;
     s->held = phase->held;
+    s->meas = phase->meas;
     s->ab_meter_db = phase->ab_meter_db;
     s->phase_meter_db = phase->meter_db;
   }
@@ -3540,6 +3774,7 @@ static gboolean spot_json(const SkimHdSpot *s, gpointer user) {
                           s->phase_meter_db };
     static const char *const K[7] = { "phase", "phase_a", "ab_db", "ab_deg", "share_a", "ab_meter", "phase_meter" };
     g_string_append_printf(o, ",\"held\":%s", s->held ? "true" : "false");
+    if (s->meas) { g_string_append(o, ",\"meas\":true"); }   /* measured, not estimated */
     for (int k = 0; k < 7; k++) {
       char n[G_ASCII_DTOSTR_BUF_SIZE];
       g_ascii_formatd(n, sizeof(n), k == 3 ? "%.0f" : k == 4 ? "%.2f" : "%.1f", v[k]);
@@ -3926,6 +4161,7 @@ static gboolean dec_start(Hd *h, Band *b, guint k, const SkimHdBand *cb, const c
   b->ph_gain = b->ph_conf_gain = phase.fixed_gain_db;
   b->ph_phase = b->ph_conf_phase = phase.fixed_phase_deg;
   b->ph_live = FALSE;
+  b->wd_ant = -1;
   memcpy(b->ph_mem, cb->mem, sizeof(b->ph_mem));
   pc.phased = cb->phased;
   pc.phase = cb->phased ? &phase : NULL;
@@ -5056,11 +5292,14 @@ int main(int argc, char **argv) {
     for (guint k = 0; k < M_N; k++) { skim_pipeline_free(h->band[i].dec[k].p); }
     g_clear_pointer(&h->band[i].pairs, skim_rtty_pairs_unref);
     skim_rec_free(h->band[i].rec);
-    g_clear_pointer(&h->band[i].bc, skim_band_combine_free);
     g_clear_pointer(&h->band[i].phist, skim_phase_hist_free);   /* the minute in hand */
-    g_clear_pointer(&h->band[i].bc_y, g_free);
-    g_clear_pointer(&h->band[i].bc_ca, g_free);
-    g_clear_pointer(&h->band[i].bc_cb, g_free);
+    BandComb *const bcs[2] = { &h->band[i].bcd, &h->band[i].bcw };
+    for (guint w = 0; w < 2; w++) {
+      g_clear_pointer(&bcs[w]->bc, skim_band_combine_free);
+      g_clear_pointer(&bcs[w]->y, g_free);
+      g_clear_pointer(&bcs[w]->ca, g_free);
+      g_clear_pointer(&bcs[w]->cb, g_free);
+    }
   }
   g_clear_pointer(&h->stats, skim_stats_free);  /* saves                       */
   g_clear_pointer(&h->gov, skim_hd_governor_free);

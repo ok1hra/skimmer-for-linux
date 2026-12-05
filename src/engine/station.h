@@ -91,6 +91,9 @@ typedef struct {
    * and share_a come from; FALSE: the weight is the noise's (MRC: A alone) */
   gboolean held;
   double  ab_held_db;
+  /* phase_gain_db, phase_a_db and ab_held_db were measured on the decoder's
+   * marks and spaces (combiner.h meas_*), not estimated */
+  gboolean phase_meas;
   /* what phasing gave it (Dan, 2026-12-05: "−7.9", "+21.6"): the combiner's
    * own estimate where it held the station — over the better antenna
    * (phase_gain_db) and over A alone — one signal and one noise for A, B

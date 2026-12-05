@@ -494,9 +494,9 @@ static gboolean engine_of(const char *s, SkimCwEngine *out) {
 
 /* The phased bands' modes (combiner.h's SkimPhaseMode, its names) — here,
  * so that config.c needs only the header: several gates build it alone. */
-static const char *const PHASE_MODES[] = { "mvdr", "mrc", "fixed", "a", "b" };
+static const char *const PHASE_MODES[] = { "mvdr", "mrc", "fixed", "a", "b", "auto" };
 G_STATIC_ASSERT(SKIM_PHASE_MVDR == 0 && SKIM_PHASE_MRC == 1 && SKIM_PHASE_FIXED == 2 &&
-                SKIM_PHASE_A == 3 && SKIM_PHASE_B == 4);
+                SKIM_PHASE_A == 3 && SKIM_PHASE_B == 4 && SKIM_PHASE_AUTO == 5);
 
 static gboolean phase_mode_parse(const char *t, SkimPhaseMode *out) {
   for (guint i = 0; t && i < G_N_ELEMENTS(PHASE_MODES); i++) {
@@ -768,7 +768,7 @@ static gboolean band_parse(SkimHdBand *b, const char *name, const char *value,
          * the page writes the line again without it */
         SkimPhaseMode pm;
         if (!phase_mode_parse(t + 6, &pm)) {
-          ok = bad(error, path, "band %s: %s (phase=mvdr, mrc, fixed, a or b)", name, t);
+          ok = bad(error, path, "band %s: %s (phase=auto, mvdr, mrc, fixed, a or b)", name, t);
         }
       } else {
         ok = bad(error, path, "band %s: mode \"%s\" (cw, cw:v3, cw:v4, cw:v2, cw:deepcw, rtty, ft8, "
@@ -923,11 +923,13 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
   {
     char *pm = g_key_file_get_string(kf, "phase", "mode", NULL);
     g_strstrip(pm ? pm : (pm = g_strdup("")));
-    /* MRC by default: the most signal, no null steered (Dan, 2026-12-04:
-     * "priorita MVDR, MRC (default)"); MVDR is the choice against interference */
-    SkimPhaseMode m = SKIM_PHASE_MRC;
+    /* Auto by default (Dan, 2026-12-05, after MRC the day before —
+     * "priorita MVDR, MRC (default)"): MRC, and a null only where a group's
+     * noise is one source for a while (combiner.h); a file that names a
+     * mode keeps it */
+    SkimPhaseMode m = SKIM_PHASE_AUTO;
     if (*pm && !phase_mode_parse(pm, &m)) {
-      bad(error, path, "[phase] mode \"%s\": mvdr, mrc, fixed, a or b", pm);
+      bad(error, path, "[phase] mode \"%s\": auto, mvdr, mrc, fixed, a or b", pm);
       g_free(pm);
       return FALSE;
     }

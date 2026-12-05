@@ -91,7 +91,7 @@ int main(void) {
         strstr(meta, "\"kind\":\"status\",\"data\":null}\n"));
   g_free(meta);
   skim_hd_datalog_spot(d, 1796376217228, "OK1MCK", "CW", 14046500, 41.6, 25, "20m", NULL, FALSE, NULL);
-  const SkimRbnPhase ph = { 3.25, NAN, -1.5, 40.0, 0.2, TRUE, -2.0, NAN };
+  const SkimRbnPhase ph = { 3.25, NAN, -1.5, 40.0, 0.2, TRUE, -2.0, NAN, FALSE };
   skim_hd_datalog_spot(d, 1796376218000, "OK1\tX", "CW", 7025000, NAN, NAN, "40m", "peer1", TRUE, &ph);
   char *sp = slurp_glob(sd, "spots-");
   check("spots: the header once, then each spot", g_str_has_prefix(sp, "# t_ms\t") &&

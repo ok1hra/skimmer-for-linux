@@ -73,6 +73,13 @@ void             skim_hd_waterfall_free(SkimHdWaterfall *w);
  * Returns at once while nobody watches the band. */
 void skim_hd_waterfall_push(SkimHdWaterfall *w, guint b, const float *iq, guint n,
                             double rate, double centre);
+/* … of a phased band: its own IQ (the combination; NULL = nobody asked for
+ * it, skim_hd_waterfall_wants), antenna A's and antenna B's — a viewer
+ * sees and hears the one it asked for (src=s|a|b on its socket; the
+ * monitor switch: only its own picture and sound, never what is decoded). */
+enum { SKIM_WF_SRC_SUM, SKIM_WF_SRC_A, SKIM_WF_SRC_B, SKIM_WF_SRC_N };
+void skim_hd_waterfall_push3(SkimHdWaterfall *w, guint b, const float *iq, const float *a,
+                             const float *ib, guint n, double rate, double centre);
 
 /* Main thread: a new viewer (the waterfall takes its own reference);
  * visitor: its sign-in token (visitors.h), NULL for a free client. */
@@ -88,6 +95,8 @@ guint skim_hd_waterfall_viewers(SkimHdWaterfall *w);
 guint skim_hd_waterfall_listeners(SkimHdWaterfall *w);
 /* Does anybody watch band b now (its IQ is wanted)? NULL: no. */
 gboolean skim_hd_waterfall_watched(SkimHdWaterfall *w, guint b);
+/* … and what of it: a bit a source (1 << SKIM_WF_SRC_*). */
+guint    skim_hd_waterfall_wants(SkimHdWaterfall *w, guint b);
 
 /* ---- the DSP, for the gate ---------------------------------------------------- */
 

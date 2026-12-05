@@ -124,7 +124,7 @@ void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const
   for (int k = 0; k < 6; k++) {
     g_string_append_printf(o, "\t%s", isfinite(pv[k]) ? g_ascii_formatd(b4, sizeof b4, PF[k], pv[k]) : "");
   }
-  g_string_append_printf(o, "\t%s", ph ? (ph->held ? "1" : "0") : "");   /* ab_db the combiner's */
+  g_string_append_printf(o, "\t%s", ph ? (ph->held ? (ph->meas ? "2" : "1") : "0") : "");   /* ab_db the combiner's; 2 = measured */
   g_string_append_c(o, '\n');
   g_mutex_lock(&d->lock);
   if (!d->spots || strcmp(d->spots_day, day) != 0) {   /* a file a UTC day */

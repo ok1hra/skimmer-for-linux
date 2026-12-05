@@ -27,13 +27,18 @@
  *   POST /api/deepcw            fetch the DeepCW model (settings_from)
  *   POST /api/v4bench           CW v4's compute check, measured again (settings_from)
  *   POST /api/update            action=check | install | rollback (settings_from; update.h)
- *   GET  /api/phase?band=       a phased band's line: one value a channel (gain where a
- *                               station is, the floor drop, D_max; 0.25 dB steps, -128 none)
+ *   GET  /api/phase?band=[&hz=] a phased band's line: one value a channel (gain where a
+ *                               station is — `meas` says where it is measured on the
+ *                               keying —, the floor drop, D_max; 0.25 dB steps, -128
+ *                               none), the band's measured summary (`sum`), the watchdog;
+ *                               hz=: that channel for the panel (`chan`)
  *   GET  /api/phase_hist?band=&hours=&end=  a phased band's coarse waterfall of what
- *                               phasing gave (phase_hist.h), for Statistics
- *   POST /api/phase             band=, mode=mvdr|mrc|fixed|a|b [, gain_db=, phase_deg=]: a
- *                               phased band's combiner, live, not saved (settings_from;
- *                               docs/PHASING.md)
+ *                               phasing gave (phase_hist.h), for Statistics;
+ *                               ?verdict=1&hours=: every phased band's means over the
+ *                               window instead (does phasing pay)
+ *   POST /api/phase             band=, mode=auto|mvdr|mrc|fixed|a|b [, gain_db=,
+ *                               phase_deg=]: a phased band's combiner, live, not saved
+ *                               (settings_from; docs/PHASING.md)
  *   GET  /api/redpitaya         the Red Pitaya over SSH: key, board, job (settings_from;
  *                               rp_manage.h)
  *   POST /api/redpitaya         action=connect | probe | status | install | uninstall | sel
@@ -48,7 +53,9 @@
  *   GET  /banner.img            the picture: the one uploaded, else the block diagram
  *   POST /api/banner            the picture as the body (PNG/JPEG/WebP/GIF, ≤ 4 MB;
  *                               ?remove=1 takes it away) (settings_from)
- *   WS   /ws/waterfall          a band's spectrum, live (waterfall.h)
+ *   WS   /ws/waterfall          a band's spectrum, live (waterfall.h); src=s|a|b: a
+ *                               phased band as it is decoded, or one antenna alone —
+ *                               that viewer's picture and sound only
  *
  * With visitors on (skim_hd_web_set_visitors), a client that is not free —
  * not a manager, and not from [visitors] free_from without a proxy — gets

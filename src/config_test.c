@@ -1010,7 +1010,7 @@ int main(void) {
       { "[radio]\ntype=mock\n[bands]\n20m=14045500 ip=ab\n", "type=hpsdr-p1 only" },
       { "[radio]\nhost=a\nrate=96000\n[rp]\nb_rate=192000\n[bands]\n20m=14045500 ip=ab\n",
         "one rate on both IPs" },
-      { "[radio]\nhost=a\n[bands]\n20m=14045500 ip=ab phase=best\n", "phase=mvdr, mrc" },
+      { "[radio]\nhost=a\n[bands]\n20m=14045500 ip=ab phase=best\n", "phase=auto, mvdr, mrc" },
       { "[radio]\nhost=a\n[phase]\nmode=strong\n[bands]\n20m=14045500 ip=ab\n", "[phase] mode" },
     };
     for (guint i = 0; i < G_N_ELEMENTS(bad_cases); i++) {

@@ -34,12 +34,16 @@ static void second(SkimPhaseHist *h, gint64 t, gboolean est) {
   ph.sum.drop_db = 12.0;
   ph.sum.gain_db = 3.0;
   ph.sum.gain_a_db = ph.sum.drop_p90_db = ph.sum.coherence = ph.sum.dmax_db = ph.sum.share_b = NAN;
+  ph.sum.meas_db = 0.5;                     /* measured: +0.5 over the better, +2 over A */
+  ph.sum.meas_a_db = 2.0;
+  ph.sum.meas_b_db = ph.sum.meas_lost = ph.sum.ref_b = NAN;
+  ph.sum.meas_n = 4;
   gint8 gain[NCH], drop[NCH];
   for (guint c = 0; c < NCH; c++) {
     gain[c] = c == 5 ? skim_phase_q8(6.0) : SKIM_PHASE_NONE;
     drop[c] = skim_phase_q8(10.0 + c / 8.0);
   }
-  skim_phase_hist_add(h, t, &ph, gain, drop);
+  skim_phase_hist_add(h, t, &ph, gain, drop, t % 3600 >= 10 * 60 && t % 3600 < 15 * 60);
 }
 
 static gint8 *b64(const char *json, const char *key, gsize *len) {
@@ -91,6 +95,23 @@ int main(void) {
         strstr(j, "3.00"));
   check("minutes 20–29 were estimates (est 1), the first ones not",
         strstr(j, "\"est\":[") != NULL);
+  check("the measured series and the watchdog's minutes are in the JSON",
+        strstr(j, "\"meas_db\":[null") && strstr(j, "\"meas_n\":[") && strstr(j, "\"held\":[0"));
+  {
+    double mean[SKIM_PHASE_HIST_NSUM];
+    guint cnt[SKIM_PHASE_HIST_NSUM], held = 0;
+    const guint mins = skim_phase_hist_window(h, t0 + 30 * 60, 1, mean, cnt, &held);
+    guint km = 0, ka = 0;
+    for (guint k = 0; k < SKIM_PHASE_HIST_NSUM; k++) {
+      if (strcmp(skim_phase_hist_key(k), "meas_db") == 0) { km = k; }
+      if (strcmp(skim_phase_hist_key(k), "meas_a_db") == 0) { ka = k; }
+    }
+    g_snprintf(what, sizeof(what), "the window: %u minutes with a row (30: the 31st is still summed), %u held (5), measured %+.2f dB "
+               "over the better antenna (+0.50) and %+.2f over A (+2.00) in %u minutes (20: the estimates' left out)",
+               mins, held, mean[km], mean[ka], cnt[km]);
+    check(what, mins == 30 && held == 5 && fabs(mean[km] - 0.5) < 1e-6 && fabs(mean[ka] - 2.0) < 1e-6 &&
+          cnt[km] == 20);
+  }
   g_free(drop);
   g_free(gain);
   g_free(j);
@@ -114,6 +135,46 @@ int main(void) {
   g_free(drop);
   g_free(j);
   skim_phase_hist_free(h);
+
+  printf("== a version-1 file is carried over\n");
+  {
+    /* the file of now, written back as version 1 had it: each row's head
+     * six floats shorter */
+    char *path1 = g_strdup_printf("%s/phase-20m.bin", dir), *raw = NULL;
+    gsize len = 0;
+    g_file_get_contents(path1, &raw, &len, NULL);
+    const gsize hdr = 64, head2 = 16 + 14 * 4, head1 = 16 + 8 * 4, row2 = head2 + 2 * NCH,
+                row1 = head1 + 2 * NCH, nrow = raw ? (len - hdr) / row2 : 0;
+    char *v1 = g_malloc(hdr + nrow * row1);
+    if (raw) {
+      memcpy(v1, raw, hdr);
+      const guint32 one = 1;
+      memcpy(v1 + 8, &one, 4);
+      for (gsize i = 0; i < nrow; i++) {
+        memcpy(v1 + hdr + i * row1, raw + hdr + i * row2, head1);
+        memcpy(v1 + hdr + i * row1 + head1, raw + hdr + i * row2 + head2, 2 * NCH);
+      }
+      g_file_set_contents(path1, v1, (gssize)(hdr + nrow * row1), NULL);
+    }
+    h = skim_phase_hist_open(dir, "20m", NCH, -2000.0, 125.0);
+    j = skim_phase_hist_json(h, t0 + 30 * 60, 1, 720);
+    drop = b64(j, "drop", &n);
+    double mean[SKIM_PHASE_HIST_NSUM];
+    guint cnt[SKIM_PHASE_HIST_NSUM];
+    const guint mins = skim_phase_hist_window(h, t0 + 30 * 60, 1, mean, cnt, NULL);
+    char *oldf = g_strdup_printf("%s.old", path1);
+    check("its minutes are there (channel 16: 12 dB), the summary's drop too, nothing set aside",
+          raw && drop && drop[r0 * NCH + 16] == 48 && mins == 31 && fabs(mean[2] - 12.0) < 1e-6 &&
+          !g_file_test(oldf, G_FILE_TEST_EXISTS));
+    check("the measured series of those rows: none", cnt[8] == 0 && isnan(mean[8]));
+    g_free(oldf);
+    g_free(drop);
+    g_free(j);
+    g_free(v1);
+    g_free(raw);
+    g_free(path1);
+    skim_phase_hist_free(h);
+  }
 
   printf("== another layout\n");
   h = skim_phase_hist_open(dir, "20m", NCH * 2, -4000.0, 125.0);

@@ -486,7 +486,8 @@ gboolean skim_pipeline_station_phase(const SkimStation *st, SkimRbnPhase *out) {
   const double meter = st->snr2_b_db - st->snr2_a_db;
   const gboolean held = st->held && isfinite(st->ab_held_db);
   *out = (SkimRbnPhase){ st->phase_gain_db, st->phase_a_db, held ? st->ab_held_db : meter,
-                         st->phase_deg, st->share_a, held, meter, st->phase_meter_db };
+                         st->phase_deg, st->share_a, held, meter, st->phase_meter_db,
+                         held && st->phase_meas };
   return TRUE;
 }
 
@@ -590,6 +591,16 @@ static void phase_fill(SkimPipeline *p, SkimStation *st, guint c) {
     const double sa = ci.sig_a / ci.noise_a, sb = ci.sig_b / ci.noise_b;
     st->phase_gain_db = ci.gain_db;
     st->phase_a_db = ci.gain_db + 10.0 * log10(MAX(sa, sb) / sa);
+  }
+  /* measured, where its decoder holds it keyed (Dan, 2026-12-05: a number
+   * that can say "it lost"): the output's, A's and B's SNR on the same
+   * marks and spaces — over the estimate, which is the weight's own model */
+  st->phase_meas = info && ci.meas;
+  if (st->phase_meas) {
+    st->held = TRUE;
+    st->ab_held_db = ci.meas_ab_db;
+    st->phase_gain_db = ci.meas_gain_db;
+    st->phase_a_db = ci.meas_gain_a_db;
   }
   if (info) {
     double pa = ci.sig_a, pb = ci.sig_b;
@@ -1474,10 +1485,11 @@ static void phase_build(SkimPipeline *p, double rate, double out_rate) {
   g_mutex_lock(&p->phase_lock);
   g_free(p->phase_rows);
   p->phase_rows_n = p->nchan;
-  p->phase_rows = g_new(gint8, 3 * p->nchan);
-  memset(p->phase_rows, SKIM_PHASE_NONE, 3 * p->nchan);
+  p->phase_rows = g_new(gint8, 4 * p->nchan);
+  memset(p->phase_rows, SKIM_PHASE_NONE, 4 * p->nchan);
   g_free(p->phase_bc);
-  p->phase_bc = g_new0(float, 4 * p->nchan);
+  p->phase_bc = g_new0(float, 8 * p->nchan);   /* the band's, then the digital modes' */
+  for (guint i = 0; i < p->nchan; i++) { p->phase_bc[4 * (p->nchan + i)] = 1.0f; }
   g_free(p->phase_ci);
   p->phase_ci = g_new0(SkimCombinerChanInfo, p->nchan);
   for (guint i = 0; i < p->nchan; i++) { p->phase_bc[4 * i] = 1.0f; }
@@ -1549,11 +1561,26 @@ static void phase_update(SkimPipeline *p, double center_hz) {
   o->first_hz = skim_channelizer_offset_hz(p->bank, (p->nchan / 2 + 1) % p->nchan);
   o->updates = skim_combiner_updates(p->comb);
   skim_phase_meter_summary(p->pmeter, &o->sum);
+  o->enbw_hz = SKIM_SNR_CW_ENBW * p->cfg.chan_bw_hz;
+  o->null_coh = -1.0;
+  if (!p->b_missing && !skim_combiner_null_weight(p->comb, &o->null_gain_db, &o->null_phase_deg,
+                                                   &o->null_coh)) {
+    o->null_coh = -1.0;
+  }
   for (guint i = 0; i < p->nchan; i++) {
     const guint k = (i + p->nchan / 2 + 1) % p->nchan;  /* low to high */
+    if (!skim_combiner_chan_info(p->comb, k, &p->phase_ci[i])) {
+      memset(&p->phase_ci[i], 0, sizeof(p->phase_ci[i]));
+    }
+    /* measured where a CW station is held; else what the combiner's own
+     * estimate says of the weight applied (the three meters' difference
+     * left this row 2026-12-05: each its own floor and peak, ±10 dB on a
+     * station that comes and goes) */
+    const double mg = p->b_missing ? NAN : skim_phase_meter_meas(p->pmeter, k);
     const double g = p->b_missing ? NAN
                      : est ? skim_phase_meter_gain_est(p->pmeter, k)
-                           : skim_phase_meter_gain(p->pmeter, k);
+                     : !isnan(mg) ? mg
+                     : p->phase_ci[i].steered ? p->phase_ci[i].gain_db : NAN;
     const double d = p->b_missing ? NAN
                      : est ? skim_phase_meter_drop_est(p->pmeter, k)
                            : skim_phase_meter_drop(p->pmeter, k);
@@ -1566,9 +1593,14 @@ static void phase_update(SkimPipeline *p, double center_hz) {
     }
     memcpy(p->phase_bc + 4 * i, ca, sizeof(ca));
     memcpy(p->phase_bc + 4 * i + 2, cb, sizeof(cb));
-    if (!skim_combiner_chan_info(p->comb, k, &p->phase_ci[i])) {
-      memset(&p->phase_ci[i], 0, sizeof(p->phase_ci[i]));
+    skim_combiner_digi_coef(p->comb, k, ca, cb);
+    if (p->b_missing) {
+      ca[0] = 1.0f;
+      ca[1] = cb[0] = cb[1] = 0.0f;
     }
+    memcpy(p->phase_bc + 4 * (p->nchan + i), ca, sizeof(ca));
+    memcpy(p->phase_bc + 4 * (p->nchan + i) + 2, cb, sizeof(cb));
+    p->phase_rows[3 * p->nchan + i] = skim_phase_q8(mg);
     p->phase_rows[i] = skim_phase_q8(g);
     p->phase_rows[p->nchan + i] = skim_phase_q8(d);
     p->phase_rows[2 * p->nchan + i] =
@@ -2258,7 +2290,7 @@ static void chan_pass(SkimPipeline *p, const SkimDecodeBackend *cw, const IqBloc
         const float *mp = NULL;
         guint delay = 0;
         if (cw->mark_prob(p->dec[SL(c, WIDE_LANE)], &mp, &delay) == n) {
-          skim_combiner_mark(p->comb, c, la, lb, mp, n, delay);
+          skim_combiner_mark(p->comb, c, la, lb, buf, mp, n, delay);
         }
       }
       char *aux = cw->take_aux_text
@@ -2707,20 +2739,47 @@ gboolean skim_pipeline_phase_snapshot(SkimPipeline *p, SkimPipelinePhase *out,
   return ok;
 }
 
+static guint phase_coef(SkimPipeline *p, gboolean digi, float *ca, float *cb, guint max,
+                        double *first_hz, double *spacing_hz);
+
 guint skim_pipeline_phase_band_coef(SkimPipeline *p, float *ca, float *cb, guint max,
                                     double *first_hz, double *spacing_hz) {
+  return phase_coef(p, FALSE, ca, cb, max, first_hz, spacing_hz);
+}
+
+guint skim_pipeline_phase_digi_coef(SkimPipeline *p, float *ca, float *cb, guint max,
+                                    double *first_hz, double *spacing_hz) {
+  return phase_coef(p, TRUE, ca, cb, max, first_hz, spacing_hz);
+}
+
+static guint phase_coef(SkimPipeline *p, gboolean digi, float *ca, float *cb, guint max,
+                        double *first_hz, double *spacing_hz) {
   if (!p->cfg.phased)
     return 0;
   g_mutex_lock(&p->phase_lock);
   guint n = 0;
   if (p->phase_snap.phased && p->phase_bc) {
     n = MIN(max, p->phase_rows_n);
+    const float *src = p->phase_bc + (digi ? 4 * p->phase_rows_n : 0);
     for (guint i = 0; i < n; i++) {
-      memcpy(ca + 2 * i, p->phase_bc + 4 * i, 2 * sizeof(float));
-      memcpy(cb + 2 * i, p->phase_bc + 4 * i + 2, 2 * sizeof(float));
+      memcpy(ca + 2 * i, src + 4 * i, 2 * sizeof(float));
+      memcpy(cb + 2 * i, src + 4 * i + 2, 2 * sizeof(float));
     }
     *first_hz = p->phase_snap.first_hz;
     *spacing_hz = p->phase_snap.spacing_hz;
+  }
+  g_mutex_unlock(&p->phase_lock);
+  return n;
+}
+
+guint skim_pipeline_phase_meas_row(SkimPipeline *p, gint8 *meas, guint max) {
+  if (!p->cfg.phased)
+    return 0;
+  g_mutex_lock(&p->phase_lock);
+  guint n = 0;
+  if (p->phase_snap.phased && p->phase_rows) {
+    n = MIN(max, p->phase_rows_n);
+    memcpy(meas, p->phase_rows + 3 * p->phase_rows_n, n);
   }
   g_mutex_unlock(&p->phase_lock);
   return n;

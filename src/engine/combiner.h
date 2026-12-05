@@ -13,15 +13,42 @@
  *        `quiet_frac` of them averaged each update, exponentially
  *        averaged over tc_s, interpolated between the groups' centres;
  *   R_s  the channel's own covariance while it carries a signal (the
- *        samples whose |a|²+|b|² stand gate_db over R_n's trace), held
- *        through key-up, dropped after hold_s without one.
+ *        samples that stand gate_db over the noise on either antenna —
+ *        each against its OWN noise, |a|²/R_n,aa and |b|²/R_n,bb — or on
+ *        both together), held through key-up, dropped after hold_s
+ *        without one.
  * Weights, w ∝ R_n⁻¹·v (max SINR; diagonal loading 0.1 % of the trace):
  *   v = the principal eigenvector of R_s − R_n where the channel carries a
- *   station (layer 1 of PHASING.md, "steered"), else e_A: the group's
- *   interference canceller, which keeps what antenna A hears and takes out
- *   what dominates the quiet channels. MRC uses diag(R_n) instead of R_n.
- * Continuity: w is turned so that its A component is real and positive
- * (the output's phase follows antenna A's), scaled so that the output's
+ *   station (layer 1 of PHASING.md, "steered"), else e_ref — the band's
+ *   reference antenna alone (with a correlated noise: its canceller, which
+ *   keeps what that antenna hears and takes out what dominates the quiet
+ *   channels). MRC uses diag(R_n) instead of R_n.
+ * The reference antenna (Dan, 2026-12-05): the one that hears the band's
+ *   stations better — the median of the held stations' power on B against
+ *   A, averaged over half a minute, with each group's noise on A against
+ *   B; a group changes it only past 1 dB either way. Nothing learnt yet: A.
+ *   What nobody holds yet (the weakest stations) and the band's own IQ
+ *   (the waterfall, its sound, FT8/JS8/WSPR) so listen on the better
+ *   antenna, not on A whatever it hears.
+ * Mode AUTO: MRC, and a group's noise is taken as one source (MVDR: a
+ *   null) only after its coherence held 0.4 for 2 s, until it falls under
+ *   0.3 — a diffuse noise's weak, wandering correlation never is (the
+ *   numbers: combiner.c COH_ON, counted in calls on recorded pairs).
+ * Never below the better antenna: an adaptive weight that its own
+ *   estimates put under one antenna alone gives way to that antenna, and so
+ *   does one that the MEASURED powers do (below) — for a minute, then it is
+ *   tried again.
+ * Measured (skim_combiner_mark): the power of A, of B and of the output in
+ *   the samples the channel's decoder called key-down and in those it
+ *   called key-up — (mark − space) / space is each one's SNR on the very
+ *   same samples, no model in it. The decoder heard the output, so a
+ *   station at the edge of copy reads a little in its favour.
+ * Continuity: a new weight is turned to the one in use (wᴴ_old·w real and
+ *   positive — an eigenvector's phase is free), then towards its anchor —
+ *   the reference antenna's component real and positive — by at most 10° an
+ *   update: a station one antenna does not hear at all leaves that
+ *   component's phase to the noise, and anchoring on it turned the output
+ *   by a random angle every second. Scaled so that the output's
  * noise is A's noise (s = √(R_n,aa / wᴴR_n w): the decoders' thresholds and
  * the band floor stay where they were with one antenna), and moved
  * linearly over one update interval, never in a step.
@@ -30,7 +57,11 @@
  * above, M/2+1..M-1 below), so cyclic index neighbours are frequency
  * neighbours; groups are taken in frequency order.
  *
- * Threading: single-threaded (the pipeline's engine thread).
+ * Threading: skim_combiner_process() and skim_combiner_mark() touch their
+ * own channel's state only, so the pipeline's helper threads may run them
+ * for different channels at once (never two for one channel); everything
+ * else — update, reset, the setters, the readers — on the engine thread,
+ * with no process() or mark() running.
  *
  * Part of skimmer-for-linux. GPL-3.0-or-later.
  */
@@ -42,13 +73,20 @@
 G_BEGIN_DECLS
 
 typedef enum {
-  SKIM_PHASE_MVDR = 0,     /* max SINR: nulls + enhancement (the default)    */
+  SKIM_PHASE_MVDR = 0,     /* max SINR: nulls + enhancement (this struct's
+                            * default; the product's is AUTO)               */
   SKIM_PHASE_MRC,          /* maximal-ratio combining, noise taken as
                             * independent between the antennas              */
   SKIM_PHASE_FIXED,        /* one manual weight for the whole band (Linrad)  */
   SKIM_PHASE_A,            /* antenna A alone: y = a, bit for bit            */
   SKIM_PHASE_B,            /* antenna B alone, scaled to A's noise floor     */
+  SKIM_PHASE_AUTO,         /* MRC; MVDR in the groups whose noise stays one
+                            * source (the product's default)                */
 } SkimPhaseMode;
+
+/* MVDR, MRC and AUTO estimate their weights; A, B and Fixed do not. */
+#define SKIM_PHASE_ADAPTIVE(m) \
+  ((m) == SKIM_PHASE_MVDR || (m) == SKIM_PHASE_MRC || (m) == SKIM_PHASE_AUTO)
 
 typedef struct {
   SkimPhaseMode mode;
@@ -67,7 +105,7 @@ typedef struct {
 /* The defaults above, mode MVDR. */
 void skim_combiner_config_default(SkimCombinerConfig *cfg);
 
-/* Parse "mvdr" | "mrc" | "fixed" | "a" | "b"; FALSE when unknown. */
+/* Parse "auto" | "mvdr" | "mrc" | "fixed" | "a" | "b"; FALSE when unknown. */
 gboolean skim_phase_mode_parse(const char *s, SkimPhaseMode *out);
 const char *skim_phase_mode_name(SkimPhaseMode m);
 
@@ -104,11 +142,15 @@ void skim_combiner_hold(SkimCombiner *c, gboolean hold);
 void skim_combiner_process(SkimCombiner *c, guint chan, const float *a,
                            const float *b, float *y, guint n);
 
-/* Layer 2 (docs/PHASING.md): after the channel's decoder ran on the
- * block, the same n samples of A and B and the decoder's mark probability
+/* Layer 2 and the measured gain (docs/PHASING.md): after the channel's
+ * decoder ran on the block, the same n samples of A, of B and of the
+ * output y that process() gave (NULL: taken as the weight in use makes it)
+ * and the decoder's mark probability
  * of each (decode.h mark_prob: 0..1, -1 = no keyed station held; they
  * describe the samples delay frames before, ≤ 64 — the combiner keeps that
- * much of A and B to pair them with). Marks
+ * much of A, B and y to pair them with). The powers of A, B and y in the
+ * marks and in the spaces are the measured SNRs (chan_info meas_*), whether
+ * layer 2 is on or not. Marks
  * (p ≥ 0.75) teach the station's covariance, spaces (p ≤ 0.25) what
  * disturbs it in its own channel; integrated over seconds, R_mark − R_space
  * gives its signature even where no power gate could, and R_space⁻¹·v
@@ -116,7 +158,7 @@ void skim_combiner_process(SkimCombiner *c, guint chan, const float *a,
  * promises a better SINR on the same estimates (by 0.5 dB), and lets go
  * hold_s after the decoder lost the station. */
 void skim_combiner_mark(SkimCombiner *c, guint chan, const float *a, const float *b,
-                        const float *p, guint n, guint delay);
+                        const float *y, const float *p, guint n, guint delay);
 
 /* Re-estimate every channel's weight from what process() saw since the
  * last update. The owner calls it about once a second (stream time). */
@@ -160,20 +202,48 @@ typedef struct {
   double   gain_db;
   gboolean manual;         /* a hand-set weight holds this channel          */
   double   manual_gain_db, manual_phase_deg;   /* y = a + g·e^{jφ}·b         */
+  gboolean ref_b;          /* the channel's reference antenna is B           */
+  gboolean corr;           /* its weight uses the noise's correlation (a
+                            * null): MVDR, or AUTO where the group's noise
+                            * stays one source                              */
+  /* measured on the decoder's marks and spaces (skim_combiner_mark): each
+   * stream's (mark − space) / space in the channel, dB — A, B, the output;
+   * the output's over the better antenna's, over A's, and B's over A's.
+   * meas FALSE (and NAN): no keyed station held for 3 s, or too weak to
+   * tell */
+  gboolean meas;
+  double   meas_snr_db[3];
+  double   meas_gain_db, meas_gain_a_db, meas_ab_db;
+  gboolean guard;          /* measured under the better antenna: the channel
+                            * is on that antenna alone for now               */
 } SkimCombinerChanInfo;
 
 gboolean skim_combiner_chan_info(const SkimCombiner *c, guint chan,
                                  SkimCombinerChanInfo *out);
 
-/* The band-level coefficients of a channel (y = ca·a + cb·b, as chan_info):
- * the group's interference canceller with no station steering (MVDR towards
- * e_A), so they vary smoothly across the band — what band_combine.h applies
- * to the band's own IQ (the waterfall, FT8/JS8/WSPR). ca = 1: A's own
- * signals keep their gain and the interference leaves the floor. Mode A:
- * A; MRC: a channel with a station its MRC weight scaled to A's noise, else
- * A; B: B scaled to A's floor; Fixed: the manual weight; a channel's own
- * hand-set weight wins (skim_combiner_set_manual). */
+/* The band-level coefficients of a channel (y = ca·a + cb·b, as chan_info) —
+ * what band_combine.h applies to the band's own IQ (the waterfall,
+ * FT8/JS8/WSPR). MRC and AUTO: the channel's own weight (a station's
+ * where one is held, else the reference antenna scaled to A's noise).
+ * MVDR: the group's interference canceller with no station steering
+ * (towards the reference antenna, its own signals at their gain), so they
+ * vary smoothly across the band and the interference leaves the floor.
+ * Mode A: A; B: B scaled to A's floor; Fixed: the manual weight; a
+ * channel's own hand-set weight wins (skim_combiner_set_manual). */
 gboolean skim_combiner_band_coef(const SkimCombiner *c, guint chan, float ca[2], float cb[2]);
+
+/* The same for the digital modes' decoders (FT8/FT4, JS8, WSPR, JTTY off
+ * the band's own IQ): never a station's weight — an FT8 window holds
+ * several senders a channel, each from its own direction, and a weight
+ * steered on the loudest takes the others down, and one that changes
+ * every second marks every signal it carries (2026-12-05, eight pairs:
+ * the per-station weights decoded 2–5 % FEWER messages than one antenna
+ * alone on 160 and 80 m). The reference antenna, its own signals at their
+ * gain (B: at the gain B scaled to A's floor has), and with a correlated
+ * noise (MVDR; AUTO where the group's is one source) its canceller — on
+ * 40 m that took 17 % more messages than either antenna. Modes A, B and
+ * Fixed, and a hand-set channel: as skim_combiner_band_coef. */
+gboolean skim_combiner_digi_coef(const SkimCombiner *c, guint chan, float ca[2], float cb[2]);
 
 /* Noise groups: their number, a channel's group, and a group's coherence
  * |γ|² = |R_ab|² / (R_aa·R_bb) of its quiet channels (0..1; NAN before the
@@ -182,6 +252,22 @@ gboolean skim_combiner_band_coef(const SkimCombiner *c, guint chan, float ca[2],
 guint  skim_combiner_groups(const SkimCombiner *c);
 guint  skim_combiner_group_of(const SkimCombiner *c, guint chan);
 double skim_combiner_coherence(const SkimCombiner *c, guint group);
+
+/* The reference antenna: a group's (TRUE = B), and what it was learnt
+ * from — the band's stations' power on B against A, dB (NAN: not learnt
+ * yet, every group's is A). */
+gboolean skim_combiner_group_ref_b(const SkimCombiner *c, guint group);
+double   skim_combiner_ref_ba_db(const SkimCombiner *c);
+/* AUTO: the group's noise is taken as one source (a null is steered). */
+gboolean skim_combiner_group_corr(const SkimCombiner *c, guint group);
+
+/* The one weight y = a + g·e^{jφ}·b that takes the most out of the band's
+ * noise as it is now, whatever the mode: the groups' cancellers
+ * (−R_n,ab / R_n,bb), each weighed by its coherence; coh = how much of one
+ * source the noise is (the coherence of the same average, 0..1 — under
+ * about 0.3 there is nothing to null). FALSE before the first update. */
+gboolean skim_combiner_null_weight(const SkimCombiner *c, double *gain_db, double *phase_deg,
+                                   double *coh);
 
 /* Updates done since creation / the last reset. */
 guint64 skim_combiner_updates(const SkimCombiner *c);

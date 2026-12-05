@@ -62,10 +62,18 @@
  * file is antenna A, this one antenna B (a [record] pair is found by itself:
  * A's .meta names B, pair_b:) (cf32 or WAV, the same rate and
  * centre, aligned to the sample — ionospotter-phase-bench measures the lag);
- * the band is phased, SKIM_REPLAY_PHASE=mvdr|mrc|fixed|a|b picks the mode
+ * the band is phased, SKIM_REPLAY_PHASE=auto|mvdr|mrc|fixed|a|b picks the mode
  * (default mvdr; a and b = one antenna, with the meters running). The
  * station table gains each station's SNR_2500 on A and B and its gain, the
  * run ends with the phase meter's summary. Noise and mutes go to both.
+ *
+ * SKIM_REPLAY_BAND_OUT=<file.cf32> (a pair) writes the band's own IQ as
+ * the product makes it for FT8/JS8/WSPR (with SKIM_REPLAY_BAND_OUT_WF=1: for
+ * the waterfall and its sound) — the band-level
+ * combination of A and B with the pipeline's coefficients (band_combine.h),
+ * refreshed each stream second — and a .meta beside it:
+ * ionospotter-ft8-replay on it against A's and B's files is the digital
+ * modes' A / B / phased comparison (tools/phase-calls-bench.sh).
  *
  * SKIM_REPLAY_TAP=<file> / SKIM_REPLAY_ROWS=<file> write the feed-gate
  * learning logs (a decode tap and the gate's rows, gatelog.h) — with
@@ -82,6 +90,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "engine/band_combine.h"
 #include "engine/pipeline.h"
 #include "engine/rbn_feed.h"
 
@@ -535,7 +544,7 @@ int main(int argc, char **argv) {
     }
     const char *pm = g_getenv("SKIM_REPLAY_PHASE");
     if (pm && pm[0] && !skim_phase_mode_parse(pm, &pcfg.mode)) {
-      fprintf(stderr, "SKIM_REPLAY_PHASE=%s: mvdr, mrc, fixed, a or b\n", pm);
+      fprintf(stderr, "SKIM_REPLAY_PHASE=%s: auto, mvdr, mrc, fixed, a or b\n", pm);
       return 2;
     }
     cfg.phased = TRUE;
@@ -606,6 +615,17 @@ int main(int argc, char **argv) {
   double nz_sig = -1.0;                /* per component; < 0 = not measured */
   GArray *nz_pw = nz_db > 0 ? g_array_new(FALSE, FALSE, sizeof(float)) : NULL;
   static float buf_b[BLK * 2];
+  /* a pair: what phasing measured over the whole run (a second a sample),
+   * and SKIM_REPLAY_BAND_OUT's band-level combination */
+  guint64 ph_upd = 0;
+  double ph_sum[6] = { 0 };            /* meas, over A, over B, B − A, lost, ref B */
+  guint ph_n[6] = { 0 }, ph_guard = 0, ph_stn = 0, ph_l2 = 0, ph_ticks = 0;
+  const char *bout_path = phased ? g_getenv("SKIM_REPLAY_BAND_OUT") : NULL;
+  FILE *bout = bout_path && bout_path[0] ? fopen(bout_path, "wb") : NULL;
+  SkimBandCombine *bcomb = bout ? skim_band_combine_new(rate, 0) : NULL;
+  float *bc_ca = bout ? g_new(float, 2 * 16384) : NULL, *bc_cb = bout ? g_new(float, 2 * 16384) : NULL;
+  static float buf_y[BLK * 2];
+  guint64 bout_next = 0, bout_frames = 0;
   while (frames < frames_to && (n = src_read(&src, buf, BLK)) > 0) {
     size_t nb = 0;
     if (phased) {
@@ -651,10 +671,52 @@ int main(int argc, char **argv) {
     if (rp) { skim_pipeline_feed(rp, buf, (guint)n, rate, center); }
     if (phased) {
       skim_pipeline_feed2(p, buf, nb ? buf_b : NULL, (guint)n, rate, center);
+      SkimPipelinePhase s1;
+      if (skim_pipeline_phase_snapshot(p, &s1, NULL, NULL, NULL, 0) && s1.updates != ph_upd) {
+        ph_upd = s1.updates;
+        const SkimPhaseSummary *u = &s1.sum;
+        const double v[6] = { u->meas_db, u->meas_a_db, u->meas_b_db, u->meas_ab_db,
+                              u->meas_lost, u->ref_b };
+        for (int k = 0; k < 6; k++) {
+          if (!isnan(v[k])) { ph_sum[k] += v[k]; ph_n[k]++; }
+        }
+        ph_guard += u->guarded;
+        ph_stn += u->meas_n;
+        ph_l2 += u->layer2;
+        ph_ticks++;
+      }
+      if (bout) {
+        if (frames >= bout_next) {             /* once a stream second, as live */
+          bout_next = frames + (guint64)rate;
+          double first = 0, spacing = 0;
+          const guint nc = g_getenv("SKIM_REPLAY_BAND_OUT_WF")
+                               ? skim_pipeline_phase_band_coef(p, bc_ca, bc_cb, 16384, &first, &spacing)
+                               : skim_pipeline_phase_digi_coef(p, bc_ca, bc_cb, 16384, &first, &spacing);
+          if (nc) { skim_band_combine_set_weights(bcomb, bc_ca, bc_cb, nc, first, spacing); }
+        }
+        skim_band_combine_process(bcomb, buf, nb ? buf_b : buf, buf_y, (guint)n);
+        fwrite(buf_y, 2 * sizeof(float), n, bout);
+        bout_frames += n;
+      }
     } else {
       skim_pipeline_feed(p, buf, (guint)n, rate, center);
     }
     frames += n;
+  }
+  if (bout) {
+    fclose(bout);
+    char *mp = g_strdup_printf("%s.meta", bout_path);
+    char *mt = g_strdup_printf("file: %s\nsource: ionospotter-replay SKIM_REPLAY_BAND_OUT (%s, mode %s)\n"
+                               "format: cf32 interleaved I,Q — TRUE spectrum orientation\n"
+                               "center_hz: %.0f\nrate_hz: %.0f\nstart_unix: %.3f\nframes: %" G_GUINT64_FORMAT "\n",
+                               bout_path, path, skim_phase_mode_name(pcfg.mode), center, rate,
+                               src.start_unix, bout_frames);
+    g_file_set_contents(mp, mt, -1, NULL);
+    g_free(mp);
+    g_free(mt);
+    skim_band_combine_free(bcomb);
+    g_free(bc_ca);
+    g_free(bc_cb);
   }
   if (src.f != stdin) { fclose(src.f); }
   if (feed) {                          /* let the held calls settle          */
@@ -714,6 +776,17 @@ int main(int argc, char **argv) {
            u->gain_db, u->gain_a_db, u->drop_db, u->drop_p90_db, u->dmax_db, u->coherence,
            100 * u->drop_share, 100 * u->share_b, 100 * u->same_dir, u->gain_est_db,
            u->drop_est_db);
+    /* over the whole run, measured on the decoders' marks and spaces */
+#define PH_MEAN(k) (ph_n[k] ? ph_sum[k] / ph_n[k] : NAN)
+    printf("phasing measured (%s, the run's mean of each second's median): over the better "
+           "antenna %+.2f dB, over A %+.2f, over B %+.2f, B over A %+.2f; %.1f stations a second, "
+           "under the better antenna by 0.5 dB or more %.0f %%; reference B in %.0f %% of the "
+           "groups (B/A power %+.1f dB); guarded %.2f channels a second, layer 2 %.1f\n",
+           skim_phase_mode_name(phs.mode), PH_MEAN(0), PH_MEAN(1), PH_MEAN(2), PH_MEAN(3),
+           ph_ticks ? (double)ph_stn / ph_ticks : 0.0, 100 * PH_MEAN(4), 100 * PH_MEAN(5),
+           u->ref_ba_db, ph_ticks ? (double)ph_guard / ph_ticks : 0.0,
+           ph_ticks ? (double)ph_l2 / ph_ticks : 0.0);
+#undef PH_MEAN
   }
   if (rp) {
     printf("on RTTY pairs: %" G_GUINT64_FORMAT " CW decodes dropped\n",

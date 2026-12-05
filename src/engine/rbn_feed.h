@@ -51,6 +51,9 @@ typedef struct {
   gboolean held;
   double ab_meter_db;
   double meter_db;
+  /* meas: gain_db, gain_a_db and ab_db were measured on the decoder's marks
+   * and spaces (the same samples for A, B and the output), not estimated */
+  gboolean meas;
 } SkimRbnPhase;
 
 /* Every spot the feed sends, on the spotting thread, before any delay;

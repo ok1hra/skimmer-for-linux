@@ -20,7 +20,7 @@
 struct _SkimPhaseMeter {
   guint         nchan;
   SkimSnrMeter *snr[SKIM_PH_N];
-  double       *gain, *gain_a, *drop, *gain_est, *drop_est;
+  double       *gain, *gain_a, *drop, *gain_est, *drop_est, *meas;
   double       *scratch;
   SkimPhaseSummary sum;
 };
@@ -42,15 +42,18 @@ SkimPhaseMeter *skim_phase_meter_new(guint nchan, double rate, double enbw_hz) {
   m->drop = g_new(double, nchan);
   m->gain_est = g_new(double, nchan);
   m->drop_est = g_new(double, nchan);
-  m->scratch = g_new(double, nchan);
+  m->meas = g_new(double, nchan);
+  m->scratch = g_new(double, 4 * nchan);
   for (guint k = 0; k < nchan; k++) {
-    m->gain[k] = m->gain_a[k] = m->drop[k] = m->gain_est[k] = m->drop_est[k] = NAN;
+    m->gain[k] = m->gain_a[k] = m->drop[k] = m->gain_est[k] = m->drop_est[k] = m->meas[k] = NAN;
   }
   memset(&m->sum, 0, sizeof(m->sum));
   m->sum.gain_db = m->sum.gain_a_db = m->sum.gain_p10_db = m->sum.gain_p90_db = NAN;
   m->sum.drop_db = m->sum.drop_p90_db = m->sum.drop_share = NAN;
   m->sum.coherence = m->sum.dmax_db = m->sum.share_b = NAN;
   m->sum.gain_est_db = m->sum.drop_est_db = m->sum.same_dir = NAN;
+  m->sum.meas_db = m->sum.meas_a_db = m->sum.meas_b_db = m->sum.meas_ab_db = NAN;
+  m->sum.meas_lost = m->sum.ref_b = m->sum.ref_ba_db = m->sum.corr = NAN;
   return m;
 }
 
@@ -63,6 +66,7 @@ void skim_phase_meter_free(SkimPhaseMeter *m) {
   g_free(m->drop);
   g_free(m->gain_est);
   g_free(m->drop_est);
+  g_free(m->meas);
   g_free(m->scratch);
   g_free(m);
 }
@@ -96,13 +100,23 @@ void skim_phase_meter_refresh(SkimPhaseMeter *m, const SkimCombiner *c) {
   if (!m || !c)
     return;
   for (guint s = 0; s < SKIM_PH_N; s++) { skim_snr_meter_refresh(m->snr[s]); }
-  guint ns = 0, nb = 0, nsame = 0, nal = 0, nl2 = 0;
+  guint ns = 0, nb = 0, nsame = 0, nal = 0, nl2 = 0, nm = 0, nlost = 0, nguard = 0;
+  double *ma = m->scratch + m->nchan, *mb = m->scratch + 2 * m->nchan, *mab = m->scratch + 3 * m->nchan;
   for (guint k = 0; k < m->nchan; k++) {
     SkimCombinerChanInfo info;
-    m->gain[k] = m->gain_a[k] = m->drop[k] = m->gain_est[k] = m->drop_est[k] = NAN;
+    m->gain[k] = m->gain_a[k] = m->drop[k] = m->gain_est[k] = m->drop_est[k] = m->meas[k] = NAN;
     if (!skim_combiner_chan_info(c, k, &info))
       continue;
     if (info.layer2) { nl2++; }
+    if (info.guard) { nguard++; }
+    if (info.meas) {
+      m->meas[k] = info.meas_gain_db;
+      ma[nm] = info.meas_gain_a_db;
+      mb[nm] = info.meas_snr_db[2] - info.meas_snr_db[1];
+      mab[nm] = info.meas_ab_db;
+      nm++;
+      if (info.meas_gain_db <= -0.5) { nlost++; }
+    }
     if (info.steered) {
       m->gain_est[k] = info.gain_est_db;
       if (!isnan(info.align)) {
@@ -128,7 +142,19 @@ void skim_phase_meter_refresh(SkimPhaseMeter *m, const SkimCombiner *c) {
 
   SkimPhaseSummary *o = &m->sum;
   o->layer2 = nl2;
+  o->guarded = nguard;
+  o->meas_n = nm;
+  o->meas_lost = nm ? (double)nlost / nm : NAN;
+  o->meas_a_db = quantile(ma, nm, 0.5);
+  o->meas_b_db = quantile(mb, nm, 0.5);
+  o->meas_ab_db = quantile(mab, nm, 0.5);
   guint n = 0;
+  for (guint k = 0; k < m->nchan; k++) {
+    if (!isnan(m->meas[k])) { m->scratch[n++] = m->meas[k]; }
+  }
+  o->meas_db = quantile(m->scratch, n, 0.5);
+  o->ref_ba_db = skim_combiner_ref_ba_db(c);
+  n = 0;
   for (guint k = 0; k < m->nchan; k++) {
     if (!isnan(m->gain[k])) { m->scratch[n++] = m->gain[k]; }
   }
@@ -164,8 +190,10 @@ void skim_phase_meter_refresh(SkimPhaseMeter *m, const SkimCombiner *c) {
   /* per group: the median drop (≥ 3 dB counts), |γ|², D_max */
   const guint ng = skim_combiner_groups(c);
   double *gd = g_new(double, ng), *coh = g_new(double, ng), *dmax = g_new(double, ng);
-  guint ngd = 0, nc = 0, groups_open = 0;
+  guint ngd = 0, nc = 0, groups_open = 0, nref = 0, ncorr = 0;
   for (guint g = 0; g < ng; g++) {
+    if (skim_combiner_group_ref_b(c, g)) { nref++; }
+    if (skim_combiner_group_corr(c, g)) { ncorr++; }
     guint k2 = 0;
     for (guint k = 0; k < m->nchan; k++) {
       if (skim_combiner_group_of(c, k) == g && !isnan(m->drop[k])) {
@@ -184,6 +212,8 @@ void skim_phase_meter_refresh(SkimPhaseMeter *m, const SkimCombiner *c) {
       nc++;
     }
   }
+  o->ref_b = ng ? (double)nref / ng : NAN;
+  o->corr = ng ? (double)ncorr / ng : NAN;
   o->drop_share = ngd ? (double)groups_open / ngd : NAN;
   o->coherence = quantile(coh, nc, 0.5);
   o->dmax_db = quantile(dmax, nc, 0.5);
@@ -210,6 +240,10 @@ double skim_phase_meter_gain_est(const SkimPhaseMeter *m, guint chan) {
 
 double skim_phase_meter_drop_est(const SkimPhaseMeter *m, guint chan) {
   return m && chan < m->nchan ? m->drop_est[chan] : NAN;
+}
+
+double skim_phase_meter_meas(const SkimPhaseMeter *m, guint chan) {
+  return m && chan < m->nchan ? m->meas[chan] : NAN;
 }
 
 double skim_phase_meter_snr(SkimPhaseMeter *m, SkimPhaseStream s, guint chan) {

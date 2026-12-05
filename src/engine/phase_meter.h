@@ -18,6 +18,13 @@
  *             own estimates (combiner.h gain_est_db, drop_est_db) — in modes
  *             A, B and Fixed what phasing WOULD give: the waterfall line and
  *             the history show it while the operator compares by ear.
+ *   meas      the combiner's measured gain (combiner.h meas_gain_db): the
+ *             output's SNR over the better antenna's on the samples the
+ *             channel's CW decoder called key-down and key-up — one set of
+ *             samples for A, B and the output, where the three meters each
+ *             keep their own floor, peak and history and part by dB on a
+ *             station that comes and goes. The number the page leads with
+ *             (Dan, 2026-12-05); CW stations only.
  * Per noise group: the coherence |γ|² and the deepest null it allows,
  * D_max = −10·log10(1 − |γ|²).
  * A band summary (the minute's statistics): medians of the above.
@@ -68,6 +75,19 @@ typedef struct {
                             * of stations count the spots (their channels'
                             * numbers), not this                            */
   guint  quiet;            /* channels counted for the drop                 */
+  /* measured on the decoders' marks and spaces (combiner.h meas_*): the
+   * medians over the stations measured — the output over the better
+   * antenna, over A alone, over B alone, and B over A */
+  double meas_db, meas_a_db, meas_b_db, meas_ab_db;
+  guint  meas_n;           /* stations measured                              */
+  double meas_lost;        /* share of them the output is 0.5 dB or more
+                            * under the better antenna for                  */
+  guint  guarded;          /* channels the measured guard holds on one antenna */
+  double ref_b;            /* share of the groups whose reference antenna is B */
+  double ref_ba_db;        /* the stations' power on B against A the
+                            * reference was learnt from (NAN: not yet)      */
+  double corr;             /* share of the groups whose noise AUTO takes as
+                            * one source (a null steered)                   */
 } SkimPhaseSummary;
 
 typedef struct _SkimPhaseMeter SkimPhaseMeter;
@@ -90,6 +110,7 @@ double skim_phase_meter_gain_a(const SkimPhaseMeter *m, guint chan);
 double skim_phase_meter_drop(const SkimPhaseMeter *m, guint chan);
 double skim_phase_meter_gain_est(const SkimPhaseMeter *m, guint chan);
 double skim_phase_meter_drop_est(const SkimPhaseMeter *m, guint chan);
+double skim_phase_meter_meas(const SkimPhaseMeter *m, guint chan);
 double skim_phase_meter_snr(SkimPhaseMeter *m, SkimPhaseStream s, guint chan);
 void   skim_phase_meter_summary(const SkimPhaseMeter *m, SkimPhaseSummary *out);
 

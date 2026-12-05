@@ -97,7 +97,8 @@ gboolean skim_hd_spotlog_save(SkimHdSpotLog *l, const char *path, GError **error
       g_ascii_formatd(gm, sizeof(gm), "%+.1f", s->phase_meter_db);
       g_string_append_printf(o, "\t%s/%s/%s/%s/%s/%s/%d", isnan(s->phase_db) ? "nan" : g, isnan(s->phase_a_db) ? "nan" : ga,
                              isnan(s->ab_db) ? "nan" : r, isnan(s->ab_deg) ? "nan" : d,
-                             isnan(s->share_a) ? "nan" : sa, isnan(s->ab_meter_db) ? "nan" : rm, s->held ? 1 : 0);
+                             isnan(s->share_a) ? "nan" : sa, isnan(s->ab_meter_db) ? "nan" : rm,
+                             s->held ? (s->meas ? 2 : 1) : 0);
       if (!isnan(s->phase_meter_db)) { g_string_append_printf(o, "/%s", gm); }   /* an 8th part */
     }
     if (s->msg[0]) {                           /* a 10th field: the message    */
@@ -177,7 +178,8 @@ guint skim_hd_spotlog_load(SkimHdSpotLog *l, const char *path, gint64 now) {
         if (g_strv_length(g) == 8) { s.phase_meter_db = num(g[7], &s.phase_meter_db) ? s.phase_meter_db : NAN; }
         if (g_strv_length(g) >= 7) {
           s.ab_meter_db = num(g[5], &s.ab_meter_db) ? s.ab_meter_db : NAN;
-          s.held = strcmp(g[6], "1") == 0;
+          s.meas = strcmp(g[6], "2") == 0;   /* held, and measured */
+          s.held = s.meas || strcmp(g[6], "1") == 0;
         } else {
           s.ab_meter_db = s.ab_db;
         }

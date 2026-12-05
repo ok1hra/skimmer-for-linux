@@ -323,12 +323,14 @@ void     skim_pipeline_phase_set(SkimPipeline *p, SkimPhaseMode mode,
  * The rows are one byte a channel (skim_phase_q8: 0.25 dB a step,
  * SKIM_PHASE_NONE = none), in frequency order from the lowest channel
  * (centre_hz + first_hz + i·spacing_hz):
- *   gain  the gain over the better antenna where a station is;
+ *   gain  the gain over the better antenna where a station is: measured
+ *         on the decoder's marks and spaces where a CW station is held
+ *         (skim_pipeline_phase_meas_row says which), else the combiner's
+ *         estimate of the weight applied;
  *   drop  the floor drop (the interference taken out) where none is;
  *   dmax  the deepest null the channel's group allows (its coherence).
- * In modes MVDR and MRC gain and drop are measured on the output; in
- * modes A and B they are the adaptive weight's estimates — what
- * phasing WOULD give (est = TRUE). */
+ * In modes A and B gain and drop are the adaptive weight's estimates —
+ * what phasing WOULD give (est = TRUE). */
 typedef struct {
   gboolean         phased;     /* FALSE: the band is not phased            */
   gboolean         b_missing;  /* the last block had no B: decoding A      */
@@ -339,6 +341,11 @@ typedef struct {
   guint            nchan;
   guint64          updates;
   SkimPhaseSummary sum;
+  double           enbw_hz;    /* a channel's noise bandwidth (the measured
+                                * SNRs of combiner.h are in it)             */
+  /* the one weight that takes the most out of the band's noise now
+   * (combiner.h skim_combiner_null_weight; null_coh < 0: none yet) */
+  double           null_gain_db, null_phase_deg, null_coh;
 } SkimPipelinePhase;
 
 /* Fills out (and, when rows are given, up to max bytes of each row; NULL =
@@ -354,6 +361,17 @@ gboolean skim_pipeline_phase_snapshot(SkimPipeline *p, SkimPipelinePhase *out,
  * channel's offset and the spacing out. */
 guint    skim_pipeline_phase_band_coef(SkimPipeline *p, float *ca, float *cb, guint max,
                                        double *first_hz, double *spacing_hz);
+/* … and those for the digital modes' decoders (combiner.h
+ * skim_combiner_digi_coef: never a station's weight). */
+guint    skim_pipeline_phase_digi_coef(SkimPipeline *p, float *ca, float *cb, guint max,
+                                       double *first_hz, double *spacing_hz);
+
+/* Any thread: the snapshot's fourth row — the gain MEASURED on the
+ * decoders' marks and spaces where a CW station is held (combiner.h
+ * meas_gain_db), SKIM_PHASE_NONE elsewhere; the gain row carries it too,
+ * with the combiner's estimate where nothing was measured. The count
+ * copied. */
+guint    skim_pipeline_phase_meas_row(SkimPipeline *p, gint8 *meas, guint max);
 
 /* Any thread: one channel's own hand-set weight (combiner.h
  * skim_combiner_set_manual), by frequency: the channel nearest hz takes

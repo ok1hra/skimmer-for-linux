@@ -307,7 +307,9 @@ struct _SkimHdWaterfall {
   char     **names;
   double    *centres;
   double    *rates;                    /* each band's IQ rate (its IP's)     */
-  WfBand    *band;
+  WfBand    *band;                     /* SKIM_WF_SRC_N a band: the band's own
+                                        * IQ, then a phased band's antenna A
+                                        * and antenna B (a viewer's source)  */
   GPtrArray *viewers;                  /* Viewer*                            */
   SkimWfViewCb view_cb;                /* what a signed-in visitor watches   */
   gpointer   view_user;
@@ -319,6 +321,7 @@ typedef struct {
   char                    *peer;
   char                    *visitor;   /* its sign-in token; NULL: free       */
   int                      band;      /* -1: none yet                        */
+  int                      src;       /* SKIM_WF_SRC_*: what of the band     */
   double                   lo, hi;
   guint                    width, rate, timer;
   guint64                  frame_seq; /* the band's frames taken             */
@@ -334,6 +337,10 @@ typedef struct {
   guint32                  aseq;
   guint32                  ats;        /* the audio's next timestamp: on across retunings */
 } Viewer;
+
+static WfBand *wb(SkimHdWaterfall *w, int band, int src) {
+  return &w->band[band * SKIM_WF_SRC_N + src];
+}
 
 static void frame_cb(const float *power, guint n, gpointer user) {
   WfBand *b = user;                                   /* under b->lock      */
@@ -353,23 +360,31 @@ static void frame_cb(const float *power, guint n, gpointer user) {
   b->hacc_n = 0;
 }
 
-void skim_hd_waterfall_push(SkimHdWaterfall *w, guint bi, const float *iq, guint n,
-                            double rate, double centre) {
+void skim_hd_waterfall_push3(SkimHdWaterfall *w, guint bi, const float *iq, const float *a,
+                             const float *ib, guint n, double rate, double centre) {
   (void)rate;
   if (!w || bi >= w->nb) { return; }
-  WfBand *b = &w->band[bi];
-  if (!g_atomic_int_get(&b->nsubs)) { return; }       /* nobody watches     */
-  g_mutex_lock(&b->lock);
-  if (b->an) {
-    b->centre = centre;
-    skim_wf_analyser_feed(b->an, iq, n, frame_cb, b);
+  const float *const in[SKIM_WF_SRC_N] = { iq, a ? a : iq, ib ? ib : iq };
+  for (int s = 0; s < SKIM_WF_SRC_N; s++) {
+    WfBand *b = wb(w, (int)bi, s);
+    if (!in[s] || !g_atomic_int_get(&b->nsubs)) { continue; }   /* nobody watches it */
+    g_mutex_lock(&b->lock);
+    if (b->an) {
+      b->centre = centre;
+      skim_wf_analyser_feed(b->an, in[s], n, frame_cb, b);
+    }
+    for (guint k = 0; b->audio && k < b->audio->len; k++) { audio_feed(b->audio->pdata[k], in[s], n); }
+    g_mutex_unlock(&b->lock);
   }
-  for (guint k = 0; b->audio && k < b->audio->len; k++) { audio_feed(b->audio->pdata[k], iq, n); }
-  g_mutex_unlock(&b->lock);
+}
+
+void skim_hd_waterfall_push(SkimHdWaterfall *w, guint bi, const float *iq, guint n,
+                            double rate, double centre) {
+  skim_hd_waterfall_push3(w, bi, iq, NULL, NULL, n, rate, centre);
 }
 
 static void attach(Viewer *v, int bi) {
-  WfBand *b = &v->w->band[bi];
+  WfBand *b = wb(v->w, bi, v->src);
   g_mutex_lock(&b->lock);
   if (!b->an) {
     b->n = skim_hd_wf_fft_size(v->w->rates[bi]);
@@ -397,7 +412,7 @@ static guint listeners(SkimHdWaterfall *w);
 static void audio_stop(Viewer *v) {
   if (v->audio_timer) { g_source_remove(v->audio_timer); v->audio_timer = 0; }
   if (!v->au) { return; }
-  WfBand *b = &v->w->band[v->band];
+  WfBand *b = wb(v->w, v->band, v->src);
   g_mutex_lock(&b->lock);
   g_ptr_array_remove(b->audio, v->au);
   g_mutex_unlock(&b->lock);
@@ -413,7 +428,7 @@ static void audio_stop(Viewer *v) {
 static gboolean audio_tick(gpointer user) {
   Viewer *v = user;
   if (!v->au) { return G_SOURCE_CONTINUE; }
-  WfBand *b = &v->w->band[v->band];
+  WfBand *b = wb(v->w, v->band, v->src);
   g_mutex_lock(&b->lock);
   guint32 ts = 0;
   GByteArray *pcm = pcm_take(v->au, &ts);
@@ -453,7 +468,7 @@ static void audio_start(Viewer *v) {
     soup_websocket_connection_send_text(v->c, "{\"type\":\"audio\",\"error\":\"too many listeners — try again later\"}");
     return;
   }
-  WfBand *b = &v->w->band[v->band];
+  WfBand *b = wb(v->w, v->band, v->src);
   v->au = audio_new_mode(v->w->rates[v->band], v->af - v->w->centres[v->band], v->bw, v->amode,
                          v->pitch > 0 ? v->pitch : SKIM_WF_AUDIO_BFO);
   v->au->ts = v->ats;                                 /* the count goes on */
@@ -467,7 +482,7 @@ static void audio_start(Viewer *v) {
 static void detach(Viewer *v) {
   if (v->band < 0) { return; }
   audio_stop(v);
-  WfBand *b = &v->w->band[v->band];
+  WfBand *b = wb(v->w, v->band, v->src);
   g_mutex_lock(&b->lock);
   if (g_atomic_int_dec_and_test(&b->nsubs)) {         /* the last one: stop */
     g_clear_pointer(&b->an, skim_wf_analyser_free);
@@ -486,7 +501,7 @@ static gboolean viewer_tick(gpointer user) {
   if (v->band < 0 || !v->width) { return G_SOURCE_CONTINUE; }
   const guint32 window = MAX(4u, v->rate * 2);
   if (v->row_seq - v->acked >= window) { return G_SOURCE_CONTINUE; }   /* slow link */
-  WfBand *b = &v->w->band[v->band];
+  WfBand *b = wb(v->w, v->band, v->src);
   g_mutex_lock(&b->lock);
   const guint64 have = b->an ? b->seq - v->frame_seq : 0;
   if (!have) {
@@ -532,7 +547,7 @@ static gboolean viewer_tick(gpointer user) {
  * u32 count, f64 lo, f64 hi, then count × (f64 unix time, w bytes). */
 static void send_history(Viewer *v, guint rows) {
   if (v->band < 0 || !v->width || !rows) { return; }
-  WfBand *b = &v->w->band[v->band];
+  WfBand *b = wb(v->w, v->band, v->src);
   g_mutex_lock(&b->lock);
   if (!b->hist || !b->hist_seq) { g_mutex_unlock(&b->lock); return; }
   /* the time the viewer's rows cover, in history rows */
@@ -603,13 +618,32 @@ static void on_message(SoupWebsocketConnection *c, gint type, GBytes *message, g
   const char *sb = g_hash_table_lookup(f, "band"), *sl = g_hash_table_lookup(f, "lo");
   const char *sh = g_hash_table_lookup(f, "hi"), *sw = g_hash_table_lookup(f, "w");
   const char *sr = g_hash_table_lookup(f, "rate");
-  if (sb) {
-    const gint64 bi = g_ascii_strtoll(sb, NULL, 10);
-    if (bi >= 0 && bi < (gint64)v->w->nb && bi != v->band) {
-      detach(v);
-      attach(v, (int)bi);
+  /* src=s|a|b: what of a phased band this viewer sees and hears — the
+   * combination as it is decoded, antenna A alone, antenna B alone (only
+   * its own picture and sound; a band that is not phased has one). The
+   * audio goes on at the same tuning; the page keeps its picture and is
+   * told where the new source's rows begin. */
+  const char *ss = g_hash_table_lookup(f, "src");
+  const int src = !ss ? v->src : strcmp(ss, "a") == 0 ? SKIM_WF_SRC_A
+                : strcmp(ss, "b") == 0 ? SKIM_WF_SRC_B : SKIM_WF_SRC_SUM;
+  gint64 bi = sb ? g_ascii_strtoll(sb, NULL, 10) : v->band;
+  if (bi < 0 || bi >= (gint64)v->w->nb) { bi = v->band; }
+  if (bi >= 0 && (bi != v->band || src != v->src)) {
+    const gboolean listening = v->au != NULL && bi == v->band;
+    const gboolean other = bi != v->band;
+    detach(v);
+    v->src = src;
+    attach(v, (int)bi);
+    if (listening) { audio_start(v); }
+    if (other) {
       g_message("waterfall: %s watches %s", v->peer, v->w->names[bi]);
     }
+    static const char *const SRC[SKIM_WF_SRC_N] = { "s", "a", "b" };
+    char *m = g_strdup_printf("{\"type\":\"src\",\"band\":%d,\"src\":\"%s\"}", (int)bi, SRC[v->src]);
+    soup_websocket_connection_send_text(v->c, m);
+    g_free(m);
+  } else {
+    v->src = src;
   }
   if (sl && sh) {
     const double lo = g_ascii_strtod(sl, NULL), hi = g_ascii_strtod(sh, NULL);
@@ -741,13 +775,13 @@ SkimHdWaterfall *skim_hd_waterfall_new(guint nb, const char *const *names,
   w->names = g_new0(char *, nb + 1);
   w->centres = g_new(double, nb);
   w->rates = g_new(double, nb);
-  w->band = g_new0(WfBand, nb);
+  w->band = g_new0(WfBand, (gsize)nb * SKIM_WF_SRC_N);
   for (guint i = 0; i < nb; i++) {
     w->names[i] = g_strdup(names[i]);
     w->centres[i] = centres[i];
     w->rates[i] = rates[i];
-    g_mutex_init(&w->band[i].lock);
   }
+  for (guint i = 0; i < nb * SKIM_WF_SRC_N; i++) { g_mutex_init(&w->band[i].lock); }
   w->viewers = g_ptr_array_new_with_free_func((GDestroyNotify)viewer_free);
   return w;
 }
@@ -755,7 +789,7 @@ SkimHdWaterfall *skim_hd_waterfall_new(guint nb, const char *const *names,
 void skim_hd_waterfall_free(SkimHdWaterfall *w) {
   if (!w) { return; }
   g_ptr_array_unref(w->viewers);
-  for (guint i = 0; i < w->nb; i++) {
+  for (guint i = 0; i < w->nb * SKIM_WF_SRC_N; i++) {
     skim_wf_analyser_free(w->band[i].an);
     g_free(w->band[i].ring);
     g_free(w->band[i].hist);
@@ -773,5 +807,14 @@ void skim_hd_waterfall_free(SkimHdWaterfall *w) {
 
 /* Does anybody watch band b now? */
 gboolean skim_hd_waterfall_watched(SkimHdWaterfall *w, guint b) {
-  return w && b < w->nb && g_atomic_int_get(&w->band[b].nsubs) > 0;
+  return skim_hd_waterfall_wants(w, b) != 0;
+}
+
+guint skim_hd_waterfall_wants(SkimHdWaterfall *w, guint b) {
+  guint m = 0;
+  if (!w || b >= w->nb) { return 0; }
+  for (int s = 0; s < SKIM_WF_SRC_N; s++) {
+    if (g_atomic_int_get(&wb(w, (int)b, s)->nsubs) > 0) { m |= 1u << s; }
+  }
+  return m;
 }
