@@ -149,6 +149,15 @@ static const char DEFAULT_CONFIG[] =
   "# users in all, each for max_min minutes (0 = no limit) — busy_min while\n"
   "# all are taken and someone waits (the oldest goes first). 0 = no limit\n"
   "per_ip=1\nusers=20\nmax_min=0\nbusy_min=5\n"
+  "\n[link]\n# the page in a browser and another web application in the same browser\n"
+  "# exchange messages (window.postMessage, docs/LINK.md): the spots and the\n"
+  "# spot clicked go out, a frequency to show comes in. origins = the\n"
+  "# applications that may (each as the browser's address bar has it,\n"
+  "# https://log.example.org or http://192.168.1.20:8080, separated by spaces;\n"
+  "# * = any page — the spots then go to whatever page asks). app = an\n"
+  "# application's address the page's header opens in its own window. Nothing\n"
+  "# set: off.\n"
+  "#origins=\n#app=\n"
   "\n[cpu]\n# the CPU's turbo (on / off) and its top frequency (max_mhz; 0 = the CPU's\n"
   "# own) — set at each start, left so; empty = left as they are. A hot PC\n"
   "# decodes as well a little slower. The switches are root's: once, as root,\n"
@@ -282,6 +291,8 @@ void skim_hd_config_clear(SkimHdConfig *cfg) {
   g_free(cfg->feed_gate_mode);
   g_free(cfg->feed_address);
   g_free(cfg->page_banner_text);
+  g_strfreev(cfg->link_origins);
+  g_free(cfg->link_app);
   g_strfreev(cfg->settings_from);
   g_strfreev(cfg->visitors_free);
   g_strfreev(cfg->peers);
@@ -1119,6 +1130,56 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
   } else {
     g_free(addr);
   }
+  /* [link] (docs/LINK.md): the origins the page's link answers, the
+   * application it offers to open */
+  char *lapp = g_key_file_get_string(kf, "link", "app", NULL);
+  if (lapp && g_strstrip(lapp)[0]) {
+    char *o = strlen(lapp) <= 200 ? skim_hd_config_origin(lapp, TRUE) : NULL;
+    gboolean ok = o != NULL;
+    for (const char *x = lapp; ok && *x; x++) { ok = g_ascii_isgraph(*x) && !strchr("\"'<>\\`", *x); }
+    g_free(o);
+    if (!ok) {
+      g_free(lapp);
+      return bad(error, path, "[link] app: an http:// or https:// address (no spaces or quotes, 200 "
+                 "characters at most)");
+    }
+    h->link_app = lapp;
+  } else {
+    g_free(lapp);
+  }
+  char *lor = g_key_file_get_string(kf, "link", "origins", NULL);
+  if (lor && g_strstrip(lor)[0]) {
+    char **each = g_strsplit_set(lor, " ,;\t", -1);
+    GPtrArray *list = g_ptr_array_new_with_free_func(g_free);
+    for (char **e = each; *e; e++) {
+      if (!**e) { continue; }
+      char *o = strcmp(*e, "*") == 0 ? g_strdup("*") : skim_hd_config_origin(*e, FALSE);
+      if (!o || list->len >= 32) {
+        if (o) {
+          bad(error, path, "[link] origins: 32 at most");
+        } else {
+          bad(error, path, "[link] origins \"%s\": an application's origin as the browser's address bar has "
+              "it — http://host or https://host:port, nothing after it — or *", *e);
+        }
+        g_free(o);
+        g_ptr_array_unref(list);
+        g_strfreev(each);
+        g_free(lor);
+        return FALSE;
+      }
+      gboolean dup = FALSE;
+      for (guint i = 0; i < list->len && !dup; i++) { dup = strcmp(g_ptr_array_index(list, i), o) == 0; }
+      if (dup) { g_free(o); } else { g_ptr_array_add(list, o); }
+    }
+    g_strfreev(each);
+    if (list->len) {
+      g_ptr_array_add(list, NULL);
+      h->link_origins = (char **)g_ptr_array_free(list, FALSE);
+    } else {
+      g_ptr_array_unref(list);
+    }
+  }
+  g_free(lor);
   /* [page] banner_text: the words over the page's picture (Dan, 2026-11-30)
    * — for everyone, the sign-in too; text, 600 characters at most, lines
    * kept, no other control characters (the page shows it as text) */
@@ -2215,7 +2276,7 @@ const char *const SKIM_HD_EDITABLE[] = {
   "decode.engine_threads",
   "decode.rtty_engine", "decode.rtty_deep_hop", "decode.rtty_extractor",
   "decode.extractor",
-  "feed.call", "feed.port", "feed.rtty", "feed.address", "page.banner_text",
+  "feed.call", "feed.port", "feed.rtty", "feed.address", "page.banner_text", "link.origins", "link.app",
   "feed.telnet", "feed.rbn", "feed.pskreporter", "feed.wsprnet", "feed.archive",
   "rbn.enabled", "rbn.port", "rbn.delay_s",
   "peers.enabled", "peers.hosts", "hub.enabled", "hub.name", "hub.port", "station.locator",
@@ -2260,6 +2321,32 @@ static gboolean editable(const char *key) {
     if (strcmp(*k, key) == 0) { return TRUE; }
   }
   return FALSE;
+}
+
+char *skim_hd_config_origin(const char *text, gboolean with_path) {
+  if (!text || !g_str_is_ascii(text)) { return NULL; }
+  GUri *u = g_uri_parse(text, G_URI_FLAGS_NONE, NULL);
+  if (!u) { return NULL; }
+  const char *sch = g_uri_get_scheme(u), *host = g_uri_get_host(u), *p = g_uri_get_path(u);
+  const gboolean http = sch && strcmp(sch, "http") == 0, https = sch && strcmp(sch, "https") == 0;
+  gboolean ok = (http || https) && host && host[0] && !g_uri_get_userinfo(u);
+  for (const char *x = host; ok && *x; x++) { ok = g_ascii_isalnum(*x) || strchr(".-:_", *x) != NULL; }
+  if (ok && !with_path) {
+    ok = (!p || !p[0] || strcmp(p, "/") == 0) && !g_uri_get_query(u) && !g_uri_get_fragment(u);
+  }
+  char *out = NULL;
+  if (ok) {
+    char *lh = g_ascii_strdown(host, -1);
+    const gboolean v6 = strchr(lh, ':') != NULL;
+    const int port = g_uri_get_port(u);
+    GString *o = g_string_new(NULL);
+    g_string_append_printf(o, "%s://%s%s%s", sch, v6 ? "[" : "", lh, v6 ? "]" : "");
+    if (port > 0 && port != (http ? 80 : 443)) { g_string_append_printf(o, ":%d", port); }
+    out = g_string_free(o, FALSE);
+    g_free(lh);
+  }
+  g_uri_unref(u);
+  return out;
 }
 
 char *skim_hd_config_apply_form(const char *text, gsize len, GHashTable *form,

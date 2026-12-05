@@ -411,7 +411,7 @@ const Dxc = (() => {
       c === 'ab' ? `<th class="c-ab" title="how the two antennas hear the station: the bar from the middle — left ${esc(antA())} (A) stronger, right ${esc(antB())} (B) stronger, ±12 dB to the end; the triangle — its phase on B against A (up = in phase, down = opposite, turned right = B ahead); a phased band's spots only">${n}</th>` :
       `<th data-c="${c}" class="c-${c}"><span>${n}</span><button type="button" class="fbtn${active[c] && active[c]() ? ' on' : ''}" title="filter">▾</button></th>`).join('')}</tr>`;
     el.querySelector('tbody').innerHTML = shown.length ? shown.map((s) =>
-      `<tr data-call="${esc(s.call)}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}${watched(s.call) ? ' watch' : ''}${s.nocq ? ' nocq' : ''}">${cells(s)}</tr>`).join('')
+      `<tr data-call="${esc(s.call)}" data-khz="${s.khz}" data-mode="${esc(s.mode)}" data-band="${esc(s.band || '')}" class="${s.age > 900 ? 'old' : ''}${s.call === marked ? ' hi' : ''}${watched(s.call) ? ' watch' : ''}${s.nocq ? ' nocq' : ''}">${cells(s)}</tr>`).join('')
       : `<tr class="dxc-none"><td colspan="${vis.length}" class="mut">${rows.length
         ? `no spots pass the filters — ${rows.length} left out <button type="button" class="small dxc-clearall" title="every filter off: the modes, the bands, the continents, the age and the columns' own — the page shows everything again">clear all</button>`
         : 'no spots in the last half hour'}</td></tr>`;
@@ -437,6 +437,13 @@ const Dxc = (() => {
         <label class="dxc-nocq small" title="CW stations heard NOT calling CQ — callers and stations in a QSO, marked ·DE: shown on this page and kept in the archive, never sent to the telnet feed, the RBN or PSK Reporter"><input type="checkbox" class="dxc-nocq-in"> not calling CQ</label>
       </div>
       <div class="wrap"><table class="dxc"><thead></thead><tbody></tbody></table></div>`;
+    // the row picked — marked, or its speaker: the link tells the application
+    // open beside this page (link.js)
+    const picked = (tr) => {
+      if (!tr || !tr.dataset.call || !(Number(tr.dataset.khz) > 0)) return;
+      window.dispatchEvent(new CustomEvent('sk-spot', { detail: { call: tr.dataset.call, hz: Number(tr.dataset.khz) * 1000,
+        mode: tr.dataset.mode || '', band: tr.dataset.band || '' } }));
+    };
     el.querySelector('thead').addEventListener('click', (e) => {
       const b = e.target.closest('.fbtn');
       if (!b) return;
@@ -453,12 +460,14 @@ const Dxc = (() => {
       const play = e.target.closest('.dxc-play');
       if (play) {                                      // to the waterfall (app.js), still in the click
         window.dispatchEvent(new CustomEvent('sk-listen', { detail: { band: play.dataset.band, hz: Number(play.dataset.khz) * 1000, mode: play.dataset.mode } }));
+        picked(play.closest('tr'));
         return;
       }
       if (e.target.closest('.dxc-clearall')) { clear(); return; }
       const tr = e.target.closest('tr[data-call]');
       if (!tr) return;
       marked = marked === tr.dataset.call ? '' : tr.dataset.call;
+      if (marked) picked(tr);
       draw();
     });
     el.querySelector('.dxc-clear').addEventListener('click', clearOwn);

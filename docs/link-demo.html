@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IonoSpotter link — demo application</title>
+<style>
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 1.2em; color: #1d2330; background: #f5f6f8; }
+  h1 { font-size: 1.15em; margin: 0 0 .4em; }
+  input, button { font: inherit; padding: .25em .5em; }
+  input[type=text] { width: 22em; }
+  .row { margin: .5em 0; display: flex; gap: .5em; flex-wrap: wrap; align-items: center; }
+  #state { font-weight: 600; }
+  table { border-collapse: collapse; margin-top: .6em; background: #fff; }
+  th, td { padding: .15em .6em; border-bottom: 1px solid #dde; text-align: left; white-space: nowrap; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.click td { background: #fff3c4; }
+  #log { font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; background: #fff; padding: .5em; max-height: 12em; overflow: auto; }
+  iframe { display: none; }
+</style>
+</head>
+<body>
+<h1>IonoSpotter link — demo application</h1>
+<p>A web application of another origin that takes an IonoSpotter's spots in the browser
+  (<code>docs/LINK.md</code>). Serve this file from any web server (not opened as a file: a
+  <code>file://</code> page has no origin to list), put that server's origin into the spotter's
+  Settings → Spots out → Link, then:</p>
+<div class="row">
+  <label>The spotter's page <input type="text" id="base" placeholder="http://192.168.1.10:8073/"></label>
+  <button id="frame">Link through a frame (the bridge)</button>
+  <button id="open">Open the spotter's page, linked</button>
+  <button id="bye" disabled>Unlink</button>
+</div>
+<div class="row"><span id="state">not linked</span> <span id="who"></span></div>
+<div class="row">
+  <label>Show on the spotter's waterfall <input type="text" id="hz" placeholder="7012300" style="width: 8em"> Hz</label>
+  <button id="tune" disabled>Show</button> <span id="tuned"></span>
+</div>
+<table><thead><tr><th>UTC</th><th>call</th><th>kHz</th><th>mode</th><th>dB</th><th>speed</th><th>message</th></tr></thead><tbody id="spots"></tbody></table>
+<h1 style="margin-top: 1em">Messages</h1>
+<div id="log"></div>
+<iframe id="bridge" title="IonoSpotter's bridge"></iframe>
+<script>
+'use strict';
+// ---- the whole client: about forty lines ---------------------------------------------
+const $ = (id) => document.getElementById(id);
+let peer = null, peerOrigin = '', expect = '', expectWin = null;
+const log = (dir, m) => { const el = $('log'); el.textContent += `${dir} ${JSON.stringify(m).slice(0, 300)}\n`; el.scrollTop = el.scrollHeight; };
+const send = (m) => { if (!peer) return; const msg = { ionospotter: 1, ...m }; peer.postMessage(msg, peerOrigin); log('→', msg); };
+
+window.addEventListener('message', (ev) => {
+  const m = ev.data;
+  if (!m || typeof m !== 'object' || m.ionospotter !== 1) return;
+  // only the spotter this page turned to: the origin typed in, or — opened
+  // by a spotter's page — the window that opened this one
+  const fromOpener = !expect && window.opener && ev.source === window.opener;
+  if (!fromOpener && (ev.origin !== expect || (expectWin && ev.source !== expectWin))) return;
+  log('←', m.type === 'spots' ? { ...m, spots: `${m.spots.length} spots` } : m);
+  if (m.type === 'ready') {                            // the link is there: say hello
+    peer = ev.source;
+    peerOrigin = ev.origin;
+    send({ type: 'hello', app: 'link demo', want: ['spots', 'click'], minutes: 15 });
+  } else if (m.type === 'hello') {
+    $('state').textContent = `linked with ${m.spotter.call || 'a spotter'} (${m.role}), IonoSpotter ${m.version}`;
+    $('who').textContent = `${m.bands.map((b) => b.band).join(' ')} — sends ${m.send.join(', ')}${m.accept.length ? `; takes ${m.accept.join(', ')}` : ''}`;
+    $('bye').disabled = false;
+    $('tune').disabled = !m.accept.includes('tune');
+  } else if (m.type === 'spots') {
+    for (const s of m.spots) row(s, false);
+  } else if (m.type === 'click') {
+    row({ ...m, t: Date.now() / 1000 }, true);
+  } else if (m.type === 'tuned') {
+    $('tuned').textContent = m.ok ? `shown: ${m.hz} Hz` : `not shown: ${m.why}`;
+  } else if (m.type === 'error') {
+    $('state').textContent = `linked, but no spots: ${m.error} ${m.text || ''}`;
+  }
+});
+// ---- the page around it ------------------------------------------------------------------
+function row(s, click) {
+  const tr = document.createElement('tr');
+  if (click) tr.className = 'click';
+  const cells = [new Date(s.t * 1000).toISOString().slice(11, 19), s.call, (s.hz / 1000).toFixed(1), s.mode,
+                 s.snr_db ?? '', s.speed ?? '', click ? 'picked on the spotter\'s page' : s.msg || (s.cq === false ? 'not calling CQ' : '')];
+  cells.forEach((c, i) => { const td = document.createElement('td'); td.textContent = c; if (i === 2 || i === 4 || i === 5) td.className = 'n'; tr.appendChild(td); });
+  const tb = $('spots');
+  tb.insertBefore(tr, tb.firstChild);
+  while (tb.children.length > 60) tb.removeChild(tb.lastChild);
+}
+function turnTo() {
+  let u;
+  try { u = new URL($('base').value.trim()); } catch (e) { $('state').textContent = 'the spotter\'s address first, as its page has it'; return null; }
+  try { localStorage.setItem('linkdemo', u.href); } catch (e) { /* private */ }
+  expect = u.origin;
+  peer = null;
+  $('state').textContent = `waiting for ${u.origin} …`;
+  return u;
+}
+$('frame').addEventListener('click', () => {
+  const u = turnTo();
+  if (!u) return;
+  expectWin = $('bridge').contentWindow;
+  $('bridge').src = new URL('link.html', u.href.endsWith('/') ? u.href : `${u.href}/`).href;
+});
+$('open').addEventListener('click', () => {
+  const u = turnTo();
+  if (u) expectWin = window.open(u.href, 'ionospotter');
+});
+$('bye').addEventListener('click', () => {
+  send({ type: 'bye' });
+  peer = null;
+  $('bridge').removeAttribute('src');
+  $('state').textContent = 'not linked';
+  $('bye').disabled = $('tune').disabled = true;
+});
+$('tune').addEventListener('click', () => send({ type: 'tune', hz: Number($('hz').value), mode: 'CW' }));
+try { $('base').value = localStorage.getItem('linkdemo') || ''; } catch (e) { /* private */ }
+if (window.opener) $('state').textContent = 'opened by another page: waiting for its "ready" …';
+</script>
+</body>
+</html>

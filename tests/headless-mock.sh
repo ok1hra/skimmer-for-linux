@@ -57,6 +57,9 @@ http_port=$HTTP
 enabled=true
 [js8]
 enabled=true
+[link]
+origins=https://log.example.org HTTP://192.168.1.20:8080/
+app=http://app.example.net:8073/log/index.html
 EOF
 
 # the pinned DeepCW model, if this machine has one: the mirror for the
@@ -127,6 +130,20 @@ check "the RTTY CQ is spotted too, 40m only, at centre - 10 kHz, 45 BPS" $?
 echo "  feed: ${sett:-no SETT answer}"
 [[ $sett == "SETT: vlNormal 7000.0-7091.0,14000.0-14091.0" ]]
 check "SKIMMER/SETT: both bands, 91/96 of the rate around each centre, ascending" $?
+
+# ---- the link (docs/LINK.md): whom it answers, and the one page they may frame ----------
+LK=http://127.0.0.1:$HTTP
+lk=$(curl -s "$LK/api/link")
+echo "  link: $lk"
+[[ $lk == '{"origins":["https://log.example.org","http://192.168.1.20:8080","http://app.example.net:8073"],"app":"http://app.example.net:8073/log/index.html"}' ]]
+check "link: /api/link names the origins as a browser writes them, the application's own among them" $?
+hb=$(curl -s -D - -o /dev/null "$LK/link.html" | tr -d '\r')
+hp=$(curl -s -D - -o /dev/null "$LK/" | tr -d '\r')
+[[ $hb == *"frame-ancestors https://log.example.org http://192.168.1.20:8080 http://app.example.net:8073;"* && $hb != *X-Frame-Options* &&
+   $hp == *"frame-ancestors 'none';"* && $hp == *"X-Frame-Options: DENY"* ]]
+check "link: the bridge (link.html) may be framed by those applications alone; the page itself by nobody" $?
+[[ $(curl -s "$LK/link.js" | grep -c 'const IonoLink') == 1 && $(curl -s "$LK/link.html" | grep -c 'data-link="bridge"') == 1 ]]
+check "link: link.js and the bridge are served" $?
 
 # ---- the manager: an address in settings_from AND the password (manager.c) -------------
 M=http://127.0.0.1:$HTTP

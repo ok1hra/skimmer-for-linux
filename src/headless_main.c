@@ -5501,6 +5501,21 @@ int main(int argc, char **argv) {
       g_mkdir_with_parents(bdir, 0700);
       skim_hd_web_set_banner(web, bdir, c->page_banner_text);
       g_free(bdir);
+      /* the link ([link], docs/LINK.md): the origins it answers — the
+       * application the page opens is one of them */
+      if (c->link_origins || c->link_app) {
+        GPtrArray *lo = g_ptr_array_new_with_free_func(g_free);
+        for (char **o = c->link_origins; o && *o; o++) { g_ptr_array_add(lo, g_strdup(*o)); }
+        char *ao = c->link_app ? skim_hd_config_origin(c->link_app, TRUE) : NULL;
+        gboolean have = ao == NULL;
+        for (guint i = 0; i < lo->len && !have; i++) { have = strcmp(g_ptr_array_index(lo, i), ao) == 0; }
+        if (!have) { g_ptr_array_add(lo, ao); } else { g_free(ao); }
+        g_message("link: the page answers %u web application%s in the browser%s%s", lo->len,
+                  lo->len == 1 ? "" : "s", c->link_app ? ", opens " : "", c->link_app ? c->link_app : "");
+        g_ptr_array_add(lo, NULL);
+        skim_hd_web_set_link(web, (const char *const *)lo->pdata, c->link_app);
+        g_ptr_array_unref(lo);
+      }
     }
   }
 

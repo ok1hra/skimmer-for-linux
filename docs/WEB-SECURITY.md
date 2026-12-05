@@ -133,7 +133,17 @@ a few pixels, and neither the page nor its data say the subsquare.
 Each answer carries a Content-Security-Policy (the page's own scripts,
 styles, fonts; sockets to the `Host` asked for only; no framing),
 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
-`Referrer-Policy: no-referrer`. The waterfall's WebSocket refuses a page
+`Referrer-Policy: no-referrer`. One answer may be framed, by the pages named
+and no other: `link.html`, the bridge of the link to another web application
+(`[link] origins`, off by default — [LINK.md](LINK.md)); it goes out with
+`frame-ancestors <those origins>` and without `X-Frame-Options`, which knows
+no list. The bridge has no settings and no sign-in on it, and it hands a
+listed page only what the spotter's own page would show that browser: its
+requests are the spotter's ordinary `/api/spots` and `status.json`, with the
+sign-in, the seats and the cuts of this page. `GET /api/link` (the listed
+origins, the application to open) is for everyone — the bridge's header says
+the same. With `origins = *` any page a visitor has open can frame the
+bridge and read that browser's spots; the page itself stays unframable. The waterfall's WebSocket refuses a page
 from another origin. At most 8 waterfall viewers and 4 listeners at once,
 3 sockets from one address outside free_from.
 

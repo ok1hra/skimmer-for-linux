@@ -34,6 +34,7 @@
 <script src="neteq/iqplayer.js" defer></script>
 <script src="waterfall.js" defer></script>
 <script src="tour.js" defer></script>
+<script src="link.js" defer></script>
 </head>
 <body>
 <header>
@@ -47,6 +48,7 @@
     <button type="button" id="banner-open" class="banner-open" hidden title="unfold the page's top: its picture and its words" aria-label="unfold the picture"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6"
       fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <a id="feed-address" class="feed-address" hidden title="the spot feed: connect with telnet"></a>
+    <a id="link-app" class="feed-address" href="#" hidden title="the web application linked with this page (Settings → Spots out → Link): it opens in its own window and gets this page's spots and the spot you pick here"></a>
     <span id="visitor" class="visitor" hidden></span>
   </div>
   <div class="strip">
@@ -697,6 +699,25 @@
             <label>Port <input name="feed.port" inputmode="numeric" placeholder="7300">
               <small>The port loggers and cluster clients connect to for the spots; 0 = off. The address shown to visitors
               is Station → Telnet address.</small></label>
+          </fieldset>
+          <fieldset>
+            <legend>Link to another web application</legend>
+            <label>Applications that may link <input name="link.origins" placeholder="https://log.example.org http://192.168.1.20:8080" spellcheck="false" autocomplete="off" autocapitalize="off">
+              <small>Each application's origin as the browser's address bar has it — <code>https://host</code> or
+              <code>http://host:port</code>, nothing after it — separated by spaces. <code>*</code> = any page: the
+              spots then go to whatever page asks for them. Empty and nothing below: the link is off.</small></label>
+            <label>Application to open <input name="link.app" placeholder="https://log.example.org/" spellcheck="false" autocomplete="off" autocapitalize="off">
+              <small>Its whole address: the page's header then carries a link that opens it in a window of its own,
+              linked with this page. It may link without being listed above.</small></label>
+            <small class="note-s">A logger, a rig control or any other web application open in the same browser as
+              this page gets the spots from it, and the spot you pick in the DX cluster — and may ask this page to show
+              a frequency on the waterfall. Nothing goes through the servers: the two pages talk to each other in the
+              browser (<code>window.postMessage</code>), and only the applications named here are answered. Two ways:
+              the application opens this page or this page opens the application (spots, the spot picked, a frequency
+              to show), or the application puts <code>link.html</code> of this spotter into a frame of its own (the
+              spots alone, this page need not be open). What an application sends and gets:
+              <code>docs/LINK.md</code>, with a page to try it (<code>docs/link-demo.html</code>).
+              <span id="link-state" class="mut"></span></small>
           </fieldset>
           <fieldset>
             <legend>Reverse Beacon Network</legend>

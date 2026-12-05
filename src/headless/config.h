@@ -328,6 +328,14 @@ typedef struct {
                                        * URL); NULL = none                   */
   char            *page_banner_text;  /* [page] banner_text: over the page's
                                        * picture, for everyone; NULL = none   */
+  /* [link] (docs/LINK.md): the page in a browser and another web
+   * application there exchange messages (window.postMessage) — spots out,
+   * a frequency in. origins: the applications' origins, each
+   * "scheme://host[:port]" as a browser writes it, or "*" (any); app: an
+   * application's address the page offers to open (its origin counts as
+   * listed). Both NULL: the link is off. */
+  char           **link_origins;
+  char            *link_app;
   /* where each mode goes ([feed] telnet, rbn, pskreporter, wsprnet,
    * archive — Settings → Feed, the matrix): SKIM_HD_R_* bits a destination,
    * as wanted (an upload without [feed] call and [station] locator stays
@@ -555,6 +563,13 @@ void skim_hd_config_set_known(gboolean (*known)(const char *call));
 
 /* Does the call pass [filter]? (TRUE without one.) Thread-safe. */
 gboolean skim_hd_config_call_pass(const SkimHdConfig *cfg, const char *call);
+
+/* A web application's origin as a browser writes it (event.origin):
+ * "http://host", "https://host:8443", "http://[::1]:8080" — lower case, the
+ * scheme's own port left out. `text` may carry a path (an address pasted
+ * from the browser's bar) only when with_path; NULL: not an http(s)
+ * address, or a path where none may be. Yours to free. */
+char *skim_hd_config_origin(const char *text, gboolean with_path);
 
 /* Sunrise and sunset at the station on the UTC day of unix time t (minutes
  * of the UTC day, schedule.h); FALSE (and 360/1080) without a locator. */

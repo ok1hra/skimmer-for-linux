@@ -4098,6 +4098,40 @@ window.addEventListener('sk-listen', (e) => {
   show('waterfall');
   Wf.listen(e.detail.band, e.detail.hz, e.detail.mode);
 });
+// ---- the link to another web application (link.js, docs/LINK.md) ----------------
+// a frequency an application asks to see: the waterfall there, listening
+function linkTune(hz, mode) {
+  if (typeof Wf === 'undefined' || !status) return 'the page is not ready yet';
+  const b = (status.bands || []).find((x) => x.centre_hz && x.ksps && Math.abs(hz - x.centre_hz) < x.ksps * 500);
+  if (!b) return 'not in a band this spotter receives';
+  show('waterfall');
+  Wf.listen(b.band, hz, mode);
+  return '';
+}
+function linkShow() {
+  const s = IonoLink.state(), a = $('#link-app'), st = $('#link-state');
+  let host = '';
+  try { host = s.app ? new URL(s.app).host : ''; } catch (e) { /* the server checked it */ }
+  a.hidden = !host;
+  if (host) {
+    a.innerHTML = `<span class="mut">app</span> ${esc(host)}${s.peers.length ? ' <span class="mut">· linked</span>' : ''}`;
+  }
+  if (st) {                                           // Settings → Spots out → Link (a manager's page only)
+    st.textContent = !s.on ? 'Now: off.'
+      : `Now, in this window: ${s.peers.length ? `linked with ${s.peers.map((p) => (p.app ? `${p.app} (${p.origin})` : p.origin)).join(', ')}` : 'no application has said hello'}`
+        + `${s.refused.length ? `; not listed and not answered: ${s.refused.join(', ')}` : ''}.`;
+  }
+}
+window.addEventListener('DOMContentLoaded', () => {
+  if (typeof IonoLink === 'undefined') return;
+  IonoLink.start({ role: 'page', tune: linkTune, change: linkShow });
+  $('#link-app').addEventListener('click', (e) => {
+    e.preventDefault();
+    const s = IonoLink.state();
+    if (s.app) IonoLink.opened(window.open(s.app, 'ionospotter-app'));   // no noopener: the two windows must reach each other
+  });
+});
+window.addEventListener('sk-spot', (e) => { if (typeof IonoLink !== 'undefined') IonoLink.click(e.detail); });
 // a hidden window watches nothing: the skimmer stops computing for it
 document.addEventListener('visibilitychange', () => {
   if (tab !== 'waterfall' || typeof Wf === 'undefined') return;

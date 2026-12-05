@@ -385,6 +385,11 @@ if node_prog.found()
   test('neteq-js', node_prog,
     args : [files('tests/neteq-js.js'), files('web/neteq/neteq.js')],
     timeout : 120)
+  # The link to another web application in the browser (web/link.js,
+  # docs/LINK.md) between made-up windows: who is answered, what goes out.
+  test('link-js', node_prog,
+    args : [files('tests/link-js.js'), files('web/link.js')],
+    timeout : 30)
 endif
 
 # CW v4 from the network's output on: the normalisation, the posterior

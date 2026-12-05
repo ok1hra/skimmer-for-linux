@@ -128,6 +128,15 @@ void       skim_hd_web_set_visitors(SkimHdWeb *w, SkimHdVisitors *v, const char 
 /* The page's picture: kept as <dir>/banner.img (NULL dir: none can be
  * uploaded), its text ([page] banner_text, NULL = none). */
 void       skim_hd_web_set_banner(SkimHdWeb *w, const char *dir, const char *text);
+/* The link (docs/LINK.md, [link]): the origins of the web applications the
+ * page's link answers in the browser ("scheme://host[:port]" or "*";
+ * NULL-terminated, NULL = none) and the application the page offers to
+ * open (NULL = none; its origin counts as listed). They are what GET
+ * /api/link says ({"origins":[…],"app":…} — for everyone: the bridge asks
+ * before any sign-in, and the list is what link.html's own header shows),
+ * and the ONLY pages that may frame /link.html (its frame-ancestors; every
+ * other answer stays unframable, the settings page above all). */
+void       skim_hd_web_set_link(SkimHdWeb *w, const char *const *origins, const char *app);
 /* The manager's password (manager.h): without one nobody may manage. The
  * caller keeps it and frees it after the web. */
 void       skim_hd_web_set_manager(SkimHdWeb *w, SkimHdManager *m);

@@ -54,6 +54,8 @@ struct _SkimHdWeb {
   GPtrArray     *free_nets;            /* [visitors] free_from               */
   char          *banner_dir;           /* the page's picture: <dir>/banner.img */
   char          *banner_text;          /* [page] banner_text                 */
+  char          *link_json;            /* GET /api/link                      */
+  char          *link_ancestors;       /* link.html's frame-ancestors; NULL = none */
   SkimHdWebAccess acc;                 /* [access]; all 0 = no seats kept     */
   GHashTable    *seats;                /* "ipkey#id" → Seat                  */
   GHashTable    *seat_cut;             /* "ipkey#id" → gint64 when its time ran out */
@@ -572,11 +574,19 @@ static void visitor_post(SkimHdWeb *w, SoupServerMessage *msg, gboolean admin) {
 /* What every answer carries: no sniffing, no framing (the settings page
  * must not be clickjacked), nothing loaded from elsewhere — and the page's
  * sockets only to this server (ws:/wss: of the Host asked for; a Host of
- * other characters gets 'self' alone). */
-static void harden(SoupServerMessage *msg) {
+ * other characters gets 'self' alone). ancestors: the pages that may frame
+ * THIS answer (the link's bridge, link.html, in the applications of [link]
+ * — skim_hd_web_set_link); NULL, every other answer: none. */
+static void harden(SoupServerMessage *msg, const char *ancestors) {
   SoupMessageHeaders *h = soup_server_message_get_response_headers(msg);
   soup_message_headers_replace(h, "X-Content-Type-Options", "nosniff");
-  soup_message_headers_replace(h, "X-Frame-Options", "DENY");
+  /* X-Frame-Options knows no list of pages: the bridge goes without it, its
+   * frame-ancestors below is what browsers go by */
+  if (ancestors) {
+    soup_message_headers_remove(h, "X-Frame-Options");
+  } else {
+    soup_message_headers_replace(h, "X-Frame-Options", "DENY");
+  }
   soup_message_headers_replace(h, "Referrer-Policy", "no-referrer");
   const char *host = soup_message_headers_get_one(soup_server_message_get_request_headers(msg), "Host");
   const gboolean clean = host && host[0] && strlen(host) < 256 &&
@@ -586,7 +596,7 @@ static void harden(SoupServerMessage *msg) {
   char *csp = g_strdup_printf(
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
       "img-src 'self' data: blob:; connect-src 'self'%s; font-src 'self'; "
-      "frame-ancestors 'none'; base-uri 'none'; form-action 'self'", ws);
+      "frame-ancestors %s; base-uri 'none'; form-action 'self'", ws, ancestors ? ancestors : "'none'");
   soup_message_headers_replace(h, "Content-Security-Policy", csp);
   g_free(csp);
   g_free(ws);
@@ -855,7 +865,7 @@ static void early(SoupServer *srv, SoupServerMessage *msg, const char *path, GHa
   }
   if (st) {
     soup_message_headers_replace(soup_server_message_get_response_headers(msg), "Connection", "close");
-    harden(msg);
+    harden(msg, NULL);
     reply_error(msg, st, why);
   }
 }
@@ -874,7 +884,7 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
    * the 1024 fds ran out (~60 h of status polls). Close after every reply. */
   soup_message_headers_replace(soup_server_message_get_response_headers(msg),
                                "Connection", "close");
-  harden(msg);
+  harden(msg, strcmp(path, "/link.html") == 0 ? w->link_ancestors : NULL);
   const gboolean admin = client_allowed(w, msg);
 
   if (get) {
@@ -898,6 +908,11 @@ static void handler(SoupServer *srv, SoupServerMessage *msg, const char *path,
     }
     if (strcmp(path, "/api/visitor") == 0) {
       visitor_get(w, msg, admin);
+      return;
+    }
+    if (strcmp(path, "/api/link") == 0) {              /* the link: whom it answers (web.h) */
+      reply(msg, SOUP_STATUS_OK, "application/json",
+            g_strdup(w->link_json ? w->link_json : "{\"origins\":[],\"app\":null}"));
       return;
     }
     if (strcmp(path, "/api/banner") == 0) { banner_get_json(w, msg); return; }
@@ -1368,8 +1383,40 @@ void skim_hd_web_set_banner(SkimHdWeb *w, const char *dir, const char *text) {
   w->banner_text = g_strdup(text);
 }
 
+void skim_hd_web_set_link(SkimHdWeb *w, const char *const *origins, const char *app) {
+  g_clear_pointer(&w->link_json, g_free);
+  g_clear_pointer(&w->link_ancestors, g_free);
+  GString *j = g_string_new("{\"origins\":["), *a = g_string_new(NULL);
+  gboolean any = FALSE;
+  guint n = 0;
+  for (const char *const *o = origins; o && *o; o++, n++) {
+    g_string_append_printf(j, "%s\"", n ? "," : "");
+    skim_json_append(j, *o);
+    g_string_append_c(j, '"');
+    any = any || strcmp(*o, "*") == 0;
+    /* a header's value: an origin is letters, digits and .-:_[]/ (config.h) */
+    if (strspn(*o, "abcdefghijklmnopqrstuvwxyz0123456789.-:_[]/") == strlen(*o)) {
+      g_string_append_printf(a, "%s%s", a->len ? " " : "", *o);
+    }
+  }
+  g_string_append(j, "],\"app\":");
+  if (app && app[0]) {
+    g_string_append_c(j, '"');
+    skim_json_append(j, app);
+    g_string_append_c(j, '"');
+  } else {
+    g_string_append(j, "null");
+  }
+  g_string_append_c(j, '}');
+  w->link_json = g_string_free(j, FALSE);
+  if (any) { g_string_assign(a, "*"); }
+  w->link_ancestors = a->len ? g_string_free(a, FALSE) : (g_string_free(a, TRUE), NULL);
+}
+
 void skim_hd_web_free(SkimHdWeb *w) {
   if (!w) { return; }
+  g_free(w->link_json);
+  g_free(w->link_ancestors);
   if (w->sweep) { g_source_remove(w->sweep); }
   if (w->svc) {
     g_socket_service_stop(w->svc);

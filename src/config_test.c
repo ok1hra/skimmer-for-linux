@@ -888,6 +888,67 @@ int main(void) {
     g_free(up);
     g_hash_table_unref(low);
     {
+      /* [link]: the origins as a browser writes them */
+      static const struct { const char *in; gboolean path; const char *out; } O[] = {
+        { "https://log.example.org", FALSE, "https://log.example.org" },
+        { "HTTP://Shack.LAN:8080/", FALSE, "http://shack.lan:8080" },
+        { "http://192.168.1.20:80", FALSE, "http://192.168.1.20" },
+        { "https://log.example.org:443", FALSE, "https://log.example.org" },
+        { "http://[::1]:8073", FALSE, "http://[::1]:8073" },
+        { "http://app.example.net:8073/log/index.html?x=1", TRUE, "http://app.example.net:8073" },
+        { "http://app.example.net/log", FALSE, NULL },          /* a path where an origin is asked */
+        { "ftp://example.org", FALSE, NULL },
+        { "log.example.org", FALSE, NULL },
+        { "http://user@example.org", FALSE, NULL },
+        { "http://exa mple.org", FALSE, NULL },
+        { "http://ex\"ample.org", FALSE, NULL },
+      };
+      gboolean ook = TRUE;
+      for (guint i = 0; i < G_N_ELEMENTS(O); i++) {
+        char *o = skim_hd_config_origin(O[i].in, O[i].path);
+        if (g_strcmp0(o, O[i].out) != 0) {
+          printf("      origin \"%s\": %s, expected %s\n", O[i].in, o ? o : "(none)", O[i].out ? O[i].out : "(none)");
+          ook = FALSE;
+        }
+        g_free(o);
+      }
+      check("[link]: an origin as a browser writes it (lower case, the scheme's own port left out); no path, no "
+            "other scheme, no user", ook);
+      GHashTable *lt = g_hash_table_new(g_str_hash, g_str_equal);
+      g_hash_table_insert(lt, "link.origins", "https://log.example.org, HTTP://Shack.LAN:8080/ https://log.example.org");
+      g_hash_table_insert(lt, "link.app", "http://app.example.net:8073/log/");
+      char *t = skim_hd_config_apply_form(INI, strlen(INI), lt, &err);
+      SkimHdConfig lc = { 0 };
+      const gboolean lok = t && skim_hd_config_parse(&lc, t, strlen(t), path, NULL);
+      check("[link] origins and app from the page: read back, each origin once",
+            lok && lc.link_origins && g_strv_length(lc.link_origins) == 2 &&
+            strcmp(lc.link_origins[0], "https://log.example.org") == 0 &&
+            strcmp(lc.link_origins[1], "http://shack.lan:8080") == 0 &&
+            g_strcmp0(lc.link_app, "http://app.example.net:8073/log/") == 0);
+      if (lok) { skim_hd_config_clear(&lc); }
+      g_free(t);
+      g_hash_table_unref(lt);
+      static const char *const BADL[] = { "[bands]\n40m=7045500\n[link]\norigins=https://a.example/x\n",
+                                          "[bands]\n40m=7045500\n[link]\norigins=a.example\n",
+                                          "[bands]\n40m=7045500\n[link]\napp=javascript:alert(1)\n" };
+      gboolean refused = TRUE;
+      for (guint i = 0; i < G_N_ELEMENTS(BADL); i++) {
+        SkimHdConfig bc2 = { 0 };
+        GError *le = NULL;
+        if (skim_hd_config_parse(&bc2, BADL[i], strlen(BADL[i]), path, &le)) {
+          refused = FALSE;
+          skim_hd_config_clear(&bc2);
+        }
+        g_clear_error(&le);
+      }
+      check("[link]: an origin with a path, one without a scheme and an app that is no http(s) address refused", refused);
+      SkimHdConfig sc = { 0 };
+      static const char STAR[] = "[bands]\n40m=7045500\n[link]\norigins=*\n";
+      const gboolean sok = skim_hd_config_parse(&sc, STAR, strlen(STAR), path, NULL);
+      check("[link] origins = *: any page", sok && sc.link_origins && strcmp(sc.link_origins[0], "*") == 0 && !sc.link_origins[1]);
+      if (sok) { skim_hd_config_clear(&sc); }
+    }
+    {
       GHashTable *bt = g_hash_table_new(g_str_hash, g_str_equal);
       g_hash_table_insert(bt, "page.banner_text", "OK1HRA's skimmer\r\na loop, JO70\n[bands]\nx=1");
       char *t = skim_hd_config_apply_form(INI, strlen(INI), bt, &err);
