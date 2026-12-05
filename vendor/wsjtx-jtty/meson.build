@@ -6,7 +6,7 @@ ionospotter_jttyd = disabler()
 ionospotter_sjtty = disabler()
 
 if ft8_enabled
-  jt_args = ['-w', '-O2', '-fno-second-underscore', '-ffree-line-length-none',
+  jt_args = ['-w', '-O3', '-funroll-loops', '-fno-second-underscore', '-ffree-line-length-none',
              '-fallow-argument-mismatch', '-fno-range-check']
   jt_inc = include_directories('.', 'jtty', '77bit')
   # in the order the modules need each other (meson orders Fortran modules

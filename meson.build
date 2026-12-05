@@ -688,6 +688,9 @@ if ft8_enabled
     dependencies : [glib_dep, m_dep])
   test('ft8d', ionospotter_ft8d_test,
        args : [ionospotter_ft8d, ionospotter_ft8code, ionospotter_ft4code], timeout : 120)
+  # the OSD in C (vendor/wsjtx-ft/osd174_91_c.c) against upstream's Fortran, bit for bit; one k a process
+  test('osd-c', ionospotter_osd_test, args : ['91'], timeout : 120)
+  test('osd-c-k77', ionospotter_osd_test, args : ['77'], timeout : 120)
   # JTTY: WSJT-X's modulator (sjtty) → a band's IQ → digi_rx's stream →
   # ionospotter-jttyd → the sender spotted; the helper's line, the senders
   ionospotter_jtty_test = executable('ionospotter-jtty-test',

@@ -31,6 +31,25 @@ tarball's top level. Two files are ours:
   `ft8_decode` / `ft4_decode` exactly as `jt9` does from disk (FT8: passes
   at nzhsym 41, 47 and 50, FT4 once; AP off, no mycall/hiscall) and prints
   `jt9`'s own lines, so the two can be compared on the same WAV.
+- **`osd174_91_c.c`**: the ordered-statistics decoder of the (174,91) code
+  — upstream's `ft8/osd174_91.f90` with its helpers (`mrbencode91`,
+  `nextpat91`, `boxit91`, `fetchit91`) step for step in C, on bit-packed
+  words instead of `integer*1` arrays. It exports `osd174_91_` and is
+  compiled INTO the decoder in place of the Fortran file, which stays here
+  unpatched (the gate compiles it). Why: the OSD was 70–80 % of an FT8
+  cycle's CPU; in C it is 11 times faster a call, the decoder's CPU 76 % at
+  depth 2 and 57 % at depth 3 over the eight recorded pairs, FT4 the same at
+  depth 2 and 68 % at depth 3 (2026-12-05). Its results are upstream's bit
+  for bit: every floating-point sum in upstream's order (so never
+  `-ffast-math` on it), the sort still upstream's `indexx`. Checked: the
+  decoder's whole output on 572 FT8 and 207 FT4 recorded cycle runs, and
+  the gates `osd-c` / `osd-c-k77` (`osd_test.c`: both routines on the same
+  17 000 inputs — noise levels, ties, AP masks, Inf and NaN — k = 91 and
+  77, ndeep 0–4). FT8 and FT4 call it with k = 91, ndeep 2. Not the same
+  where upstream reads beyond its arrays (ndeep 6 with k > 79; a later
+  call with a larger k than the first) — neither is reached. **After
+  an upstream update of `osd174_91.f90`: carry the change over, run
+  `meson test osd-c osd-c-k77`.**
 - **`wsjtx_stubs.c`**: `crc14/crc13/crc10` (+ `_check`) in place of
   `lib/crc1?.cpp` (boost's `augmented_crc`, the same polynomials), and
   `shmem_lock/unlock` in place of `lib/shmem.cpp` (Qt). So the build needs
@@ -41,6 +60,14 @@ The classic single-threaded FT8 decoder is used, not 3.0's multi-threaded
 (`multift8 = .false.`), and ionospotter already runs many bands.
 
 ## What we build
+
+Built with `-O3 -funroll-loops` (`meson.build`, also `vendor/js8call` and
+`vendor/wsjtx-jtty`): the decoder's time was the LDPC code's ordered-statistics
+search (`osd174_91`, `mrbencode91`: 70–80 % of a cycle — since then ours in C,
+`osd174_91_c.c` above, and 15–18 %). On a busy recorded
+40 m, 11 cycles, the same 175 messages: 863 → 507 ms of CPU a cycle at depth
+2, 1954 → 1151 ms at depth 3 (2026-12-05). `-march=x86-64-v3`, `-flto` and
+SSE4.2 gave nothing more.
 
 - **`wsjtx-ft`** (static): the decoders, `packjt77` and their helpers.
 - **`ionospotter-ft8d`** = `ft8d_main.f90` + `wsjtx-ft`, linked with fftw3f;

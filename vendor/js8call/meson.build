@@ -26,7 +26,7 @@ if js8_cpp_ok
   # for upstream's Qt-bound ones; upstream's root so "JS8_Include/…",
   # "JS8_Mode/…" and <vendor/Eigen/Dense> resolve as in its tree.
   js8_inc = include_directories('shim', 'upstream', 'upstream/JS8_Mode')
-  js8_args = ['-std=c++20', '-w', '-O2']
+  js8_args = ['-std=c++20', '-w', '-O3', '-funroll-loops']    # as vendor/wsjtx-ft: the same LDPC search
   js8_lib = static_library('js8-reference', js8_core,
     'upstream/JS8_Mode/FrequencyTracker.cpp', 'shim/qt_shim.cpp',
     cpp_args : js8_args, include_directories : js8_inc,
