@@ -504,16 +504,18 @@
             you watch it there — 15 s after nobody watches the band, it is back to this. The expert choices (advanced
             settings) hold every band to one method: MRC adds the antennas for the most signal, MVDR keeps the station
             and nulls what comes from elsewhere, Fixed is one weight set by hand, A or B alone is one antenna.</small></label>
-          <label id="phase-digi-l" class="phase-mode rp-only" hidden>FT8 and FT4 on both antennas <select name="phase.digital" data-default="combined">
+          <label id="phase-digi-l" class="phase-mode rp-only" hidden>FT8, FT4 and JS8 on both antennas <select name="phase.digital" data-default="combined">
             <option value="combined">The combination alone</option>
-            <option value="window">… on the antenna their own window hears better</option>
+            <option value="window">FT8 and FT4 on the antenna their own window hears better</option>
             <option value="merged">Each antenna decoded beside it, the messages merged</option></select>
-            <small>FT8 and FT4 decode the band's combination, on the antenna the band's CW stations picked — and an FT8
-            window can hear better on the other one (30 m here: 6 dB). <b>Their own window</b> measures every cycle's
-            stations on both antennas and gives the decoders the better one, for a few % of a CPU core a band.
-            <b>Merged</b> decodes each antenna alone beside the combination and keeps every message once: on five
-            recorded bands 10 % more messages than the combination alone (1418 against 1285 in 3 minutes), for three
-            times the FT8 decoders' CPU. Statistics → Phasing counts what each way decodes here.</small></label>
+            <small>The digital modes decode the band's combination, on the antenna the band's CW stations picked — and an FT8
+            window can hear better on the other one (30 m here: 6 dB). <b>Their own window</b> measures every FT8 and FT4
+            cycle's stations on both antennas and gives the decoders the better one, for a few % of a CPU core a band
+            (JS8 stays on the combination).
+            <b>Merged</b> decodes each antenna alone beside the combination — FT8, FT4 and JS8 — and keeps every message
+            once: FT8 and FT4 on five recorded bands 10 % more messages than the combination alone (1418 against 1285 in
+            3 minutes), for three times those decoders' CPU. JS8 was too rare in the recordings to say what it gains;
+            Statistics → Phasing counts what each way decodes here.</small></label>
           <button type="button" id="band-add" class="small">Add band</button>
           <button type="button" id="band-skimsrv" class="small" title="the bands CW Skimmer Server uses: its rate and the segments ticked there, from its SkimSrv.ini — found on this PC (wine), or a file you choose">From CW Skimmer</button>
           <input type="file" id="band-skimsrv-file" accept=".ini" hidden>

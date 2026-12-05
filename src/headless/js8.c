@@ -147,8 +147,21 @@ char *skim_js8_find_decoder(void) {
 /* ---- the whole ------------------------------------------------------------------- */
 
 typedef struct _Job Job;
+typedef struct _Slot Slot;
 
+/* a front end's periods come back with its dial and its stream */
+typedef struct { Slot *s; guint src; } SrcRef;
+
+/* A period of a merged dial in hand (j->lock): which streams' jobs came,
+ * which ended, which decoded. Counted (and reported, SkimHdJs8Cycle) when
+ * all three decoded it. */
+#define CYC_N 4
 typedef struct {
+  gint64 start_ms;
+  guint8 seen, done, ok;
+} Cyc;
+
+struct _Slot {
   SkimHdJs8  *j;
   SkimDigiRx *rx;
   guint       band;                     /* the receiver                          */
@@ -156,25 +169,36 @@ typedef struct {
   char        rx_name[16];              /* the receiver's band name (its row)    */
   double      dial_hz;
   guint       sub_of[SKIM_JS8_NSUB];    /* digi_rx period → submode index        */
-  char       *work;                     /* its own work dir (the helper's cwd)   */
-  char       *wdir[SKIM_JS8_NSUB];      /* … a subdir a submode: periods of two
-                                         * submodes that start together have the
-                                         * same YYMMDD_HHMMSS.wav name            */
-  char       *keep[SKIM_JS8_NSUB];      /* … or where its WAVs stay (keep_wav)   */
-  Job        *waiting[SKIM_JS8_NSUB];   /* a period not yet started (j->lock)    */
-  SkimHdHelperServer *srv;              /* --serve: the dial's helper            */
-  GMutex      srv_lock;                 /* one job at a time through it          */
+  /* [SKIM_JS8_SRC_*]: the band's own IQ first; merged decoding: antenna A's
+   * and antenna B's beside it, each with a helper of its own (the decoder's
+   * soft combining is a stream's own) */
+  char       *work[SKIM_JS8_NSRC];      /* its own work dir (the helper's cwd)   */
+  char       *wdir[SKIM_JS8_NSRC][SKIM_JS8_NSUB];   /* … a subdir a submode: periods
+                                         * of two submodes that start together
+                                         * have the same YYMMDD_HHMMSS.wav name  */
+  char       *keep[SKIM_JS8_NSRC][SKIM_JS8_NSUB];   /* … or where its WAVs stay (keep_wav) */
+  Job        *waiting[SKIM_JS8_NSRC][SKIM_JS8_NSUB];   /* a period not yet started (j->lock) */
+  SkimHdHelperServer *srv[SKIM_JS8_NSRC];   /* --serve: the stream's helper      */
+  GMutex      srv_lock[SKIM_JS8_NSRC];  /* one job at a time through it          */
+  SrcRef      ref[SKIM_JS8_NSRC];
+  gboolean    merged;                   /* its receiver's: all three decoded     */
+  SkimDigiRx *rx_div[2];                /* antenna A's, antenna B's front end    */
+  Cyc         cyc[SKIM_JS8_NSUB][CYC_N];
+  /* counted over the periods all three streams decoded */
+  guint64     div_cycles, div_n[1 << SKIM_JS8_NSRC];
+  double      div_snr_ba;               /* the last frames' mean (NAN: none)     */
+  gint64      div_since_ms;
   struct {                              /* the last compound sender (j->lock)    */
     gint64 t_ms;
     guint  sub;
     double df;
     char   call[20];
   } compound;
-} Slot;
+};
 
 struct _Job {
   gint64  start_ms;
-  guint   slot, sub;
+  guint   slot, sub, src;
   gint16 *pcm;
   guint   n;
   gboolean skip;                        /* a newer period of the slot came first */
@@ -190,6 +214,7 @@ struct _SkimHdJs8 {
   double   lo_hz, hi_hz, clean_q;
   gboolean serve;
   SkimHdJs8SpotCb spot;
+  SkimHdJs8CycleCb cycle;
   gpointer user;
   Slot     slot[SKIM_JS8_MAX_SLOTS];
   guint    nslots;
@@ -299,21 +324,42 @@ static void job_done(SkimHdJs8 *j) {          /* lock held */
   if (j->pending && --j->pending == 0) { g_cond_broadcast(&j->idle); }
 }
 
+/* The slot's entry for a submode's period (lock held): the one there, or —
+ * create — the oldest, afresh. */
+static Cyc *cyc_get(Slot *s, guint sub, gint64 start_ms, gboolean create) {
+  Cyc *old = &s->cyc[sub][0];
+  for (guint k = 0; k < CYC_N; k++) {
+    if (s->cyc[sub][k].start_ms == start_ms) { return &s->cyc[sub][k]; }
+    if (s->cyc[sub][k].start_ms < old->start_ms) { old = &s->cyc[sub][k]; }
+  }
+  if (!create) { return NULL; }
+  memset(old, 0, sizeof(*old));
+  old->start_ms = start_ms;
+  return old;
+}
+
 static void cycle_cb(guint period, gint64 start_ms, gint16 *pcm, guint n, gpointer user) {
-  Slot *s = user;
+  SrcRef *r = user;
+  Slot *s = r->s;
   SkimHdJs8 *j = s->j;
+  const guint src = r->src;
   Job *b = g_new0(Job, 1);
   b->start_ms = start_ms;
   b->slot = (guint)(s - j->slot);
+  b->src = src;
   b->sub = s->sub_of[period];
   b->pcm = pcm;
   b->n = n;
   g_mutex_lock(&j->lock);
-  if (s->waiting[b->sub]) {                     /* still queued: the machine is behind */
-    s->waiting[b->sub]->skip = TRUE;
+  Job *w = s->waiting[src][b->sub];
+  if (w) {                                      /* still queued: the machine is behind */
+    w->skip = TRUE;
     j->skipped++;
+    Cyc *c = s->merged ? cyc_get(s, b->sub, w->start_ms, FALSE) : NULL;
+    if (c) { c->done |= (guint8)(1u << src); }  /* that period: not all three */
   }
-  s->waiting[b->sub] = b;
+  s->waiting[src][b->sub] = b;
+  if (s->merged) { cyc_get(s, b->sub, start_ms, TRUE)->seen |= (guint8)(1u << src); }
   j->pending++;
   g_mutex_unlock(&j->lock);
   g_thread_pool_push(j->pool, b, NULL);
@@ -347,8 +393,8 @@ static void expire(SkimHdJs8 *j) {             /* lock held */
 }
 
 /* The helper over one WAV: its lines in *out. */
-static gboolean run_decoder(SkimHdJs8 *j, Slot *s, guint sub, const char *wav, char **out,
-                            GError **error) {
+static gboolean run_decoder(SkimHdJs8 *j, Slot *s, guint src, guint sub, const char *wav,
+                            char **out, GError **error) {
   char m[8], lo[16], hi[16];
   g_snprintf(m, sizeof m, "%d", SUB[sub].number);
   g_snprintf(lo, sizeof lo, "%.0f", j->lo_hz);
@@ -356,20 +402,20 @@ static gboolean run_decoder(SkimHdJs8 *j, Slot *s, guint sub, const char *wav, c
   if (!j->serve) {
     char *prog = g_canonicalize_filename(j->decoder, NULL);   /* it runs in work */
     const char *argv[] = { prog, "-m", m, "-L", lo, "-H", hi, wav, NULL };
-    const gboolean ok = skim_hd_helper_run(argv, s->work, j->decoder, j->cancel, out, error);
+    const gboolean ok = skim_hd_helper_run(argv, s->work[src], j->decoder, j->cancel, out, error);
     g_free(prog);
     return ok;
   }
   char *line = g_strdup_printf("%s %s %s %s", m, lo, hi, wav);
-  g_mutex_lock(&s->srv_lock);
-  if (!s->srv) {
+  g_mutex_lock(&s->srv_lock[src]);
+  if (!s->srv[src]) {
     char *prog = g_canonicalize_filename(j->decoder, NULL);
     const char *argv[] = { prog, "--serve", NULL };
-    g_atomic_pointer_set(&s->srv, skim_hd_helper_server_new(argv, s->work, j->decoder, j->cancel));
+    g_atomic_pointer_set(&s->srv[src], skim_hd_helper_server_new(argv, s->work[src], j->decoder, j->cancel));
     g_free(prog);
   }
-  gboolean ok = skim_hd_helper_server_ask(s->srv, line, "<DecodeFinished>", out, error);
-  g_mutex_unlock(&s->srv_lock);
+  gboolean ok = skim_hd_helper_server_ask(s->srv[src], line, "<DecodeFinished>", out, error);
+  g_mutex_unlock(&s->srv_lock[src]);
   g_free(line);
   if (ok && *out) {                               /* the helper refused the job */
     const char *err = strstr(*out, "<Error>");
@@ -391,6 +437,51 @@ typedef struct {
   gboolean cq, confirmed;
   gint64 t;
 } Out;
+
+/* A confirmed frame's call (lock held): counted, and kept as confirmed on
+ * JS8 (js8-known.tsv). */
+static void confirm(SkimHdJs8 *j, const SkimJs8Decode *d) {
+  j->nconfirmed++;
+  gint64 *k = g_hash_table_lookup(j->known, d->call);
+  if (!k) {
+    k = g_new(gint64, 1);
+    g_hash_table_insert(j->known, g_strdup(d->call), k);
+  }
+  *k = d->t_ms / 1000;
+  j->known_dirty = TRUE;
+}
+
+/* A frame's spot (lock held), once a call and band in 10 min: to the feed
+ * once confirmed, to the page only before. */
+static void spot_frame(SkimHdJs8 *j, Slot *s, const SkimJs8Decode *d, GArray *out) {
+  if (!j->spot) { return; }
+  char *key = g_strdup_printf("%s|%s", d->call, s->name);
+  gint64 *ff = g_hash_table_lookup(j->fed_feed, key), *fp = g_hash_table_lookup(j->fed_page, key);
+  const gint64 fold = (gint64)SKIM_JS8_FOLD_S * 1000;
+  const gboolean feed_fresh = ff && d->t_ms - *ff < fold && d->t_ms >= *ff;
+  const gboolean page_fresh = fp && d->t_ms - *fp < fold && d->t_ms >= *fp;
+  gboolean go = FALSE;
+  if (d->confirmed && !feed_fresh) {
+    go = TRUE;
+    if (!ff) { ff = g_new(gint64, 1); g_hash_table_insert(j->fed_feed, g_strdup(key), ff); }
+    *ff = d->t_ms;
+  } else if (!d->confirmed && !feed_fresh && !page_fresh) {
+    go = TRUE;
+  }
+  if (go) {
+    if (!fp) { fp = g_new(gint64, 1); g_hash_table_insert(j->fed_page, g_strdup(key), fp); }
+    *fp = d->t_ms;
+    j->min[s->band].spots++;
+    Out o = { .freq_hz = s->dial_hz + d->df, .snr = d->snr, .cq = d->f.kind == SKIM_JS8_HEARTBEAT,
+              .confirmed = d->confirmed, .t = d->t_ms / 1000 };
+    g_strlcpy(o.call, d->call, sizeof o.call);
+    g_strlcpy(o.msg, skim_js8_body(&d->f), sizeof o.msg);
+    const char *g = d->f.grid[0] ? d->f.grid : g_hash_table_lookup(j->grids, d->call);
+    g_strlcpy(o.grid, g ? g : "", sizeof o.grid);
+    g_array_append_val(out, o);
+  }
+  g_free(key);
+}
 
 /* A frame's sender, its confirmation, its spot (lock held). */
 static void take_frame(SkimHdJs8 *j, Slot *s, SkimJs8Decode *d, GArray *out) {
@@ -428,16 +519,7 @@ static void take_frame(SkimHdJs8 *j, Slot *s, SkimJs8Decode *d, GArray *out) {
     g_hash_table_insert(j->heard, g_strdup(d->call), h);
   }
   h->last_ms = MAX(h->last_ms, d->t_ms);
-  if (d->confirmed) {
-    j->nconfirmed++;
-    gint64 *k = g_hash_table_lookup(j->known, d->call);
-    if (!k) {
-      k = g_new(gint64, 1);
-      g_hash_table_insert(j->known, g_strdup(d->call), k);
-    }
-    *k = d->t_ms / 1000;
-    j->known_dirty = TRUE;
-  }
+  if (d->confirmed) { confirm(j, d); }
   if (d->f.grid[0]) {
     if (g_hash_table_size(j->grids) > 50000) { g_hash_table_remove_all(j->grids); }
     g_hash_table_replace(j->grids, g_strdup(d->call), g_strdup(d->f.grid));
@@ -455,36 +537,83 @@ static void take_frame(SkimHdJs8 *j, Slot *s, SkimJs8Decode *d, GArray *out) {
     g_free(sk);
   }
   *at = MAX(*at, d->t_ms);
+  spot_frame(j, s, d, out);
+}
 
-  /* a spot once a call and band in 10 min: to the feed once confirmed,
-   * to the page only before */
-  if (!j->spot) { return; }
-  char *key = g_strdup_printf("%s|%s", d->call, s->name);
-  gint64 *ff = g_hash_table_lookup(j->fed_feed, key), *fp = g_hash_table_lookup(j->fed_page, key);
-  const gint64 fold = (gint64)SKIM_JS8_FOLD_S * 1000;
-  const gboolean feed_fresh = ff && d->t_ms - *ff < fold && d->t_ms >= *ff;
-  const gboolean page_fresh = fp && d->t_ms - *fp < fold && d->t_ms >= *fp;
-  gboolean go = FALSE;
-  if (d->confirmed && !feed_fresh) {
-    go = TRUE;
-    if (!ff) { ff = g_new(gint64, 1); g_hash_table_insert(j->fed_feed, g_strdup(key), ff); }
-    *ff = d->t_ms;
-  } else if (!d->confirmed && !feed_fresh && !page_fresh) {
-    go = TRUE;
+/* Merged decoding: the same frame of the same period, dial and submode,
+ * already kept from another stream (lock held). The decoder threads end in
+ * any order, a period's streams within a few periods of each other. A data
+ * frame names nobody, so two stations may send the same one in a period:
+ * the same frequency too. */
+static SkimJs8Decode *find_same(SkimHdJs8 *j, const SkimJs8Decode *d) {
+  for (guint i = j->frames->len; i-- > 0;) {
+    SkimJs8Decode *e = &g_array_index(j->frames, SkimJs8Decode, i);
+    if (e->t_ms < d->t_ms - 120000) { break; }
+    if (e->t_ms == d->t_ms && e->slot == d->slot && e->sub == d->sub && e->type == d->type &&
+        strcmp(e->raw, d->raw) == 0 && fabs(e->df - d->df) <= 4 * SUB[d->sub].tone_hz) {
+      return e;
+    }
   }
-  if (go) {
-    if (!fp) { fp = g_new(gint64, 1); g_hash_table_insert(j->fed_page, g_strdup(key), fp); }
-    *fp = d->t_ms;
-    j->min[s->band].spots++;
-    Out o = { .freq_hz = s->dial_hz + d->df, .snr = d->snr, .cq = d->f.kind == SKIM_JS8_HEARTBEAT,
-              .confirmed = d->confirmed, .t = d->t_ms / 1000 };
-    g_strlcpy(o.call, d->call, sizeof o.call);
-    g_strlcpy(o.msg, skim_js8_body(&d->f), sizeof o.msg);
-    const char *g = d->f.grid[0] ? d->f.grid : g_hash_table_lookup(j->grids, d->call);
-    g_strlcpy(o.grid, g ? g : "", sizeof o.grid);
-    g_array_append_val(out, o);
+  return NULL;
+}
+
+/* … and what this stream adds to it (lock held): who decoded it, its best
+ * SNR and quality. A deep frame that another stream read clean is a clean
+ * frame — its call confirmed, a spot to the feed. The same deep frame on two
+ * streams confirms nothing: the combination is made of the two antennas, a
+ * false decode of one is the other's too; that takes another period, as
+ * ever. */
+static void merge_frame(SkimHdJs8 *j, Slot *s, SkimJs8Decode *same, const SkimJs8Decode *nw,
+                        guint src, GArray *out) {
+  const guint8 bit = (guint8)(1u << src);
+  if (!(same->src & bit)) {
+    same->src |= bit;
+    same->snr_by[src] = nw->snr_by[src];
   }
-  g_free(key);
+  if (nw->snr > same->snr) { same->snr = nw->snr; }
+  if (nw->quality > same->quality) { same->quality = nw->quality; }
+  if (!same->deep || nw->quality < j->clean_q) { return; }
+  same->deep = FALSE;
+  if (j->ndeep) { j->ndeep--; }
+  if (!same->call[0] || same->confirmed) { return; }
+  same->confirmed = TRUE;
+  confirm(j, same);
+  spot_frame(j, s, same, out);
+}
+
+#define DIV_EMA 0.25                    /* the last frames' mean: about four */
+
+/* A merged dial's period that all three streams decoded (lock held): what
+ * each found, into the counts and the report. */
+static void cycle_count(SkimHdJs8 *j, Slot *s, guint sub, const Cyc *c, SkimHdJs8Cycle *rep) {
+  memset(rep, 0, sizeof(*rep));
+  rep->band = s->band;
+  rep->rx_name = s->rx_name;
+  rep->sub = SUB[sub].name;
+  rep->dial_hz = s->dial_hz;
+  rep->start_ms = c->start_ms;
+  rep->snr_ba_db = NAN;
+  const guint slot = (guint)(s - j->slot);
+  double diff = 0;
+  for (guint i = j->frames->len; i-- > 0;) {
+    const SkimJs8Decode *e = &g_array_index(j->frames, SkimJs8Decode, i);
+    if (e->t_ms < c->start_ms - 120000) { break; }
+    if (e->t_ms != c->start_ms || e->slot != slot || e->sub != sub) { continue; }
+    rep->n[e->src & 7]++;
+    const guint ab = (1u << SKIM_JS8_SRC_A) | (1u << SKIM_JS8_SRC_B);
+    if ((e->src & ab) == ab) {
+      diff += e->snr_by[SKIM_JS8_SRC_B] - e->snr_by[SKIM_JS8_SRC_A];
+      rep->snr_n++;
+    }
+  }
+  if (rep->snr_n) {
+    rep->snr_ba_db = diff / rep->snr_n;
+    s->div_snr_ba = isnan(s->div_snr_ba) ? rep->snr_ba_db
+                                         : s->div_snr_ba + DIV_EMA * (rep->snr_ba_db - s->div_snr_ba);
+  }
+  s->div_cycles++;
+  for (guint k = 0; k < G_N_ELEMENTS(rep->n); k++) { s->div_n[k] += rep->n[k]; }
+  if (!s->div_since_ms) { s->div_since_ms = c->start_ms; }
 }
 
 static void decode_job(gpointer data, gpointer user) {
@@ -493,7 +622,9 @@ static void decode_job(gpointer data, gpointer user) {
   g_mutex_lock(&j->lock);
   const gboolean skip = b->skip || g_cancellable_is_cancelled(j->cancel);
   Slot *s = &j->slot[b->slot];
-  if (s->waiting[b->sub] == b) { s->waiting[b->sub] = NULL; }
+  const guint src = b->src;
+  const guint8 bit = (guint8)(1u << src);
+  if (s->waiting[src][b->sub] == b) { s->waiting[src][b->sub] = NULL; }
   if (skip) {
     job_done(j);
     g_mutex_unlock(&j->lock);
@@ -507,15 +638,15 @@ static void decode_job(gpointer data, gpointer user) {
   GArray *got = g_array_new(FALSE, TRUE, sizeof(SkimJs8Decode));
   gboolean ok = FALSE;
   char *wav = NULL, *text = NULL;
-  const char *wdir = s->keep[b->sub] ? s->keep[b->sub] : s->wdir[b->sub];
+  const char *wdir = s->keep[src][b->sub] ? s->keep[src][b->sub] : s->wdir[src][b->sub];
   if (!j->decoder) {
     set_error(j, "no decoder (ionospotter-js8d) found — nothing is decoded");
   } else if (!(wav = skim_digi_write_wav(wdir, b->start_ms, b->pcm, b->n, &e))) {
     set_error(j, "%s", e->message);
     g_clear_error(&e);
   } else {
-    ok = run_decoder(j, s, b->sub, wav, &text, &e);
-    if (!s->keep[b->sub]) { g_unlink(wav); }
+    ok = run_decoder(j, s, src, b->sub, wav, &text, &e);
+    if (!s->keep[src][b->sub]) { g_unlink(wav); }
     if (!ok) {
       if (!g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
         set_error(j, "%s %s: %s", s->name, SUB[b->sub].name, e->message);
@@ -538,22 +669,35 @@ static void decode_job(gpointer data, gpointer user) {
 
   GArray *out = g_array_new(FALSE, TRUE, sizeof(Out));
   char *save = NULL;
+  SkimHdJs8Cycle rep;
+  gboolean tell = FALSE;
+  guint fresh = 0;
   g_mutex_lock(&j->lock);
   if (ok) {
     if (b->start_ms > j->newest_ms) { j->newest_ms = b->start_ms; }
     for (guint i = 0; i < got->len; i++) {
       SkimJs8Decode *d = &g_array_index(got, SkimJs8Decode, i);
+      d->src = bit;
+      d->snr_by[src] = (gint8)CLAMP(d->snr, -127, 127);
+      /* merged decoding: a frame another stream of this period gave is the
+       * same frame, kept once */
+      SkimJs8Decode *same = s->merged ? find_same(j, d) : NULL;
+      if (same) {
+        merge_frame(j, s, same, d, src, out);
+        continue;
+      }
       take_frame(j, s, d, out);
       g_array_append_val(j->frames, *d);
+      fresh++;
     }
     expire(j);
-    j->cycles++;
-    j->ndecodes += got->len;
+    if (src == SKIM_JS8_SRC_SUM) { j->cycles++; }
+    j->ndecodes += fresh;                         /* a frame once, whoever decoded it */
     if (b->start_ms > j->last_cycle) {
       j->last_cycle = b->start_ms;
-      j->last_decodes = got->len;
+      j->last_decodes = fresh;
     } else if (b->start_ms == j->last_cycle) {
-      j->last_decodes += got->len;
+      j->last_decodes += fresh;
     }
     j->spots += out->len;
     if (j->error && j->decoder) { g_clear_pointer(&j->error, g_free); }
@@ -562,12 +706,25 @@ static void decode_job(gpointer data, gpointer user) {
       save = known_text(j);
     }
   }
+  if (s->merged) {                               /* the period: all three decoded? */
+    Cyc *c = cyc_get(s, b->sub, b->start_ms, FALSE);
+    if (c) {
+      const guint8 all = (1u << SKIM_JS8_NSRC) - 1, was = c->done;
+      c->done |= bit;
+      if (ok) { c->ok |= bit; }
+      if (was != all && c->done == all && c->ok == all) {
+        cycle_count(j, s, b->sub, c, &rep);
+        tell = j->cycle != NULL;
+      }
+    }
+  }
   g_mutex_unlock(&j->lock);
   known_write(j, save);
   for (guint i = 0; i < out->len; i++) {        /* outside the lock: the feed's own */
     const Out *o = &g_array_index(out, Out, i);
     j->spot(o->call, o->freq_hz, o->snr, o->cq, s->name, o->grid, o->t, o->confirmed, o->msg, j->user);
   }
+  if (tell) { j->cycle(&rep, j->user); }
   g_array_unref(out);
   g_array_unref(got);
   g_mutex_lock(&j->lock);
@@ -590,6 +747,7 @@ SkimHdJs8 *skim_hd_js8_new(const SkimHdJs8Config *cfg, guint nb, const char *con
   j->serve = cfg->serve;
   j->clean_q = cfg->clean_quality;
   j->spot = cfg->spot;
+  j->cycle = cfg->cycle;
   j->user = cfg->user;
   j->dir = g_strdup(cfg->dir);
   j->work = g_build_filename(cfg->dir, "js8", NULL);
@@ -638,25 +796,39 @@ SkimHdJs8 *skim_hd_js8_new(const SkimHdJs8Config *cfg, guint nb, const char *con
       g_strlcpy(s->rx_name, names && names[b] ? names[b] : d->band, sizeof s->rx_name);
       s->dial_hz = d->dial_hz;
       memcpy(s->sub_of, sub_of, sizeof sub_of);
-      g_mutex_init(&s->srv_lock);
-      char sub[16];
-      g_snprintf(sub, sizeof sub, "%u", j->nslots);
-      s->work = g_build_filename(j->work, sub, NULL);
-      if (g_mkdir_with_parents(s->work, 0755) != 0) {
-        set_error(j, "%s: %s", s->work, g_strerror(errno));
-      }
-      for (guint k = 0; k < np; k++) {
-        s->wdir[sub_of[k]] = g_build_filename(s->work, SUB[sub_of[k]].name, NULL);
-        g_mkdir_with_parents(s->wdir[sub_of[k]], 0755);
-      }
-      for (guint k = 0; cfg->keep_wav && k < np; k++) {
-        char *kd = g_strdup_printf("%s-%s", d->band, SUB[sub_of[k]].name);
-        s->keep[sub_of[k]] = g_build_filename(cfg->keep_wav, kd, NULL);
-        g_free(kd);
-        g_mkdir_with_parents(s->keep[sub_of[k]], 0755);
+      s->merged = cfg->band_merged && cfg->band_merged[b];
+      s->div_snr_ba = NAN;
+      /* each stream its own work dir (the helpers run side by side) — the
+       * antennas' beside the combination's: "3", "3a", "3b" */
+      static const char *const SUF[SKIM_JS8_NSRC] = { "", "a", "b" };
+      for (guint x = 0; x < SKIM_JS8_NSRC; x++) {
+        g_mutex_init(&s->srv_lock[x]);
+        s->ref[x].s = s;
+        s->ref[x].src = x;
+        if (x && !s->merged) { continue; }
+        char sub[16];
+        g_snprintf(sub, sizeof sub, "%u%s", j->nslots, SUF[x]);
+        s->work[x] = g_build_filename(j->work, sub, NULL);
+        if (g_mkdir_with_parents(s->work[x], 0755) != 0) {
+          set_error(j, "%s: %s", s->work[x], g_strerror(errno));
+        }
+        for (guint k = 0; k < np; k++) {
+          s->wdir[x][sub_of[k]] = g_build_filename(s->work[x], SUB[sub_of[k]].name, NULL);
+          g_mkdir_with_parents(s->wdir[x][sub_of[k]], 0755);
+        }
+        for (guint k = 0; cfg->keep_wav && k < np; k++) {
+          char *kd = g_strdup_printf("%s-%s%s%s", d->band, SUB[sub_of[k]].name, x ? "-" : "", SUF[x]);
+          s->keep[x][sub_of[k]] = g_build_filename(cfg->keep_wav, kd, NULL);
+          g_free(kd);
+          g_mkdir_with_parents(s->keep[x][sub_of[k]], 0755);
+        }
       }
       s->rx = skim_digi_rx_new(rates[b], centres[b], d->dial_hz, j->lo_hz, j->hi_hz, periods, np,
-                               cycle_cb, s);
+                               cycle_cb, &s->ref[SKIM_JS8_SRC_SUM]);
+      for (guint x = 0; x < 2 && s->merged; x++) {
+        s->rx_div[x] = skim_digi_rx_new(rates[b], centres[b], d->dial_hz, j->lo_hz, j->hi_hz, periods,
+                                        np, cycle_cb, &s->ref[SKIM_JS8_SRC_A + x]);
+      }
       g_ptr_array_add(j->by_band[b], s);
       j->nslots++;
     }
@@ -708,10 +880,13 @@ void skim_hd_js8_free(SkimHdJs8 *j) {
   for (guint k = 0; k < j->nslots; k++) {
     Slot *s = &j->slot[k];
     skim_digi_rx_free(s->rx);
-    skim_hd_helper_server_free(s->srv);
-    g_mutex_clear(&s->srv_lock);
-    g_free(s->work);
-    for (guint i = 0; i < SKIM_JS8_NSUB; i++) { g_free(s->keep[i]); g_free(s->wdir[i]); }
+    for (guint x = 0; x < 2; x++) { skim_digi_rx_free(s->rx_div[x]); }
+    for (guint x = 0; x < SKIM_JS8_NSRC; x++) {
+      skim_hd_helper_server_free(s->srv[x]);
+      g_mutex_clear(&s->srv_lock[x]);
+      g_free(s->work[x]);
+      for (guint i = 0; i < SKIM_JS8_NSUB; i++) { g_free(s->keep[x][i]); g_free(s->wdir[x][i]); }
+    }
   }
   for (guint b = 0; b < G_N_ELEMENTS(j->by_band); b++) {
     if (j->by_band[b]) { g_ptr_array_free(j->by_band[b], TRUE); }
@@ -746,10 +921,30 @@ void skim_hd_js8_push_at(SkimHdJs8 *j, guint b, const float *iq, guint n, gint64
   }
 }
 
+/* A merged dial's antenna (SKIM_JS8_SRC_A or _B): its own IQ of the same
+ * samples as the band's, to its own front end. */
+void skim_hd_js8_push_div(SkimHdJs8 *j, guint b, guint src, const float *iq, guint n, gint64 now) {
+  if (!j || b >= G_N_ELEMENTS(j->by_band) || !j->by_band[b] ||
+      (src != SKIM_JS8_SRC_A && src != SKIM_JS8_SRC_B)) {
+    return;
+  }
+  for (guint k = 0; k < j->by_band[b]->len; k++) {
+    Slot *s = j->by_band[b]->pdata[k];
+    if (s->merged) { skim_digi_rx_feed(s->rx_div[src - SKIM_JS8_SRC_A], iq, n, now); }
+  }
+}
+
+gboolean skim_hd_js8_band_merged(SkimHdJs8 *j, guint b) {
+  if (!j || b >= G_N_ELEMENTS(j->by_band) || !j->by_band[b] || !j->by_band[b]->len) { return FALSE; }
+  return ((const Slot *)j->by_band[b]->pdata[0])->merged;
+}
+
 guint64 skim_hd_js8_helper_ticks(SkimHdJs8 *j) {
   guint64 t = 0;
   for (guint k = 0; j && k < j->nslots; k++) {
-    t += skim_hd_helper_server_ticks(g_atomic_pointer_get(&j->slot[k].srv));
+    for (guint x = 0; x < SKIM_JS8_NSRC; x++) {
+      t += skim_hd_helper_server_ticks(g_atomic_pointer_get(&j->slot[k].srv[x]));
+    }
   }
   return t;
 }
@@ -823,6 +1018,41 @@ char *skim_hd_js8_status_json(SkimHdJs8 *j) {
     }
     g_string_append(s, "},\"last\":");
     jstr(s, last);
+    /* both antennas, merged: what each stream gave, the receiver's dials
+     * together (as status.ft8's rx[].div) */
+    guint64 cyc = 0, n[1 << SKIM_JS8_NSRC] = { 0 };
+    gint64 from = 0;
+    double ba = NAN;
+    gboolean merged = FALSE;
+    for (guint q = 0; q < j->nslots; q++) {
+      const Slot *x = &j->slot[q];
+      if (x->band != j->slot[k].band || !x->merged) { continue; }
+      merged = TRUE;
+      cyc += x->div_cycles;
+      for (guint y = 0; y < G_N_ELEMENTS(n); y++) { n[y] += x->div_n[y]; }
+      if (x->div_since_ms && (!from || x->div_since_ms < from)) { from = x->div_since_ms; }
+      if (!isnan(x->div_snr_ba)) { ba = x->div_snr_ba; }
+    }
+    if (merged) {
+      guint64 all = 0, by[SKIM_JS8_NSRC] = { 0 };
+      for (guint y = 1; y < G_N_ELEMENTS(n); y++) {
+        all += n[y];
+        for (guint z = 0; z < SKIM_JS8_NSRC; z++) { if (y & (1u << z)) { by[z] += n[y]; } }
+      }
+      char sb[G_ASCII_DTOSTR_BUF_SIZE] = "null";
+      if (!isnan(ba)) { g_ascii_formatd(sb, sizeof sb, "%.1f", ba); }
+      g_string_append_printf(s, ",\"div\":{\"mode\":\"merged\",\"cycles\":%" G_GUINT64_FORMAT
+                             ",\"all\":%" G_GUINT64_FORMAT ",\"sum\":%" G_GUINT64_FORMAT
+                             ",\"a\":%" G_GUINT64_FORMAT ",\"b\":%" G_GUINT64_FORMAT
+                             ",\"only_sum\":%" G_GUINT64_FORMAT ",\"only_a\":%" G_GUINT64_FORMAT
+                             ",\"only_b\":%" G_GUINT64_FORMAT ",\"since\":%" G_GINT64_FORMAT
+                             ",\"snr_ba_db\":%s}",
+                             cyc, all, by[SKIM_JS8_SRC_SUM], by[SKIM_JS8_SRC_A], by[SKIM_JS8_SRC_B],
+                             n[1u << SKIM_JS8_SRC_SUM], n[1u << SKIM_JS8_SRC_A], n[1u << SKIM_JS8_SRC_B],
+                             from / 1000, sb);
+    } else {
+      g_string_append(s, ",\"div\":null");
+    }
     g_string_append_c(s, '}');
     g_hash_table_unref(calls);
     g_hash_table_unref(now);
@@ -869,6 +1099,10 @@ char *skim_hd_js8_frames_json(SkimHdJs8 *j, double dial_hz, gint64 since_ms) {
     g_string_append_printf(s, ",\"deep\":%s,\"ok\":%s,\"text\":", d->deep ? "true" : "false",
                            d->confirmed ? "true" : "false");
     jstr(s, d->f.text);
+    if (x->merged) {                                  /* who decoded it */
+      g_string_append_printf(s, ",\"src\":\"%s%s%s\"", d->src & (1u << SKIM_JS8_SRC_SUM) ? "s" : "",
+                             d->src & (1u << SKIM_JS8_SRC_A) ? "a" : "", d->src & (1u << SKIM_JS8_SRC_B) ? "b" : "");
+    }
     g_string_append_c(s, '}');
   }
   g_mutex_unlock(&j->lock);

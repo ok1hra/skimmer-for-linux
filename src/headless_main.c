@@ -200,6 +200,7 @@ typedef struct {
   gboolean      bc_same;
   guint         ft8_div;       /* FT8/FT4 here take each antenna beside the
                                 * combination (ft8.h's SKIM_FT8_DIV_*)        */
+  gboolean      js8_div;       /* … and JS8, decoded on all three (merged)    */
   SkimPhaseHist *phist;        /* main loop: what phasing gave, kept (phase_hist.h) */
   /* the phasing panel's state, live (main loop): what Save writes */
   gint          ph_mode;
@@ -568,8 +569,8 @@ static void phase_band_iq(Band *b, const float *a, const float *bb, guint n, dou
 enum { DIGI_WSPR = 1, DIGI_FT8 = 2, DIGI_JS8 = 4, DIGI_JTTY = 8 };
 typedef struct {
   guint   n, what;          /* frames; DIGI_* the band's modes want it       */
-  gboolean div;             /* … then antenna A's and B's own (FT8/FT4 on
-                             * both antennas: ft8.h)                         */
+  gboolean div;             /* … then antenna A's and B's own (FT8/FT4 and
+                             * JS8 on both antennas: ft8.h, js8.h)           */
   gint64  t_us;             /* its arrival, real time                        */
   float   iq[];             /* 2n; div: 6n                                   */
 } DigiBlock;
@@ -591,7 +592,13 @@ static gpointer digi_thread(gpointer data) {
         skim_hd_ft8_push_div(h->ft8, a->i, SKIM_FT8_SRC_B, d->iq + 4 * (gsize)d->n, d->n, d->t_us);
       }
     }
-    if (d->what & DIGI_JS8) { skim_hd_js8_push_at(h->js8, a->i, d->iq, d->n, d->t_us); }
+    if (d->what & DIGI_JS8) {
+      skim_hd_js8_push_at(h->js8, a->i, d->iq, d->n, d->t_us);
+      if (d->div && b->js8_div) {
+        skim_hd_js8_push_div(h->js8, a->i, SKIM_JS8_SRC_A, d->iq + 2 * (gsize)d->n, d->n, d->t_us);
+        skim_hd_js8_push_div(h->js8, a->i, SKIM_JS8_SRC_B, d->iq + 4 * (gsize)d->n, d->n, d->t_us);
+      }
+    }
     if (d->what & DIGI_JTTY) { skim_hd_jtty_push_at(h->jtty, a->i, d->iq, d->n, d->t_us); }
     g_atomic_int_add(&b->digi_queued, -(gint)d->n);
     g_free(d);
@@ -685,9 +692,10 @@ static void rx_iq2_cb(guint i, const float *iq, const float *iq_b, guint n, doub
   }
   if (off) { return; }
   if (what) {
-    /* FT8/FT4 on both antennas ([phase] digital): each antenna's own beside
-     * the combination — not while B is missing (the combination is A then) */
-    const gboolean div = (what & DIGI_FT8) && iq_b && b->ft8_div;
+    /* FT8/FT4 and JS8 on both antennas ([phase] digital): each antenna's own
+     * beside the combination — not while B is missing (the combination is A
+     * then) */
+    const gboolean div = iq_b && (((what & DIGI_FT8) && b->ft8_div) || ((what & DIGI_JS8) && b->js8_div));
     digi_push(h, i, digi_iq, n, rate, what, div ? iq : NULL, div ? iq_b : NULL);
   }
   if (b->worker) {                             /* decoded on another PC     */
@@ -756,7 +764,7 @@ static void phase_json(GString *json, Band *b) {
   /* the digital modes ([phase] digital): the windows measured by themselves,
    * B against A, and the reference antenna each decided (null: its group's) */
   static const char *const DIGI[] = { "combined", "window", "merged" };
-  g_string_append_printf(json, ",\"digital\":\"%s\",\"win\":[", DIGI[MIN(b->ft8_div, 2u)]);
+  g_string_append_printf(json, ",\"digital\":\"%s\",\"win\":[", DIGI[b->js8_div ? 2u : MIN(b->ft8_div, 2u)]);
   SkimPipelinePhaseWin win[SKIM_PIPELINE_WIN_MAX];
   const guint nw = skim_pipeline_phase_wins(p, win, G_N_ELEMENTS(win));
   for (guint i = 0; i < nw; i++) {
@@ -4259,6 +4267,33 @@ static void ft8_cycle(const SkimHdFt8Cycle *c, gpointer user) {
   g_string_free(o, TRUE);
 }
 
+/* A period of a JS8 dial decoded on both antennas beside the combination
+ * ([phase] digital = merged; a thread of js8.c) that holds a frame: who
+ * decoded what, to the data log (datalog.h, "digi") — most periods of a JS8
+ * window hold nothing, and those are not written. */
+static void js8_cycle(const SkimHdJs8Cycle *c, gpointer user) {
+  Hd *h = user;
+  if (c->band >= h->nb || !h->dlog) { return; }
+  static const char *const WHO[8] = { "", "s", "a", "sa", "b", "sb", "ab", "sab" };
+  guint all = 0;
+  for (guint k = 1; k < 8; k++) { all += c->n[k]; }
+  if (!all) { return; }
+  GString *o = g_string_new(NULL);
+  g_string_append_printf(o, "\"mode\":\"JS8\",\"sub\":\"%s\",", c->sub);
+  dl_khz(o, "dial", c->dial_hz);
+  g_string_append_printf(o, ",\"cycle\":%" G_GINT64_FORMAT ",\"by\":{", c->start_ms);
+  for (guint k = 1, first = 1; k < 8; k++) {
+    if (!c->n[k]) { continue; }
+    g_string_append_printf(o, "%s\"%s\":%u", first ? "" : ",", WHO[k], c->n[k]);
+    first = 0;
+  }
+  g_string_append_printf(o, "},\"all\":%u", all);
+  dl_num(o, "snr_ba_db", c->snr_ba_db, "%.1f");
+  g_string_append_printf(o, ",\"snr_n\":%u", c->snr_n);
+  skim_hd_datalog_phase(h->dlog, h->band[c->band].name, "digi", o->str);
+  g_string_free(o, TRUE);
+}
+
 /* A station FT8/FT4 heard sending (a decoder thread of ft8.c, already folded
  * there): [filter], then PSK Reporter ([ft8] upload: once an hour a band and
  * mode, pskreporter.h) and the telnet feed — never the RBN's port — or, with
@@ -5350,13 +5385,29 @@ int main(int argc, char **argv) {
       rates[i] = c->band[i].rate;
     }
     char *jdir = g_build_filename(g_get_user_state_dir(), "ionospotter", NULL);
+    /* a band on both antennas, [phase] digital = merged: each antenna
+     * decoded beside the combination, a frame once (js8.h) */
+    gboolean jmerged[SKIM_HD_MAX_BANDS] = { FALSE };
+    for (guint i = 0; i < h->nb; i++) {
+      jmerged[i] = c->band[i].phased && c->phase_digital == SKIM_FT8_DIV_MERGED;
+    }
     const SkimHdJs8Config jc = {
       .submodes = c->js8_submodes, .lo_hz = c->js8_lo_hz, .hi_hz = c->js8_hi_hz,
       .threads = c->js8_threads, .serve = c->js8_serve, .clean_quality = c->js8_clean,
-      .band_on = js8_on, .dir = jdir, .spot = js8_spot, .user = h,
+      .band_on = js8_on, .dir = jdir, .band_merged = jmerged, .spot = js8_spot,
+      .cycle = js8_cycle, .user = h,
     };
     h->js8 = skim_hd_js8_new(&jc, h->nb, names, centres, rates);
     g_free(jdir);
+    guint jdiv = 0;
+    for (guint i = 0; i < h->nb; i++) {
+      h->band[i].js8_div = skim_hd_js8_band_merged(h->js8, i);
+      jdiv += h->band[i].js8_div;
+    }
+    if (jdiv) {
+      g_message("js8: %u band%s on both antennas — each antenna decoded beside the combination, the "
+                "frames merged ([phase] digital)", jdiv, jdiv == 1 ? "" : "s");
+    }
     char *dials = skim_hd_js8_dials_text(h->js8);
     char *jj = skim_hd_js8_status_json(h->js8);
     if (!*dials) {

@@ -661,18 +661,19 @@ beats every combination — the group's own reference did not switch there
 in 3 minutes (too few stations steered). The sample is small (24 minutes
 of one evening): it ranks the modes, it does not prove a dB.
 
-### FT8 and FT4 on both antennas: `[phase] digital` (2026-12-05)
+### FT8, FT4 and JS8 on both antennas: `[phase] digital` (2026-12-05)
 
 The digital modes' combination is the reference antenna (and its
 canceller where the group's noise is one source), and the reference is
 learnt from the CW stations the decoders hold. An FT8 window holds none,
 and it can prefer the other antenna: on 30 m B alone decoded 40 messages
 and every combination 31. `[phase] digital` (Settings → Bands & modes,
-"FT8 and FT4 on both antennas"; a restart) is what FT8 and FT4 do about
-it on a phased band:
+"FT8, FT4 and JS8 on both antennas"; a restart) is what the digital modes
+do about it on a phased band:
 
 - **`combined`** (the default): the combination alone, as before.
-- **`window`**: each dial takes antenna A's and antenna B's IQ through a
+- **`window`** (FT8 and FT4; JS8 stays on the combination): each dial
+  takes antenna A's and antenna B's IQ through a
   front end of its own beside the combination's
   (`skim_hd_ft8_push_div`), and every cycle the window's stations are
   measured on B against A without a decoder (`src/headless/win_snr.c`):
@@ -695,7 +696,7 @@ it on a phased band:
   a clean one of another. What each stream gave is counted over the cycles
   all three decoded (status.json `ft8.rx[].div`: all, sum, a, b, only_*;
   Statistics → Phasing shows it), so the gain is read off the running
-  station, not assumed.
+  station, not assumed. JS8 is merged the same way (below).
 
 Measured against the decoder's own SNR of the messages both antennas
 decoded (the medians of the cycles): 30 m FT8 +6.8 dB (the decoder +6.5),
@@ -731,12 +732,48 @@ their group's on 160 m and 80 m FT8 (+1.8, +1.1). Merging costs the FT8
 decoders' CPU three times: 76 → 203 s of `ionospotter-ft8d` for the five
 bands' 180 s (0.42 → 1.13 of a core; 80 m, the fullest window, 17 → 49 %).
 
-FT8 and FT4 only: JS8 and WSPR run in cycles too and could be merged the
-same way, but the pairs hold too little of either to measure what it
-gives (one WSPR cycle a pair); JTTY is a stream — nothing to merge by
-message. The `[datalog]` item `phase` keeps a `digi` line a cycle (the
-window's measure, the reference, and merged: the messages by who decoded
-them) beside the combiner's states and events.
+**JS8, merged** (Dan, 2026-12-05: "finish merged decoding for JS8";
+`src/headless/js8.c`). A JS8 dial of a band on both antennas takes antenna
+A's and antenna B's IQ beside the band's own (`skim_hd_js8_push_div`),
+each through a front end and a kept-running `ionospotter-js8d` of its own
+— the decoder's soft combining over a dial's earlier periods is a stream's
+own — and every period of every submode is decoded three times. A frame is
+kept once: the same dial, period, submode, frame (its 12 characters and
+transmission bits) and frequency (within 4 tones: a data frame names
+nobody, so two stations may send the same one), with who decoded it
+(`/api/js8` `"src":"sab"`), its best SNR and its best quality. The
+deep-frame rule (docs/JS8.md) holds across the streams: a frame deep in
+one stream and clean in another is clean — its call confirmed, to the
+feed; the same deep frame on two or three streams of one period confirms
+nothing, because the combination is made of the two antennas and a false
+decode of one is the other's too. That still takes another period,
+MASTER.SCP or js8-known.tsv. A compound call's two frames may come from
+different streams. What each stream gave is counted over the periods all
+three decoded (status.json `js8.rx[].div`, FT8's fields and `snr_ba_db`;
+Statistics → Phasing, the JS8 table). While antenna B does not come, the
+periods are decoded from what came and not counted.
+
+What it gives on JS8 is **not measured on air**: the eight recorded pairs
+hold one JS8 frame in 24 minutes — 40 m, G5NGL at −14 dB, a deep frame.
+Only antenna A decoded it; the combination did not, so `combined` gives 0
+frames there and `merged` 1 (`ionospotter-js8-replay A.cf32 --b B.cf32
+--digital merged`, the pair the product's way). FT8's +10 % is the
+nearest figure — JS8 normal is the same 8-FSK at the same rate, in a far
+emptier window — and no measurement of JS8; the page's count on the
+running station is one. The cost is measured: `ionospotter-js8d` 4.7 →
+14.1 s of CPU for the pair's 180 s (2.6 → 7.8 % of a core a dial, all four
+submodes), two more front ends a dial (about 1.4 % of a core each at
+96 kHz), three kept-running helpers a dial instead of one. The js8 gate
+has the mechanism on three synthetic streams: a station on all three, one
+on each alone, a frame deep on two and clean on the third, the same deep
+frame on all three, antenna B missing.
+
+WSPR is not merged (one cycle a pair recorded: nothing to measure);
+JTTY is a stream — nothing to merge by message. The `[datalog]` item
+`phase` keeps a `digi` line a cycle (the window's measure, the reference,
+and merged: the messages by who decoded them; for JS8 a line for each
+period that held a frame, `"mode":"JS8"` with its `sub`) beside the
+combiner's states and events.
 
 ## Settings and coexistence
 

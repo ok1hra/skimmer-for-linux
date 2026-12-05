@@ -13,8 +13,13 @@
  * not (USB's mirror), each sender is a spot once a band in 10 min. With
  * every frame taken as deep: a call goes to the page first and to the feed
  * once a second period confirms it, or MASTER.SCP does, or js8-known.tsv
- * (which the run writes and the next one reads). Last, a decoder slower
- * than the periods: the waiting ones are skipped, counted.
+ * (which the run writes and the next one reads). A decoder slower than the
+ * periods: the waiting ones are skipped, counted. Last, both antennas
+ * beside the combination (merged decoding): three streams with a station
+ * on all and one on each alone — every frame once with who decoded it, a
+ * spot each; a frame deep on two and clean on the third (a decoder that says
+ * so) is clean, the feed's; the same deep frame on all three confirms
+ * nothing; a period one antenna did not give is decoded and not counted.
  *
  * argv: IONOSPOTTER-JS8D IONOSPOTTER-JS8CODE
  *
@@ -242,6 +247,61 @@ static void air(SkimHdJs8 *j, double rate, gint64 base_s, double secs, Sig *sig,
   g_rand_free(r);
 }
 
+/* … and the same air on both antennas beside the combination: three streams
+ * on one clock — the band's own IQ, antenna A's, antenna B's — each with its
+ * own noise, station k on stream x at by[k][x] dB (under −90: not there).
+ * with_b FALSE: antenna B gives nothing. */
+static void air3(SkimHdJs8 *j, double rate, gint64 base_s, double secs, Sig *sig, guint nsig,
+                 const double by[][SKIM_JS8_NSRC], guint seed, gboolean with_b) {
+  GRand *r = g_rand_new_with_seed(seed);
+  const guint blk = 1024;
+  float *iq[SKIM_JS8_NSRC];
+  for (guint x = 0; x < SKIM_JS8_NSRC; x++) { iq[x] = g_new(float, 2 * blk); }
+  const guint64 total = (guint64)(secs * rate);
+  for (guint k = 0; k < nsig; k++) {
+    sig[k].ph = 0;
+    sig[k].nt = tones(sig[k].sub, sig[k].type, sig[k].raw, sig[k].t);
+  }
+  for (guint64 f0 = 0; f0 < total; f0 += blk) {
+    for (guint i = 0; i < blk; i++) {
+      const double t = -2.0 + (double)(f0 + i) / rate;
+      double re[SKIM_JS8_NSRC], im[SKIM_JS8_NSRC];
+      for (guint x = 0; x < SKIM_JS8_NSRC; x++) {
+        re[x] = gauss(r);
+        im[x] = gauss(r);
+      }
+      for (guint k = 0; k < nsig; k++) {
+        Sig *s = &sig[k];
+        if (t < 0 || s->nt != 79) { continue; }
+        const double period = skim_js8_sub_period_ms(s->sub) / 1000.0;
+        const double df = SKIM_JS8_RATE / NSPS[s->sub];
+        const guint cyc = (guint)floor(t / period);
+        const double ts = t - cyc * period - START_S[s->sub];
+        const int sym = (int)floor(ts * SKIM_JS8_RATE / NSPS[s->sub]);
+        if (cyc >= s->periods || ts < 0 || sym >= 79) { continue; }
+        s->ph += 2 * G_PI * (s->rf + df * s->t[sym] - CENTRE) / rate;
+        for (guint x = 0; x < SKIM_JS8_NSRC; x++) {
+          if (by[k][x] < -90) { continue; }
+          const double a = sqrt(pow(10, by[k][x] / 10) * 2500.0 * 2.0 / rate);
+          re[x] += a * cos(s->ph);
+          im[x] += a * sin(s->ph);
+        }
+      }
+      for (guint x = 0; x < SKIM_JS8_NSRC; x++) {
+        iq[x][2 * i] = (float)re[x];
+        iq[x][2 * i + 1] = (float)im[x];
+      }
+    }
+    const gint64 t_end = base_s * G_USEC_PER_SEC + (gint64)((-2.0 + (double)(f0 + blk - 1) / rate) * 1e6);
+    skim_hd_js8_push_at(j, 0, iq[SKIM_JS8_SRC_SUM], blk, t_end);
+    skim_hd_js8_push_div(j, 0, SKIM_JS8_SRC_A, iq[SKIM_JS8_SRC_A], blk, t_end);
+    if (with_b) { skim_hd_js8_push_div(j, 0, SKIM_JS8_SRC_B, iq[SKIM_JS8_SRC_B], blk, t_end); }
+    if ((f0 / blk) % (guint64)(3 * rate / blk) == 0) { skim_hd_js8_drain(j); }
+  }
+  for (guint x = 0; x < SKIM_JS8_NSRC; x++) { g_free(iq[x]); }
+  g_rand_free(r);
+}
+
 /* ---- the spots ---------------------------------------------------------------------- */
 
 static GMutex spot_lock;
@@ -376,6 +436,9 @@ static void end_to_end(double rate, gboolean serve, const char *dir) {
                   strstr(st, "\"spots\":4,") && strstr(st, "\"skipped\":0,") &&
                   strstr(st, "{\"band\":\"20m\",\"stations\":4,") && strstr(st, "\"error\":null"));
   g_free(what);
+  what = g_strdup_printf("%s: one antenna: no frame says who decoded it, the row has no count of it", tag);
+  check(what, !strstr(all, "\"src\":") && strstr(st, "\"div\":null") && !skim_hd_js8_band_merged(j, 0));
+  g_free(what);
   char *d = skim_hd_js8_frames_json(j, DIAL, base_s * 1000 + 15000);
   what = g_strdup_printf("%s: the frames since the second normal period: its heartbeat and later ones", tag);
   check(what, count(d, "\"raw\":\"31-QkpgqOT6W\"") == 1);
@@ -483,6 +546,203 @@ static void slow(const char *dir) {
   g_free(fake);
 }
 
+/* ---- both antennas beside the combination -------------------------------------------- */
+
+static guint cyc_n, cyc_frames, cyc_ab;
+static double cyc_ba;
+
+static void cycle_cb(const SkimHdJs8Cycle *c, gpointer user) {
+  (void)user;
+  g_mutex_lock(&spot_lock);
+  cyc_n++;
+  for (guint k = 1; k < 8; k++) { cyc_frames += c->n[k]; }
+  if (c->snr_n) {
+    cyc_ab += c->snr_n;
+    cyc_ba = c->snr_ba_db;
+  }
+  g_mutex_unlock(&spot_lock);
+}
+
+/* the frame of call in /api/js8's answer: its "src" and a field of it */
+static gboolean frame_has(const char *all, const char *call, const char *field) {
+  char *needle = g_strdup_printf("\"call\":\"%s\"", call);
+  const char *p = strstr(all, needle);
+  g_free(needle);
+  if (!p) { return FALSE; }
+  const char *e = strchr(p, '}');
+  const char *q = strstr(p, field);
+  return q && e && q < e;
+}
+
+static void merged(const char *dir) {
+  char *state = g_build_filename(dir, "merged", NULL);
+  g_mkdir_with_parents(state, 0755);
+  const char *names[] = { "20m" };
+  const double centres[] = { CENTRE };
+  const gboolean on = TRUE;
+  SkimHdJs8Config cfg = { .submodes = SKIM_JS8_M_ALL, .lo_hz = 200, .hi_hz = 3500, .threads = 2,
+                          .serve = TRUE, .clean_quality = 0.75, .dir = state, .decoder = js8d,
+                          .no_known = TRUE, .band_merged = &on, .spot = spot_cb, .cycle = cycle_cb };
+  g_mutex_lock(&spot_lock);
+  g_string_truncate(spots, 0);
+  cyc_n = cyc_frames = cyc_ab = 0;
+  g_mutex_unlock(&spot_lock);
+  SkimHdJs8 *j = skim_hd_js8_new(&cfg, 1, names, centres, (const double[]){ 48000, 48000 });
+  check("merged: the receiver decodes both antennas beside its own IQ", skim_hd_js8_band_merged(j, 0));
+
+  /* OK1HRA on all three (two periods); DL1ABC only on antenna A, K1ABC only
+   * on antenna B, VK2XYZ only in the combination; the loud one below the
+   * dial on all three */
+  guint nsig;
+  Sig *sig = stations(&nsig);
+  const double by[5][SKIM_JS8_NSRC] = {
+    { -10, -10, -10 }, { -99, -8, -99 }, { -99, -99, -6 }, { -12, -99, -99 }, { 0, 0, 0 },
+  };
+  const gint64 base_s = (g_get_real_time() / G_USEC_PER_SEC / 60) * 60 - 480;
+  air3(j, 48000, base_s, 2.0 + 30.6, sig, nsig, by, 4803, TRUE);
+  skim_hd_js8_drain(j);
+  char *all = skim_hd_js8_frames_json(j, 0, 0);
+  char *st = skim_hd_js8_status_json(j);
+  g_mutex_lock(&spot_lock);
+  char *sp = g_strdup(spots->str);              /* everything is decoded: no more come */
+  const guint periods = cyc_n, pframes = cyc_frames, pab = cyc_ab;
+  const double pba = cyc_ba;
+  g_mutex_unlock(&spot_lock);
+  g_print("     %s\n     %s\n     spots: %s\n", all, st, sp);
+  check("merged: five frames, each once: OK1HRA's two, DL1ABC, K1ABC, VK2XYZ — not the one below the dial",
+        count(all, "\"raw\":") == 5 && count(all, "\"call\":\"OK1HRA\"") == 2 &&
+            count(all, "\"call\":\"DL1ABC\"") == 1 && count(all, "\"call\":\"K1ABC\"") == 1 &&
+            count(all, "\"call\":\"VK2XYZ\"") == 1);
+  check("merged: who decoded it — OK1HRA all three (both periods), DL1ABC antenna A, K1ABC antenna B, "
+        "VK2XYZ the combination",
+        count(all, "\"src\":\"sab\"") == 2 && frame_has(all, "OK1HRA", "\"src\":\"sab\"") &&
+            frame_has(all, "DL1ABC", "\"src\":\"a\"") && frame_has(all, "K1ABC", "\"src\":\"b\"") &&
+            frame_has(all, "VK2XYZ", "\"src\":\"s\""));
+  check("merged: a spot each, to the feed — also the two only one antenna heard",
+        count(sp, ";") == 4 && spot_near("OK1HRA", 14079000, "CQ 20m JO70 FEED;") &&
+            spot_near("DL1ABC", 14079600, "CQ 20m JO62 FEED;") && spot_near("K1ABC", 14080200, "DE 20m - FEED;") &&
+            spot_near("VK2XYZ", 14080800, "CQ 20m QF57 FEED;"));
+  check("merged: the status: 11 periods, 5 frames; all three decoded 11 periods — 5 frames, 3 each, "
+        "one only the combination's, one only A's, one only B's",
+        strstr(st, "\"cycles\":11,\"decodes\":5,") && strstr(st, "\"spots\":4,") &&
+            strstr(st, "\"div\":{\"mode\":\"merged\",\"cycles\":11,\"all\":5,\"sum\":3,\"a\":3,\"b\":3,"
+                       "\"only_sum\":1,\"only_a\":1,\"only_b\":1,"));
+  char *what = g_strdup_printf("merged: a report a period all three decoded: %u (11), their frames %u (5); "
+                               "B against A on the %u both decoded (2): %+.0f dB (0 ± 3)",
+                               periods, pframes, pab, pba);
+  check(what, periods == 11 && pframes == 5 && pab == 2 && fabs(pba) <= 3);
+  g_free(what);
+  g_free(sp);
+  g_free(all);
+  g_free(st);
+  skim_hd_js8_free(j);
+
+  /* a frame read with many errors in the combination and on antenna A — a
+   * deep frame — and clean on antenna B: a decoder that says so by the
+   * stream's work dir, one decoder thread (the three streams of a period in
+   * the order they came: the band's own, A's, B's). The page first, the
+   * feed once B's clean decode comes; the frame clean, with B's SNR. */
+  char *fake = g_build_filename(dir, "div-js8d", NULL);
+  g_file_set_contents(fake,
+                      "#!/bin/sh\n"
+                      "if [ \"$2\" = 0 ]; then\n"
+                      "  case \"$(basename \"$PWD\")\" in\n"
+                      "    *a) echo '000000 0 -21 0.1 400.0 3 0.60 1tkPeEruOVDG' ;;\n"
+                      "    *b) echo '000000 0 -9 0.1 401.0 3 0.95 1tkPeEruOVDG' ;;\n"
+                      "    *) echo '000000 0 -22 0.1 399.5 3 0.60 1tkPeEruOVDG' ;;\n"
+                      "  esac\n"
+                      "fi\n"
+                      "echo '<DecodeFinished>'\n", -1, NULL);
+  g_chmod(fake, 0755);
+  g_mutex_lock(&spot_lock);
+  g_string_truncate(spots, 0);
+  g_mutex_unlock(&spot_lock);
+  cfg.decoder = fake;
+  cfg.serve = FALSE;
+  cfg.threads = 1;
+  cfg.submodes = SKIM_JS8_M_NORMAL;
+  cfg.clean_quality = 0.80;
+  j = skim_hd_js8_new(&cfg, 1, names, centres, (const double[]){ 48000, 48000 });
+  air3(j, 48000, base_s + 120, 2.0 + 16, NULL, 0, by, 4804, TRUE);
+  skim_hd_js8_drain(j);
+  all = skim_hd_js8_frames_json(j, 0, 0);
+  st = skim_hd_js8_status_json(j);
+  g_mutex_lock(&spot_lock);
+  sp = g_strdup(spots->str);
+  g_mutex_unlock(&spot_lock);
+  g_print("     %s\n     spots: %s\n", all, sp);
+  check("merged: F5ABC deep in the combination and on A, clean on B: one frame of all three — clean, "
+        "confirmed, B's SNR (−9 dB) and quality",
+        count(all, "\"raw\":") == 1 && frame_has(all, "F5ABC", "\"src\":\"sab\"") &&
+            frame_has(all, "F5ABC", "\"deep\":false,\"ok\":true") && strstr(all, "\"snr\":-9,") &&
+            strstr(all, "\"q\":0.950,"));
+  check("merged: … to the page from the combination's deep decode, to the feed from antenna B's clean one",
+        count(sp, ";") == 2 && g_str_has_prefix(sp, "F5ABC 14078400 CQ 20m JN18 PAGE;F5ABC 14078") &&
+            g_str_has_suffix(sp, " CQ 20m JN18 FEED;") && strstr(st, "\"deep\":0,\"confirmed\":1,"));
+  g_free(sp);
+  g_free(all);
+  g_free(st);
+  skim_hd_js8_free(j);
+  g_free(fake);
+
+  /* every frame deep (clean quality above 1): OK1HRA once on all three —
+   * three decodes of one period are one decode, the call is not confirmed */
+  g_mutex_lock(&spot_lock);
+  g_string_truncate(spots, 0);
+  g_mutex_unlock(&spot_lock);
+  cfg.decoder = js8d;
+  cfg.serve = TRUE;
+  cfg.threads = 3;
+  cfg.submodes = SKIM_JS8_M_ALL;
+  cfg.clean_quality = 1.01;
+  j = skim_hd_js8_new(&cfg, 1, names, centres, (const double[]){ 48000, 48000 });
+  sig = stations(&nsig);
+  sig[0].periods = 1;
+  air3(j, 48000, base_s + 240, 2.0 + 16, sig, 1, by, 4805, TRUE);
+  skim_hd_js8_drain(j);
+  all = skim_hd_js8_frames_json(j, 0, 0);
+  st = skim_hd_js8_status_json(j);
+  g_mutex_lock(&spot_lock);
+  g_print("     %s\n     spots: %s\n", all, spots->str);
+  const guint nsp = count(spots->str, ";");
+  g_mutex_unlock(&spot_lock);
+  check("merged, deep: OK1HRA's frame on all three is one deep frame, not confirmed — the page only",
+        count(all, "\"raw\":") == 1 && frame_has(all, "OK1HRA", "\"src\":\"sab\"") &&
+            frame_has(all, "OK1HRA", "\"deep\":true,\"ok\":false") &&
+            nsp == 1 && spot_near("OK1HRA", 14079000, "CQ 20m JO70 PAGE;") &&
+            strstr(st, "\"deep\":1,\"confirmed\":0,"));
+  g_free(all);
+  g_free(st);
+  skim_hd_js8_free(j);
+
+  /* antenna B gives nothing: the periods are decoded from the two that
+   * came, and none is counted */
+  g_mutex_lock(&spot_lock);
+  g_string_truncate(spots, 0);
+  cyc_n = cyc_frames = cyc_ab = 0;
+  g_mutex_unlock(&spot_lock);
+  cfg.clean_quality = 0.75;
+  j = skim_hd_js8_new(&cfg, 1, names, centres, (const double[]){ 48000, 48000 });
+  sig = stations(&nsig);
+  sig[0].periods = 1;
+  air3(j, 48000, base_s + 360, 2.0 + 16, sig, 1, by, 4806, FALSE);
+  skim_hd_js8_drain(j);
+  all = skim_hd_js8_frames_json(j, 0, 0);
+  st = skim_hd_js8_status_json(j);
+  g_print("     %s\n     %s\n", all, st);
+  g_mutex_lock(&spot_lock);
+  const guint counted = cyc_n;
+  g_mutex_unlock(&spot_lock);
+  check("merged, antenna B missing: OK1HRA decoded by the two that came, a spot; no period counted",
+        count(all, "\"raw\":") == 1 && frame_has(all, "OK1HRA", "\"src\":\"sa\"") &&
+            spot_near("OK1HRA", 14079000, "CQ 20m JO70 FEED;") && counted == 0 &&
+            strstr(st, "\"div\":{\"mode\":\"merged\",\"cycles\":0,\"all\":0,"));
+  g_free(all);
+  g_free(st);
+  skim_hd_js8_free(j);
+  g_free(state);
+}
+
 int main(int argc, char **argv) {
   if (argc < 3) {
     g_printerr("usage: %s IONOSPOTTER-JS8D IONOSPOTTER-JS8CODE\n", argv[0]);
@@ -500,6 +760,7 @@ int main(int argc, char **argv) {
   }
   if (!only || !strcmp(only, "deep")) { deep(dir); }
   if (!only || !strcmp(only, "slow")) { slow(dir); }
+  if (!only || !strcmp(only, "merged")) { merged(dir); }
   char *rm = g_strdup_printf("rm -rf '%s'", dir);
   if (system(rm) != 0) { g_printerr("could not remove %s\n", dir); }
   g_free(rm);

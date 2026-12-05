@@ -346,12 +346,12 @@ streaming from unless told to (`--take-over`).
   stations' own keying: the waterfall's **Φ +1.3 dB** (green: it pays, red:
   it costs), **Σ | A | B** beside it to see and hear one antenna alone, and
   Statistics → Phasing says after a week whether a band's second receiver
-  is worth it. FT8 and FT4 on such a band decode the combination; "FT8 and
-  FT4 on both antennas" (`[phase] digital`) can put them on the antenna
-  their own window hears better (`window`), or decode each antenna beside
-  the combination and keep every message once (`merged`: about 10 % more
-  messages for three times the FT8 decoders' CPU — the page counts what
-  each way decodes). A band that phasing costs for ten minutes runs on its better
+  is worth it. The digital modes on such a band decode the combination;
+  "FT8, FT4 and JS8 on both antennas" (`[phase] digital`) can put FT8 and
+  FT4 on the antenna their own window hears better (`window`), or decode
+  each antenna beside the combination and keep every message once
+  (`merged`, FT8, FT4 and JS8: about 10 % more FT8 messages for three
+  times those decoders' CPU — the page counts what each way decodes). A band that phasing costs for ten minutes runs on its better
   antenna alone for half an hour by itself. A phased band takes a second
   receiver of the board and about twice the band's CPU.
   [`docs/PHASING.md`](docs/PHASING.md).
@@ -1053,7 +1053,8 @@ line every 10 s (the band's sums, every noise group, every channel that
 holds something), a line at once for each event (the mode, the watchdog,
 antenna B missing, a group's reference antenna or null, a channel's guard,
 the hand-set channels) and a `digi` line for every FT8/FT4 cycle under
-`[phase] digital` — roughly 20–60 MB a day a band. `what=` picks some
+`[phase] digital` (merged JS8: for each period that held a frame) —
+roughly 20–60 MB a day a band. `what=` picks some
 (meta, words, trace, tap, decodes, spots, rbn, phase); `rbn=` other feeds
 (`telnet.reversebeacon.net:7001` is the RBN's FT8). Nothing is deleted —
 the words take a few GB a day on busy bands. To replay one band's

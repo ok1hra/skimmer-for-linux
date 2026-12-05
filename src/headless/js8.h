@@ -18,6 +18,16 @@
  * calls confirmed on JS8 in the last 90 days (<dir>/js8-known.tsv). A clean
  * frame's call is confirmed by itself.
  *
+ * A band on both antennas with merged decoding ([phase] digital = merged,
+ * docs/PHASING.md; Dan, 2026-12-05: "finish merged decoding for JS8"): a
+ * dial takes antenna A's and antenna B's IQ beside the band's own (the
+ * combination), each through a front end and a helper of its own, and all
+ * three are decoded every period. A frame is kept once — the same period,
+ * dial, submode, frame and frequency — with who decoded it, its best SNR
+ * and quality; a deep frame another stream read clean is clean. What each
+ * stream gave is counted over the periods all three decoded (status
+ * rx[].div), as FT8's.
+ *
  * Part of IonoSpotter. GPL-3.0-or-later.
  */
 #pragma once
@@ -36,6 +46,10 @@ G_BEGIN_DECLS
 #define SKIM_JS8_RECENT_S    1800       /* status: stations of the last 30 min   */
 #define SKIM_JS8_CONFIRM_S   1800       /* a deep call's second decode within    */
 #define SKIM_JS8_KNOWN_DAYS  90         /* js8-known.tsv keeps a call this long  */
+
+/* A merged dial's streams: the band's own IQ, antenna A's, antenna B's. */
+#define SKIM_JS8_NSRC        3
+enum { SKIM_JS8_SRC_SUM = 0, SKIM_JS8_SRC_A = 1, SKIM_JS8_SRC_B = 2 };
 
 /* The submodes by index 0..3 (the config's bits) and JS8's own number
  * (0 normal, 1 fast, 2 turbo, 4 slow — ionospotter-js8d's -m). */
@@ -77,6 +91,9 @@ typedef struct {
   char     call[20];                   /* its sender, valid, or ""              */
   gboolean deep;                       /* quality < clean_quality               */
   gboolean confirmed;                  /* the call may go to the feed           */
+  guint8   src;                        /* who decoded it: bits 1 << SKIM_JS8_SRC_* */
+  gint8    snr_by[SKIM_JS8_NSRC];      /* … and each one's SNR (merged decoding:
+                                        * snr is the best, quality the best)    */
 } SkimJs8Decode;
 
 /* One line of ionospotter-js8d ("HHMMSS SUB SNR DT FREQ TYPE QUALITY RAW"):
@@ -102,6 +119,23 @@ typedef void (*SkimHdJs8SpotCb)(const char *call, double freq_hz, int snr_db, gb
                                 const char *band, const char *grid, gint64 t,
                                 gboolean confirmed, const char *msg, gpointer user);
 
+/* Merged decoding: a period of a dial that all three streams decoded —
+ * its frames by who decoded them (n[bits of 1 << SKIM_JS8_SRC_*], each frame
+ * once), and of those both antennas decoded the mean of B's SNR − A's (NAN:
+ * none). Most periods of a JS8 window hold nothing. Runs on a decoder
+ * thread. */
+typedef struct {
+  guint       band;                    /* the receiver                          */
+  const char *rx_name;                 /* … its band name                       */
+  const char *sub;                     /* the submode's name                    */
+  double      dial_hz;
+  gint64      start_ms;                /* the period's UTC start                */
+  guint       n[1 << SKIM_JS8_NSRC];
+  double      snr_ba_db;
+  guint       snr_n;
+} SkimHdJs8Cycle;
+typedef void (*SkimHdJs8CycleCb)(const SkimHdJs8Cycle *c, gpointer user);
+
 typedef struct {
   guint       submodes;                /* SKIM_JS8_M_* bits                     */
   double      lo_hz, hi_hz;            /* the window above each dial            */
@@ -114,7 +148,10 @@ typedef struct {
   const char *decoder;                 /* NULL = skim_js8_find_decoder()        */
   const char *keep_wav;                /* <dir>/<band>-<sub>/…wav, bench only   */
   gboolean    no_known;                /* no js8-known.tsv (the gates)          */
+  const gboolean *band_merged;         /* per receiver: both antennas decoded
+                                        * beside its own IQ (NULL = none)       */
   SkimHdJs8SpotCb spot;
+  SkimHdJs8CycleCb cycle;              /* merged: a period all three decoded (NULL = none) */
   gpointer    user;
 } SkimHdJs8Config;
 
@@ -128,6 +165,13 @@ void       skim_hd_js8_push(SkimHdJs8 *j, guint b, const float *iq, guint n);
 /* Does receiver b hold one of its dials (its IQ is wanted)? NULL: no. */
 gboolean skim_hd_js8_band_used(SkimHdJs8 *j, guint b);
 void       skim_hd_js8_push_at(SkimHdJs8 *j, guint b, const float *iq, guint n, gint64 t_end_us);
+/* Receiver b decodes both antennas beside its own IQ (band_merged)? Then
+ * every block pushed goes with antenna A's and antenna B's of the same
+ * samples and the same time (src: SKIM_JS8_SRC_A, _B) — a period the three
+ * do not all have is decoded from what came and not counted. */
+gboolean   skim_hd_js8_band_merged(SkimHdJs8 *j, guint b);
+void       skim_hd_js8_push_div(SkimHdJs8 *j, guint b, guint src, const float *iq, guint n,
+                                gint64 t_end_us);
 /* Waits until every handed-over period is decoded (the bench, the gates). */
 void       skim_hd_js8_drain(SkimHdJs8 *j);
 
@@ -145,7 +189,9 @@ guint64    skim_hd_js8_skipped(SkimHdJs8 *j);
 char      *skim_hd_js8_dials_text(SkimHdJs8 *j);
 char      *skim_hd_js8_status_json(SkimHdJs8 *j);
 /* The frames of one dial (0 = all) since since_ms, for the palette:
- * {"now":ms,"frames":[{t,dial,band,sub,snr,dt,df,type,q,raw,call,deep,ok,text}…]}. */
+ * {"now":ms,"frames":[{t,dial,band,sub,snr,dt,df,type,q,raw,call,deep,ok,text}…]};
+ * a merged dial's also "src": who decoded it, of "s" (the band's own IQ),
+ * "a", "b". */
 char      *skim_hd_js8_frames_json(SkimHdJs8 *j, double dial_hz, gint64 since_ms);
 
 /* The kept-running decoders' CPU now (clock ticks, /proc) — the part of

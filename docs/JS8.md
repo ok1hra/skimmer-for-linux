@@ -80,6 +80,21 @@ heartbeats, white noise, SNR in 2500 Hz by the signal's power): 10/10 at
 −16 dB, 8/10 at −18, 7/10 at −19; the decoder's own SNR reads ~7 dB
 lower than that definition.
 
+## On both antennas
+
+A band on both antennas with `[phase] digital = merged` decodes JS8 on the
+combination, on antenna A and on antenna B and keeps every frame once
+(docs/PHASING.md, "JS8, merged"): three front ends and three kept-running
+decoders a dial, so three times the figures above — measured 4.7 → 14.1 s
+of decoder CPU on a 180 s pair. A deep frame that another stream read clean
+is clean; the same deep frame on several streams of one period is still one
+decode of the call. `/api/js8` frames then carry `"src"` (who decoded it,
+of `s`, `a`, `b`), status.json `js8.rx[].div` the counts. The recorded
+pairs hold one JS8 frame, so what merging gives JS8 is counted on the
+running station (Statistics → Phasing), not known from a bench.
+`ionospotter-js8-replay A.cf32 --b B.cf32 [--digital merged]` runs a
+recorded pair the product's way.
+
 ## The palette
 
 `web/js8-palette.js` polls `/api/js8?dial=&since=` (the last 90 s again

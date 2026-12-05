@@ -1912,17 +1912,35 @@ async function renderPhase(force) {
   phaseVerdict();
   phaseDigi();
 }
-// FT8 / FT4 on a band on both antennas (Settings → Bands & modes, [phase]
-// digital): what the window measures on B against A and the antenna it
-// picked, and — merged decoding — what each way decoded, counted over the
-// cycles all three decoded since the start (status.ft8, docs/PHASING.md).
+// FT8 / FT4 and JS8 on a band on both antennas (Settings → Bands & modes,
+// [phase] digital): what the FT8 window measures on B against A and the
+// antenna it picked, and — merged decoding — what each way decoded, counted
+// over the cycles all three decoded since the start (status.ft8,
+// status.js8, docs/PHASING.md).
+// a merged band's counts (rx[].div of either): cycles, merged, the
+// combination, each antenna, and what merging gave — six cells
+function phaseDigiCells(d, noun) {
+  if (!d.cycles || !d.all) {
+    return `<td>${fmt(d.cycles)}</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="l flat">nothing decoded yet</td>`;
+  }
+  const add = d.all - d.sum, pct = d.sum ? 100 * add / d.sum : null;
+  const cls = add > 0 && (pct == null || pct >= 2) ? 'good' : 'flat';
+  const say = add > 0 ? `+${fmt(add)} ${noun}${pct == null ? '' : ` (+${pct.toFixed(pct < 10 ? 1 : 0)} %)`} over the combination alone`
+    : 'nothing over the combination alone';
+  return `<td>${fmt(d.cycles)}</td><td class="${cls}"><b>${fmt(d.all)}</b></td>`
+    + `<td title="only the combination decoded ${fmt(d.only_sum)} of them">${fmt(d.sum)}</td>`
+    + `<td title="only this antenna decoded ${fmt(d.only_a)} of them">${fmt(d.a)}</td>`
+    + `<td title="only this antenna decoded ${fmt(d.only_b)} of them">${fmt(d.b)}</td>`
+    + `<td class="l ${cls}">${say}</td>`;
+}
 function phaseDigi() {
   const el = $('#phase-digi');
   if (!el) return;
   const f = status && status.ft8, rx = f && f.on ? (f.rx || []).filter((r) => r.div) : [];
-  if (!rx.length) { el.innerHTML = ''; return; }
+  const j8 = status && status.js8, jrx = j8 && j8.on ? (j8.rx || []).filter((r) => r.div) : [];
+  if (!rx.length && !jrx.length) { el.innerHTML = ''; return; }
   const sg = (x) => (x == null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`);
-  const merged = rx.some((r) => r.div.mode === 'merged');
+  const merged = rx.some((r) => r.div.mode === 'merged') || jrx.length > 0;
   const rows = ladderOrder(rx).map((r) => {
     const d = r.div, band = (status.bands || []).find((b) => b.band === r.band);
     const wins = (band && band.phase && band.phase.win) || [];
@@ -1937,29 +1955,24 @@ function phaseDigi() {
       return `<tr><td class="l"><b>${esc(r.band)}</b></td>${merged ? '<td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="l flat">measured only</td>' : ''}`
         + `<td class="l">${dials}</td></tr>`;
     }
-    if (!d.cycles || !d.all) {
-      return `<tr><td class="l"><b>${esc(r.band)}</b></td><td>${fmt(d.cycles)}</td><td>—</td><td>—</td><td>—</td><td>—</td>`
-        + `<td class="l flat">nothing decoded yet</td><td class="l">${dials}</td></tr>`;
-    }
-    const add = d.all - d.sum, pct = d.sum ? 100 * add / d.sum : null;
-    const cls = add > 0 && (pct == null || pct >= 2) ? 'good' : 'flat';
-    const say = add > 0 ? `+${fmt(add)} messages${pct == null ? '' : ` (+${pct.toFixed(pct < 10 ? 1 : 0)} %)`} over the combination alone`
-      : 'nothing over the combination alone';
-    return `<tr><td class="l"><b>${esc(r.band)}</b></td><td>${fmt(d.cycles)}</td><td class="${cls}"><b>${fmt(d.all)}</b></td>`
-      + `<td title="only the combination decoded ${fmt(d.only_sum)} of them">${fmt(d.sum)}</td>`
-      + `<td title="only this antenna decoded ${fmt(d.only_a)} of them">${fmt(d.a)}</td>`
-      + `<td title="only this antenna decoded ${fmt(d.only_b)} of them">${fmt(d.b)}</td>`
-      + `<td class="l ${cls}">${say}</td><td class="l">${dials}</td></tr>`;
+    return `<tr><td class="l"><b>${esc(r.band)}</b></td>${phaseDigiCells(d, 'messages')}<td class="l">${dials}</td></tr>`;
   }).join('');
-  const since = Math.min(...rx.map((r) => r.div.since || Infinity));
+  // JS8, merged: its frames the same way, and of those both antennas
+  // decoded the decoder's SNR on B against A
+  const jrows = ladderOrder(jrx).map((r) => `<tr><td class="l"><b>${esc(r.band)}</b></td>${phaseDigiCells(r.div, 'frames')}`
+    + `<td class="l">${r.div.snr_ba_db == null ? '—' : `${sg(r.div.snr_ba_db)} dB`}</td></tr>`).join('');
+  const since = Math.min(...rx.concat(jrx).map((r) => r.div.since || Infinity));
   const from = merged && isFinite(since) ? ` since ${new Date(since * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : '';
-  el.innerHTML = `<table class="grid"><tr><th class="l">FT8 / FT4</th>${merged
-    ? '<th title="the cycles all three were decoded in — only those are counted">cycles</th>'
-      + '<th title="the messages decoded, each once: what goes out">merged</th>'
+  const head = (what, unit, last) => `<tr><th class="l">${what}</th>${merged
+    ? `<th title="the ${unit} all three were decoded in — only those are counted">${unit}</th>`
+      + '<th title="what was decoded, each once: what goes out">merged</th>'
       + '<th title="what the band\'s combination alone decoded of them — what goes out without merging">the combination</th>'
-      + `<th>${esc(antIn(0))} alone</th><th>${esc(antIn(1))} alone</th><th class="l">what merging gives</th>` : ''}`
-    + `<th class="l" title="every cycle the window's stations measured on ${esc(antIn(1))} against ${esc(antIn(0))} (dB of SNR, the last cycles' mean) — past ±2 dB the decoders get that antenna">the window on ${esc(antIn(1))} against ${esc(antIn(0))}</th></tr>${rows}</table>`
-    + `<p class="sub mut">${merged ? `Messages${from}, counted over the cycles all three were decoded in. Merging takes about three times the FT8 decoders' CPU.`
+      + `<th>${esc(antIn(0))} alone</th><th>${esc(antIn(1))} alone</th><th class="l">what merging gives</th>` : ''}${last}</tr>`;
+  el.innerHTML = (rx.length ? `<table class="grid">${head('FT8 / FT4', 'cycles',
+      `<th class="l" title="every cycle the window's stations measured on ${esc(antIn(1))} against ${esc(antIn(0))} (dB of SNR, the last cycles' mean) — past ±2 dB the decoders get that antenna">the window on ${esc(antIn(1))} against ${esc(antIn(0))}</th>`)}${rows}</table>` : '')
+    + (jrx.length ? `<table class="grid">${head('JS8', 'periods',
+      `<th class="l" title="the frames both antennas decoded: the decoder's SNR on ${esc(antIn(1))} against ${esc(antIn(0))}, the last ones' mean">${esc(antIn(1))} against ${esc(antIn(0))}</th>`)}${jrows}</table>` : '')
+    + `<p class="sub mut">${merged ? `Messages${from}, counted over the cycles all three were decoded in. Merging takes about three times the ${rx.length && jrx.length ? 'FT8 and JS8' : jrx.length ? 'JS8' : 'FT8'} decoders' CPU.`
       : 'The window\'s own measure picks the antenna FT8 and FT4 decode on; Settings → Bands &amp; modes can also decode each antenna beside the combination and count what that gives.'}</p>`;
 }
 // Does phasing pay? A week of each phased band, measured on the stations'

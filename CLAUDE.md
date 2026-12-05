@@ -351,7 +351,23 @@ here; what was done and why is in git.
   `digi`). Five pairs: combined 1285 messages, window 1294 (30 m 31 → 39),
   merged 1418 (+10 %) for 3× the FT8 decoders' CPU.
   `ionospotter-ft8-replay A.cf32 --b B.cf32 --digital …` runs a pair the
-  product's way. JS8/WSPR not merged (too little recorded to measure). The page was looked
+  product's way. **JS8 is merged too** (v0.11.1, Dan 2026-12-05: "finish
+  merged decoding for JS8"; `window` leaves it on the combination): a dial
+  takes A's and B's IQ beside the band's own (`skim_hd_js8_push_div`), each
+  with a front end and a kept-running helper of its own (the decoder's
+  soft combining is a stream's own); a frame once — dial, period, submode,
+  raw + type, frequency within 4 tones — with `SkimJs8Decode.src`, the
+  best SNR and quality; deep in one stream + clean in another = clean
+  (`merge_frame`), the same deep frame on several streams of ONE period
+  confirms nothing (the combination is made of the two antennas);
+  status `js8.rx[].div`, Statistics → Phasing's JS8 table, datalog `digi`
+  `"mode":"JS8"` for a period that held a frame. NOT measured on air: the
+  pairs hold one JS8 frame (40 m, only A decoded it: combined 0, merged 1;
+  `ionospotter-js8-replay A.cf32 --b B.cf32 --digital merged`); js8d CPU
+  4.7 → 14.1 s on 180 s. The js8 gate's merged part uses a fake decoder
+  that answers by the stream's work dir for the deep-then-clean case — a
+  frame on the edge of decoding (deep at −19 dB, clean at −17, nothing at
+  −20) is no gate. WSPR not merged. The page was looked
   at in headless Chromium (`chromium-headless-shell` on hra2, driven over
   its DevTools port) against the simulated board, as `tests/rp-two-ip.sh`
   starts it — Status, the waterfall's bar, panel and monitor, Statistics →
@@ -1019,7 +1035,8 @@ here; what was done and why is in git.
   (`web/js8-palette.js`) puts the frames back into messages with WIFILT's
   `web/js8/js8-protocol.js` + JSC dictionary (copied unchanged —
   `web/js8/VENDOR.md`). Off on a worker and with the thermal guard's band.
-  `ionospotter-js8-replay FILE.cf32` is the bench. Needs a live check on air.
+  `ionospotter-js8-replay FILE.cf32` is the bench (`--b B.cf32 [--digital
+  merged]`: a recorded pair the product's way). Needs a live check on air.
 - **JTTY** (2026-11-30 at Dan's request; a band's `jtty` in [bands], the
   matrix's JTTY column; `src/headless/jtty.c`): WSJT-X 3.3's asynchronous
   keyboard mode (4-GFSK, 31.25 Bd, 1.888 s frames). Every JTTY dial

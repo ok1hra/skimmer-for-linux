@@ -8,6 +8,7 @@
  *
  *   ionospotter-js8-replay FILE.cf32 [--threads N] [--submodes LIST] [--oneshot]
  *                      [--clean Q] [--keep DIR] [--decoder PATH] [--start UNIX]
+ *                      [--b B.cf32 [--phase MODE] [--digital combined|merged]]
  *
  * --oneshot runs the helper once a period (no state between periods)
  * instead of one kept running a dial; --clean is the quality from which a
@@ -15,6 +16,16 @@
  *
  * The start is the .meta's start_unix (else its "start:" to the second);
  * --start overrides it.
+ *
+ * --b: a band on both antennas, as the product runs it (docs/PHASING.md,
+ * "The digital modes"; as ionospotter-ft8-replay --b): FILE is antenna A,
+ * B.cf32 antenna B of the same samples ([record] of a phased band). A phased
+ * CW pipeline (CW v4, --phase auto|mvdr|mrc|a|b, default auto) gives the
+ * band-level coefficients of the digital modes, refreshed each stream
+ * second, and the combination is what JS8 decodes — with --digital merged
+ * ([phase] digital) both antennas are decoded beside it, a frame once: each
+ * DEC line says who decoded it ("src"), each CYC line what the three found
+ * in a period that held a frame.
  *
  * Part of IonoSpotter. GPL-3.0-or-later.
  */
@@ -25,10 +36,27 @@
 #include <string.h>
 #include <sys/resource.h>
 
+#include "engine/band_combine.h"
+#include "engine/pipeline.h"
 #include "headless/js8.h"
 
 static guint nspots;
 static GMutex lock;
+
+static void cycle_cb(const SkimHdJs8Cycle *c, gpointer user) {
+  (void)user;
+  guint all = 0;
+  for (guint k = 1; k < 8; k++) { all += c->n[k]; }
+  if (!all) { return; }
+  char a[G_ASCII_DTOSTR_BUF_SIZE] = "null";
+  if (!isnan(c->snr_ba_db)) { g_ascii_formatd(a, sizeof a, "%.1f", c->snr_ba_db); }
+  g_mutex_lock(&lock);
+  printf("CYC {\"t\":%" G_GINT64_FORMAT ",\"sub\":\"%s\",\"dial\":%.0f,\"n\":[%u,%u,%u,%u,%u,%u,%u,%u],"
+         "\"snr_ba_db\":%s,\"snr_n\":%u}\n",
+         c->start_ms, c->sub, c->dial_hz, c->n[0], c->n[1], c->n[2], c->n[3], c->n[4], c->n[5], c->n[6],
+         c->n[7], a, c->snr_n);
+  g_mutex_unlock(&lock);
+}
 
 static void spot_cb(const char *call, double freq_hz, int snr, gboolean cq, const char *band,
                     const char *grid, gint64 t, gboolean confirmed, const char *msg, gpointer user) {
@@ -76,9 +104,12 @@ static gboolean meta(const char *path, double *centre, double *rate, double *sta
 
 int main(int argc, char **argv) {
   const char *file = NULL, *keep = NULL, *decoder = NULL, *subs = "normal,fast,turbo,slow";
+  const char *file_b = NULL, *digital = "combined";
   guint threads = 2;
-  gboolean serve = TRUE;
+  gboolean serve = TRUE, merged = FALSE, usage = FALSE;
   double start = 0, start_arg = 0, clean = 0.80;
+  SkimCombinerConfig pcfg;
+  skim_combiner_config_default(&pcfg);
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--threads") && i + 1 < argc) { threads = (guint)atoi(argv[++i]); }
     else if (!strcmp(argv[i], "--submodes") && i + 1 < argc) { subs = argv[++i]; }
@@ -87,17 +118,45 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--decoder") && i + 1 < argc) { decoder = argv[++i]; }
     else if (!strcmp(argv[i], "--start") && i + 1 < argc) { start_arg = g_ascii_strtod(argv[++i], NULL); }
     else if (!strcmp(argv[i], "--oneshot")) { serve = FALSE; }
+    else if (!strcmp(argv[i], "--b") && i + 1 < argc) { file_b = argv[++i]; }
+    else if (!strcmp(argv[i], "--phase") && i + 1 < argc) { usage |= !skim_phase_mode_parse(argv[++i], &pcfg.mode); }
+    else if (!strcmp(argv[i], "--digital") && i + 1 < argc) {
+      digital = argv[++i];
+      merged = !strcmp(digital, "merged");
+      usage |= !merged && strcmp(digital, "combined") != 0;
+    }
     else if (!file) { file = argv[i]; }
   }
   double centre = 0, rate = 0;
   guint bits = 0;
-  if (!file || !meta(file, &centre, &rate, &start) || !skim_js8_parse_submodes(subs, &bits)) {
+  if (usage || !file || !meta(file, &centre, &rate, &start) || !skim_js8_parse_submodes(subs, &bits)) {
     fprintf(stderr, "usage: %s FILE.cf32 [--threads N] [--submodes LIST] [--oneshot] [--clean Q] "
-                    "[--keep DIR] [--decoder PATH] [--start UNIX]   (FILE.cf32.meta beside it)\n",
+                    "[--keep DIR] [--decoder PATH] [--start UNIX] [--b B.cf32 [--phase auto|mvdr|mrc|a|b] "
+                    "[--digital combined|merged]]   (FILE.cf32.meta beside it)\n",
             argv[0]);
     return 2;
   }
   if (start_arg > 0) { start = start_arg; }
+  FILE *in_b = NULL;
+  SkimPipeline *pipe_ab = NULL;           /* --b: the band's phased pipeline */
+  SkimBandCombine *bc = NULL;
+  if (file_b) {
+    if (!(in_b = fopen(file_b, "rb"))) {
+      perror(file_b);
+      return 2;
+    }
+    const SkimPipelineConfig pc = { .cw_engine = SKIM_CW_ENGINE_V4, .mode = SKIM_PIPELINE_MODE_CW,
+                                    .phased = TRUE, .phase = &pcfg };
+    pipe_ab = skim_pipeline_new(&pc);
+    GError *perr = NULL;
+    if (!skim_pipeline_start_offline(pipe_ab, &perr)) {
+      fprintf(stderr, "the phased pipeline: %s\n", perr ? perr->message : "?");
+      return 1;
+    }
+    bc = skim_band_combine_new(rate, 0);
+  } else {
+    merged = FALSE;
+  }
   FILE *in = fopen(file, "rb");
   if (!in) {
     perror(file);
@@ -108,15 +167,19 @@ int main(int argc, char **argv) {
   const SkimHdJs8Config cfg = { .submodes = bits, .lo_hz = 200, .hi_hz = 3500, .threads = threads,
                                 .serve = serve, .clean_quality = clean, .dir = dir,
                                 .decoder = decoder, .keep_wav = keep, .no_known = TRUE,
-                                .spot = spot_cb };
+                                .band_merged = &merged, .spot = spot_cb, .cycle = cycle_cb };
   SkimHdJs8 *j = skim_hd_js8_new(&cfg, 1, names, &centre, (const double[]){ rate, rate });
   char *dials = skim_hd_js8_dials_text(j);
-  printf("# %s: centre %.1f kHz, %.0f kHz, start %.3f; dials %s; %s, %s, clean q %.2f, %u threads\n",
+  printf("# %s: centre %.1f kHz, %.0f kHz, start %.3f; dials %s; %s, %s, clean q %.2f, %u threads%s\n",
          file, centre / 1e3, rate / 1e3, start, dials, subs, serve ? "serve" : "oneshot", clean,
-         threads);
+         threads, file_b ? "; on both antennas" : "");
+  if (file_b) { printf("# antenna B %s, phase %s, digital %s\n", file_b, skim_phase_mode_name(pcfg.mode), digital); }
   g_free(dials);
   const guint blk = (guint)(rate / 10);                 /* 100 ms */
-  float *iq = g_new(float, 2 * blk);
+  float *iq = g_new(float, 2 * blk), *iqb = g_new0(float, 2 * blk), *y = g_new(float, 2 * blk);
+  float *ca = file_b ? g_new(float, 2 * 16384) : NULL, *cb = file_b ? g_new(float, 2 * 16384) : NULL;
+  guint64 coef_next = 0;
+  gboolean comb_on = FALSE;
   guint64 frames = 0;
   const gint64 t0 = g_get_monotonic_time();
   gint64 dsp_us = 0;
@@ -129,7 +192,39 @@ int main(int argc, char **argv) {
     frames += got;
     const gint64 t_end = (gint64)llround((start + (double)(frames - 1) / rate) * 1e6);
     const gint64 a = g_get_monotonic_time();
-    skim_hd_js8_push_at(j, 0, iq, (guint)got, t_end);
+    if (in_b) {
+      /* as headless_main.c's rx_iq2_cb: the pipeline, its digital
+       * coefficients once a stream second, the combination (A itself
+       * while they are A alone), and each antenna beside it */
+      const size_t gb = fread(iqb, 2 * sizeof(float), got, in_b);
+      if (gb < got) { memset(iqb + 2 * gb, 0, 2 * (got - gb) * sizeof(float)); }
+      skim_pipeline_feed2(pipe_ab, iq, iqb, (guint)got, rate, centre);
+      if (frames - got >= coef_next) {
+        coef_next = frames - got + (guint64)rate;
+        double first = 0, spacing = 0;
+        const guint nc = skim_pipeline_phase_digi_coef(pipe_ab, ca, cb, 16384, &first, &spacing);
+        gboolean only_a = TRUE;
+        for (guint k = 0; k < nc && only_a; k++) {
+          only_a = ca[2 * k] == 1.0f && ca[2 * k + 1] == 0.0f && cb[2 * k] == 0.0f && cb[2 * k + 1] == 0.0f;
+        }
+        const gboolean on = nc > 0 && !only_a;
+        if (on) {
+          if (!comb_on) { skim_band_combine_reset(bc); }
+          skim_band_combine_set_weights(bc, ca, cb, nc, first, spacing);
+        }
+        comb_on = on;
+      }
+      const float *sum = iq;
+      if (comb_on) {
+        skim_band_combine_process(bc, iq, iqb, y, (guint)got);
+        sum = y;
+      }
+      skim_hd_js8_push_at(j, 0, sum, (guint)got, t_end);
+      skim_hd_js8_push_div(j, 0, SKIM_JS8_SRC_A, iq, (guint)got, t_end);
+      skim_hd_js8_push_div(j, 0, SKIM_JS8_SRC_B, iqb, (guint)got, t_end);
+    } else {
+      skim_hd_js8_push_at(j, 0, iq, (guint)got, t_end);
+    }
     dsp_us += g_get_monotonic_time() - a;
     if (frames >= next) {
       skim_hd_js8_drain(j);
@@ -137,6 +232,7 @@ int main(int argc, char **argv) {
     }
   }
   fclose(in);
+  if (in_b) { fclose(in_b); }
   const double feed_s = dsp_us / 1e6;
   skim_hd_js8_drain(j);
   const double wall_s = (g_get_monotonic_time() - t0) / 1e6;
@@ -157,6 +253,15 @@ int main(int argc, char **argv) {
   printf("# status %s\n", st);
   g_free(all);
   g_free(st);
+  if (pipe_ab) {
+    skim_pipeline_stop(pipe_ab);
+    skim_pipeline_free(pipe_ab);
+    skim_band_combine_free(bc);
+    g_free(ca);
+    g_free(cb);
+  }
+  g_free(iqb);
+  g_free(y);
   g_free(iq);
   char *rm = g_strdup_printf("rm -rf '%s'", dir);
   if (system(rm) != 0) { fprintf(stderr, "could not remove %s\n", dir); }
