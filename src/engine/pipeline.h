@@ -250,6 +250,9 @@ void skim_pipeline_set_feed_cb(SkimPipeline *p, SkimPipelineFeedCb cb, gpointer 
  * (callev.h, turned on by setting this). The operator's filter applies.
  * Set before skim_pipeline_start. Engine thread; st->cq is FALSE. */
 void skim_pipeline_set_heard_cb(SkimPipeline *p, SkimPipelineFeedCb cb, gpointer user);
+/* What phasing did for a phased band's station (the spot tap's numbers);
+ * FALSE when st is NULL or not phased. */
+gboolean skim_pipeline_station_phase(const SkimStation *st, SkimRbnPhase *out);
 
 /* Connect + start decoding. Blocks for the TCI handshake / the first HPSDR
  * packet. An HPSDR radio streaming to another client fails with

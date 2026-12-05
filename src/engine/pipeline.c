@@ -460,6 +460,19 @@ static const char *pipe_mode_str(const SkimPipeline *p) {
 
 static void station_gone_fwd(const SkimStation *st, gpointer user);
 
+/* What phasing did for a station of a phased band, as the spot's tap takes
+ * it (G over the better antenna as the record took it, over A, B − A, B's
+ * phase, A's share); FALSE for an unphased one. */
+gboolean skim_pipeline_station_phase(const SkimStation *st, SkimRbnPhase *out) {
+  if (!st || !st->phased) { return FALSE; }
+  const double best = isnan(st->snr2_b_db) || st->snr2_a_db >= st->snr2_b_db
+                          ? st->snr2_a_db : st->snr2_b_db;
+  const double sy = isnan(st->phase_gain_db) || isnan(best) ? NAN : best + st->phase_gain_db;
+  *out = (SkimRbnPhase){ st->phase_gain_db, sy - st->snr2_a_db, st->snr2_b_db - st->snr2_a_db,
+                         st->phase_deg, st->share_a };
+  return TRUE;
+}
+
 /* RBN spot_out sink → the telnet feed (user = the borrowed SkimRbnFeed). */
 static void rbn_sink_fwd(const char *call, const char *mode, double freq_hz,
                          double snr_db, double speed, gpointer user) {
@@ -515,13 +528,8 @@ static void rbn_sink_fwd(const char *call, const char *mode, double freq_hz,
   }
   /* a phased band: what phasing did for this station (the tap's, not the line's) */
   const SkimStation *pst = p->pmeter ? skim_station_table_lookup(p->stations, call) : NULL;
-  if (pst && pst->phased) {
-    /* the better antenna as the station record took it (G = SNR_Y − best) */
-    const double best = isnan(pst->snr2_b_db) || pst->snr2_a_db >= pst->snr2_b_db
-                            ? pst->snr2_a_db : pst->snr2_b_db;
-    const double sy = isnan(pst->phase_gain_db) || isnan(best) ? NAN : best + pst->phase_gain_db;
-    const SkimRbnPhase ph = { pst->phase_gain_db, sy - pst->snr2_a_db, pst->snr2_b_db - pst->snr2_a_db,
-                              pst->phase_deg, pst->share_a };
+  SkimRbnPhase ph;
+  if (skim_pipeline_station_phase(pst, &ph)) {
     skim_rbn_feed_spot_phased(p->cfg.rbn, call, mode, freq_hz, snr_db, speed, &ph);
   } else {
     skim_rbn_feed_spot(p->cfg.rbn, call, mode, freq_hz, snr_db, speed);
@@ -1631,6 +1639,7 @@ static void ev_spot(const SkimCallevSpot *s, gpointer user) {
     st.speed = s->wpm;
     st.snr_db = s->snr_db;
     st.snr2_db = st.snr2_a_db = st.snr2_b_db = st.phase_gain_db = st.phase_deg = st.share_a = NAN;
+    if (p->pmeter && p->nchan) { phase_fill(p, &st, chan_of_hz(p, s->hz)); }   /* Φ dB, A|B % */
     st.score = 1.0;
     st.cq = FALSE;
     st.last_heard = st.first_heard = st.heard_us = pipe_now_us(p);

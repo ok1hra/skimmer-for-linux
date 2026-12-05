@@ -3480,8 +3480,10 @@ static void heard_cb(const SkimStation *st, gpointer user) {
   g_mutex_unlock(&lock);
   g_free(key);
   if (!fresh || !h) { return; }
+  SkimRbnPhase ph;                             /* a phased band's: Φ dB, A|B % too */
+  const gboolean phased = skim_pipeline_station_phase(st, &ph);
   spot_nocq = TRUE;
-  spot_log_add(h, st->call, st->mode, st->freq_hz, st->snr_db, st->speed, NULL);
+  spot_log_add(h, st->call, st->mode, st->freq_hz, st->snr_db, st->speed, phased ? &ph : NULL);
   spot_nocq = FALSE;
 }
 
