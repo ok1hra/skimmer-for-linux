@@ -23,11 +23,29 @@
  *   spots       spots-YYYYMMDD.tsv — every spot the feed's tap sees (ours,
  *               workers', peers', the stations heard not calling), its time
  *               in ms: t_ms, khz, call, mode, snr_db, speed, band, source,
- *               nocq (1/0), phase_db, phase_a_db, ab_db, ab_deg, share_a
- *               (a phased band's: rbn_feed.h's SkimRbnPhase; empty = none)
+ *               nocq (1/0), phase_db, phase_a_db, ab_db, ab_deg, share_a,
+ *               ab_meter_db, held (a phased band's: rbn_feed.h's SkimRbnPhase;
+ *               empty = none. held: 0 = the combiner held no station there,
+ *               1 = it did and the three dB are its estimates, 2 = they were
+ *               MEASURED on the station's own keying)
  *   rbn         rbn-<host>-<port>-YYYYMMDD.txt — the RBN's telnet feed,
  *               every line as it came, after its arrival time in unix ms and
  *               a tab (logged in under [feed] call; reconnects every minute)
+ *   phase       phase-<band>.jsonl — a phased band's combiner, a JSON line:
+ *               {"t":<unix ms>,"kind":…,…}. "state" every 10 s: the mode, the
+ *               band's sums (status.json's phase), every noise group (its
+ *               edges, coherence, reference antenna, whether its noise is
+ *               nulled, what the reference was decided from) and every
+ *               channel that holds something (a station steering, a
+ *               measurement, a guard, a hand-set weight: the weight applied,
+ *               the station on A and B, the SNRs measured on its keying).
+ *               And a line at once for each event: "mode" (Settings, a try
+ *               in the waterfall, its going back), "watchdog" (on / off),
+ *               "b_missing", "ref" (a group's reference antenna changed),
+ *               "corr" (a group's null on / off), "guard" (a channel put on
+ *               one antenna / freed), "manual" (hand-set channels), and
+ *               "digi" (a digital mode's cycle on that band: what each
+ *               antenna and the combination decoded — headless_main.c)
  *
  * Every file is appended a line at a time and flushed, so a restart (an
  * exec) or a crash loses nothing written. Nothing is rotated or deleted:
@@ -50,11 +68,12 @@ enum {
   SKIM_DL_DECODES = 1 << 4,
   SKIM_DL_SPOTS = 1 << 5,
   SKIM_DL_RBN = 1 << 6,
-  SKIM_DL_ALL = (1 << 7) - 1,
+  SKIM_DL_PHASE = 1 << 7,
+  SKIM_DL_ALL = (1 << 8) - 1,
 };
 
 /* The bits' names, in their order. */
-static const char *const SKIM_DL_NAMES[] = { "meta", "words", "trace", "tap", "decodes", "spots", "rbn", NULL };
+static const char *const SKIM_DL_NAMES[] = { "meta", "words", "trace", "tap", "decodes", "spots", "rbn", "phase", NULL };
 
 /* "meta, words, rbn" → its bits; empty or NULL = all. FALSE and *bad (the
  * word not known; free it) for anything else. Inline: config.c parses it
@@ -95,6 +114,12 @@ void skim_hd_datalog_meta(SkimHdDatalog *d, const char *kind, const char *json);
 void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const char *mode,
                           double freq_hz, double snr_db, double speed, const char *band,
                           const char *src, gboolean nocq, const SkimRbnPhase *ph);
+
+/* phase-<band>.jsonl, one line (any thread): {"t":<now ms>,"kind":"<kind>"
+ * and, when given, `members` — an object's members without its braces,
+ * "\"a\":1,\"b\":2" — closed. Nothing without `phase` in what. */
+void skim_hd_datalog_phase(SkimHdDatalog *d, const char *band, const char *kind,
+                           const char *members);
 
 /* The RBN's telnet feed: a reader a "host:port" (NULL = the RBN's
  * telnet.reversebeacon.net:7000), logged in as call. FALSE + error without

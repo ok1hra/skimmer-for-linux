@@ -50,6 +50,11 @@
                                                * 116 k blocks, 160 m none)   */
 #define DRAIN_FRAMES   64                     /* per-channel read chunk      */
 #define HOLD_GRACE_S   0.3                    /* post-TX settle (T/R + att)  */
+/* a digital window measured by itself (skim_pipeline_phase_ref_hint) */
+#define WIN_REF_EMA     0.25                  /* of each new cycle           */
+#define WIN_REF_MIN_N   3                     /* cycles before it decides    */
+#define WIN_REF_HYST_DB 2.0                   /* past it: that antenna       */
+#define WIN_REF_IDLE_S  300                   /* not told that long: forgotten */
 #define HOLD_CAP_S     30.0                   /* a stuck trx must not freeze
                                                  the skimmer forever         */
 #define PRUNE_EVERY_US (2 * G_USEC_PER_SEC)
@@ -259,9 +264,15 @@ struct _SkimPipeline {
   float            *phase_bc;                  /* 4 × nchan: band ca, cb     */
   guint             phase_rows_n;
   SkimCombinerChanInfo *phase_ci;              /* nchan, frequency order     */
+  SkimPipelinePhaseGroup *phase_grp;           /* the noise groups (the data log) */
+  guint             phase_grp_n;
   /* hand-set channel weights by frequency (phase_lock; applied each update) */
   struct { double hz, g, ph; } man[SKIM_PIPELINE_MANUAL_MAX];
   guint             nman;
+  /* digital windows measured by themselves (skim_pipeline_phase_ref_hint;
+   * phase_lock; applied each update) */
+  struct { SkimPipelinePhaseWin w; gint64 last_us; } win[SKIM_PIPELINE_WIN_MAX];
+  guint             nwin;
 
   GAsyncQueue      *queue;                     /* IqBlock*                   */
   gint              q_frames;                  /* frames in it (atomic)      */
@@ -1026,6 +1037,7 @@ void skim_pipeline_free(SkimPipeline *p) {
   g_free(p->phase_rows);
   g_free(p->phase_bc);
   g_free(p->phase_ci);
+  g_free(p->phase_grp);
   g_mutex_clear(&p->phase_lock);
   g_mutex_clear(&p->pf_lock);
   g_cond_clear(&p->pf_wake);
@@ -1492,6 +1504,9 @@ static void phase_build(SkimPipeline *p, double rate, double out_rate) {
   for (guint i = 0; i < p->nchan; i++) { p->phase_bc[4 * (p->nchan + i)] = 1.0f; }
   g_free(p->phase_ci);
   p->phase_ci = g_new0(SkimCombinerChanInfo, p->nchan);
+  g_free(p->phase_grp);
+  p->phase_grp_n = skim_combiner_groups(p->comb);
+  p->phase_grp = g_new0(SkimPipelinePhaseGroup, MAX(p->phase_grp_n, 1u));
   for (guint i = 0; i < p->nchan; i++) { p->phase_bc[4 * i] = 1.0f; }
   memset(&p->phase_snap, 0, sizeof(p->phase_snap));
   g_mutex_unlock(&p->phase_lock);
@@ -1534,6 +1549,24 @@ static void phase_update(SkimPipeline *p, double center_hz) {
     }
     if (bd <= p->cfg.chan_bw_hz) {
       skim_combiner_set_manual(p->comb, best, TRUE, p->man[m].g, p->man[m].ph);
+    }
+  }
+  /* the digital windows that decided: their channels' reference antenna */
+  skim_combiner_clear_digi_ref(p->comb);
+  const gint64 mono = g_get_monotonic_time();
+  guint keep = 0;
+  for (guint m = 0; m < p->nwin; m++) {
+    if (mono - p->win[m].last_us > WIN_REF_IDLE_S * G_USEC_PER_SEC) { continue; }
+    p->win[keep++] = p->win[m];
+  }
+  p->nwin = keep;
+  for (guint m = 0; m < p->nwin; m++) {
+    if (p->win[m].w.ref < 0) { continue; }
+    for (guint c = 0; c < p->nchan; c++) {
+      const double f = center_hz + skim_channelizer_offset_hz(p->bank, c);
+      if (f >= p->win[m].w.lo_hz && f <= p->win[m].w.hi_hz) {
+        skim_combiner_set_digi_ref(p->comb, c, p->win[m].w.ref);
+      }
     }
   }
   g_mutex_unlock(&p->phase_lock);
@@ -1605,6 +1638,20 @@ static void phase_update(SkimPipeline *p, double center_hz) {
     p->phase_rows[p->nchan + i] = skim_phase_q8(d);
     p->phase_rows[2 * p->nchan + i] =
         skim_phase_q8(isnan(y) ? NAN : -10.0 * log10(MAX(1e-6, 1.0 - y)));
+  }
+  /* the noise groups, for the data log: each its channels' span (the
+   * channel at the band's very edge, which wraps, is left out of it) */
+  for (guint g = 0; g < p->phase_grp_n; g++) {
+    p->phase_grp[g].lo_hz = p->phase_grp[g].hi_hz = NAN;
+    skim_combiner_group_info(p->comb, g, &p->phase_grp[g].g);
+  }
+  for (guint i = 0; i + 1 < p->nchan; i++) {
+    const guint g = skim_combiner_group_of(p->comb, (i + p->nchan / 2 + 1) % p->nchan);
+    if (g >= p->phase_grp_n) { continue; }
+    const double f = center_hz + o->first_hz + i * o->spacing_hz;
+    SkimPipelinePhaseGroup *x = &p->phase_grp[g];
+    if (isnan(x->lo_hz) || f - o->spacing_hz / 2 < x->lo_hz) { x->lo_hz = f - o->spacing_hz / 2; }
+    if (isnan(x->hi_hz) || f + o->spacing_hz / 2 > x->hi_hz) { x->hi_hz = f + o->spacing_hz / 2; }
   }
   g_mutex_unlock(&p->phase_lock);
 }
@@ -2718,6 +2765,78 @@ gboolean skim_pipeline_phase_chan(SkimPipeline *p, double hz, double *chan_hz,
   }
   g_mutex_unlock(&p->phase_lock);
   return ok;
+}
+
+void skim_pipeline_phase_ref_hint(SkimPipeline *p, double lo_hz, double hi_hz, double ba_db) {
+  if (!p->cfg.phased || !(hi_hz > lo_hz))
+    return;
+  g_mutex_lock(&p->phase_lock);
+  guint m = 0;
+  while (m < p->nwin && (p->win[m].w.lo_hz != lo_hz || p->win[m].w.hi_hz != hi_hz)) { m++; }
+  if (m == p->nwin) {
+    if (p->nwin == SKIM_PIPELINE_WIN_MAX) {
+      g_mutex_unlock(&p->phase_lock);
+      return;
+    }
+    p->nwin++;
+    p->win[m].w.lo_hz = lo_hz;
+    p->win[m].w.hi_hz = hi_hz;
+    p->win[m].w.ba_db = NAN;
+    p->win[m].w.n = 0;
+    p->win[m].w.ref = -1;
+  }
+  SkimPipelinePhaseWin *w = &p->win[m].w;
+  p->win[m].last_us = g_get_monotonic_time();
+  if (isfinite(ba_db)) {
+    w->ba_db = w->n ? w->ba_db + WIN_REF_EMA * (ba_db - w->ba_db) : ba_db;
+    w->n++;
+    if (w->n >= WIN_REF_MIN_N) {
+      if (w->ba_db > WIN_REF_HYST_DB) { w->ref = 1; } else if (w->ba_db < -WIN_REF_HYST_DB) { w->ref = 0; }
+    }
+  }
+  g_mutex_unlock(&p->phase_lock);
+}
+
+guint skim_pipeline_phase_wins(SkimPipeline *p, SkimPipelinePhaseWin *out, guint max) {
+  if (!p->cfg.phased)
+    return 0;
+  g_mutex_lock(&p->phase_lock);
+  const guint n = MIN(max, p->nwin);
+  for (guint m = 0; m < n; m++) { out[m] = p->win[m].w; }
+  g_mutex_unlock(&p->phase_lock);
+  return n;
+}
+
+guint skim_pipeline_phase_groups(SkimPipeline *p, SkimPipelinePhaseGroup *out, guint max) {
+  if (!p->cfg.phased)
+    return 0;
+  g_mutex_lock(&p->phase_lock);
+  guint n = 0;
+  if (p->phase_snap.phased && p->phase_snap.updates && p->phase_grp && !p->phase_snap.b_missing) {
+    n = MIN(max, p->phase_grp_n);
+    memcpy(out, p->phase_grp, n * sizeof(*out));
+  }
+  g_mutex_unlock(&p->phase_lock);
+  return n;
+}
+
+guint skim_pipeline_phase_held(SkimPipeline *p, double *hz, SkimCombinerChanInfo *out,
+                               guint max) {
+  if (!p->cfg.phased)
+    return 0;
+  g_mutex_lock(&p->phase_lock);
+  const SkimPipelinePhase *o = &p->phase_snap;
+  guint n = 0;
+  if (o->phased && o->updates && p->phase_ci && !o->b_missing && o->nchan == p->phase_rows_n) {
+    for (guint i = 0; i < o->nchan && n < max; i++) {
+      const SkimCombinerChanInfo *ci = &p->phase_ci[i];
+      if (!ci->steered && !ci->meas && !ci->guard && !ci->manual && !ci->layer2) { continue; }
+      hz[n] = o->centre_hz + o->first_hz + i * o->spacing_hz;
+      out[n++] = *ci;
+    }
+  }
+  g_mutex_unlock(&p->phase_lock);
+  return n;
 }
 
 gboolean skim_pipeline_phase_snapshot(SkimPipeline *p, SkimPipelinePhase *out,

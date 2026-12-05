@@ -390,6 +390,41 @@ guint    skim_pipeline_phase_manual_count(SkimPipeline *p);
 gboolean skim_pipeline_phase_chan(SkimPipeline *p, double hz, double *chan_hz,
                                   SkimCombinerChanInfo *out);
 
+/* Any thread: what the data log keeps of a phased band ([datalog] phase),
+ * as of the last update. The noise groups from the lowest: each its edges
+ * (RF, Hz) and the combiner's numbers; the count (0: not phased, nothing
+ * yet). */
+typedef struct {
+  double                lo_hz, hi_hz;
+  SkimCombinerGroupInfo g;
+} SkimPipelinePhaseGroup;
+guint    skim_pipeline_phase_groups(SkimPipeline *p, SkimPipelinePhaseGroup *out, guint max);
+/* … and the channels that hold something — a station the weight follows
+ * (steered), a measurement, a guard, a hand-set weight — from the lowest:
+ * each its centre (RF, Hz) and the combiner's numbers; the count. */
+guint    skim_pipeline_phase_held(SkimPipeline *p, double *hz, SkimCombinerChanInfo *out,
+                                  guint max);
+
+/* Any thread: a digital window measured by itself (headless/win_snr.h) —
+ * over lo_hz … hi_hz (RF) its stations' SNR on antenna B less on A in one
+ * cycle, dB (NAN: a cycle without a measure — it only keeps the window
+ * alive). Averaged over the cycles (a quarter of each new one: a cycle
+ * alone reads 3 to 17 dB where the truth is 5); after 3 of them, past
+ * +2 dB the window's channels take B as the digital modes' reference
+ * antenna, past −2 dB A, in between what they had (first: their group's) —
+ * skim_combiner_set_digi_ref. A window not told for 5 min is forgotten.
+ * At most SKIM_PIPELINE_WIN_MAX windows. */
+#define SKIM_PIPELINE_WIN_MAX 8
+void     skim_pipeline_phase_ref_hint(SkimPipeline *p, double lo_hz, double hi_hz, double ba_db);
+/* … and what they stand at: the mean (NAN: none yet), the cycles measured,
+ * the antenna decided (−1: none yet, the group's; 0 A; 1 B). The count. */
+typedef struct {
+  double lo_hz, hi_hz, ba_db;
+  guint  n;
+  gint   ref;
+} SkimPipelinePhaseWin;
+guint    skim_pipeline_phase_wins(SkimPipeline *p, SkimPipelinePhaseWin *out, guint max);
+
 /* TX hold: TRUE while the operator's own radio
  * transmits. Live it is driven automatically from the TCI trx/tune
  * broadcasts (sdr-for-linux ≥ cc470af reports the real keyed state); the

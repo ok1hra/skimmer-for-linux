@@ -255,7 +255,8 @@ static const char DEFAULT_CONFIG[] =
   "# (the config, the status a minute), words (CW v4 / DeepRTTY words), trace\n"
   "# (the evidence extractor's decisions), tap (the text extractors' input),\n"
   "# decodes, spots, rbn (the RBN's telnet feed under [feed] call; rbn= its\n"
-  "# host:port list); empty = all. Nothing is deleted — mind the disk\n"
+  "# host:port list), phase (a band on both antennas: its combiner every 10 s\n"
+  "# and each event); empty = all. Nothing is deleted — mind the disk\n"
   "enabled=false\ndir=/var/tmp/ionospotter-data\nwhat=\nrbn=\n";
 
 gboolean skim_hd_config_write_default(const char *path, const char *radios, GError **error) {
@@ -937,6 +938,26 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     h->phase_mode = (gint)m;
     h->phase_layer2 = given(kf, "phase", "layer2", NULL)
                           ? g_key_file_get_boolean(kf, "phase", "layer2", NULL) : TRUE;
+    /* FT8/FT4 on a band on both antennas (ft8.h): the combination alone, as
+     * every other mode; … its reference antenna from the window measured by
+     * itself; … and each antenna decoded beside it, the messages merged */
+    char *pd = g_key_file_get_string(kf, "phase", "digital", NULL);
+    g_strstrip(pd ? pd : (pd = g_strdup("")));
+    static const char *const PD[] = { "combined", "window", "merged" };
+    h->phase_digital = 0;
+    gboolean pd_ok = !*pd;
+    for (guint k = 0; k < G_N_ELEMENTS(PD) && !pd_ok; k++) {
+      if (g_ascii_strcasecmp(pd, PD[k]) == 0) {
+        h->phase_digital = (gint)k;
+        pd_ok = TRUE;
+      }
+    }
+    if (!pd_ok) {
+      bad(error, path, "[phase] digital \"%s\": combined, window or merged", pd);
+      g_free(pd);
+      return FALSE;
+    }
+    g_free(pd);
     if (!opt_num(kf, "phase", "tc_s", 1.0, 0.1, 30, FALSE, &h->phase_tc_s, path, error) ||
         !opt_num(kf, "phase", "gate_db", 6.0, 1, 30, FALSE, &h->phase_gate_db, path, error) ||
         !opt_num(kf, "phase", "fixed_gain_db", 0.0, -40, 40, FALSE, &h->phase_fixed_gain_db, path,
@@ -1829,7 +1850,7 @@ static gboolean parse(SkimHdConfig *h, GKeyFile *kf, GError **error) {
     const gboolean wok = skim_hd_datalog_parse_what(dw, &h->datalog_what, &badw);
     g_free(dw);
     if (!wok) {
-      gboolean r = bad(error, path, "[datalog] what \"%s\": meta, words, trace, tap, decodes, spots, rbn", badw);
+      gboolean r = bad(error, path, "[datalog] what \"%s\": meta, words, trace, tap, decodes, spots, rbn, phase", badw);
       g_free(badw);
       return r;
     }
@@ -2187,7 +2208,7 @@ gboolean skim_hd_config_load(SkimHdConfig *cfg, const char *path, GError **error
 
 const char *const SKIM_HD_EDITABLE[] = {
   "radio.type", "radio.host", "radio.rate", "radio.clock_ppm", "rp.mode", "rp.stream", "rp.b_host", "rp.b_rate",
-  "rp.in1_name", "rp.in2_name", "phase.mode",
+  "rp.in1_name", "rp.in2_name", "phase.mode", "phase.digital",
   "bands", "schedule",
   "decode.engine", "decode.log", "decode.suppress_cw_on_rtty", "decode.rtty_adaptive",
   "decode.rtty_adaptive_spots", "decode.rtty_adaptive_minutes", "decode.v4_workers", "decode.v4_guard",

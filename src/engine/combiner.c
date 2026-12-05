@@ -122,6 +122,8 @@ typedef struct {
   double   ia, ib;         /* 1 / each antenna's noise here (0: none)        */
   gint8    ref;            /* the reference antenna here: 0 A, 1 B — the
                             * group's, kept while the channel holds a station */
+  guint8   dref;           /* the digital modes' own, told from outside
+                            * (skim_combiner_set_digi_ref): 0 = ref, 1 A, 2 B */
   gboolean corr;           /* the weight uses the noise's correlation        */
   /* weights: the ramp from c0 to c1 */
   cplx     c0[2], c1[2];
@@ -331,6 +333,14 @@ void skim_combiner_set_manual(SkimCombiner *c, guint chan, gboolean on, double g
 
 void skim_combiner_clear_manual(SkimCombiner *c) {
   for (guint k = 0; c && k < c->nchan; k++) { c->ch[k].manual = FALSE; }
+}
+
+void skim_combiner_set_digi_ref(SkimCombiner *c, guint chan, int ref) {
+  if (c && chan < c->nchan) { c->ch[chan].dref = ref < 0 ? 0 : ref ? 2 : 1; }
+}
+
+void skim_combiner_clear_digi_ref(SkimCombiner *c) {
+  for (guint k = 0; c && k < c->nchan; k++) { c->ch[k].dref = 0; }
 }
 
 /* A channel's hand-set weight holds it (not in modes A and B). */
@@ -676,7 +686,7 @@ static void turn_to(const Ch *h, cplx w[2]) {
  * across the band, the interference leaves the floor and the stations stay
  * (what a waterfall shows plainly); A; B scaled to A's floor; Fixed: the
  * manual weight, A's signals at their gain. */
-static void band_weight(const SkimCombiner *c, const Ch *h, const Cov *rn, gboolean corr,
+static void band_weight(const SkimCombiner *c, const Cov *rn, gboolean corr, gboolean ref_b,
                         cplx out[2]) {
   cplx w[2] = { 1.0, 0.0 };
   switch (c->cfg.mode) {
@@ -699,12 +709,12 @@ static void band_weight(const SkimCombiner *c, const Ch *h, const Cov *rn, gbool
     Cov r = *rn;
     if (!corr) { r.r12 = 0; }
     LOAD(r);
-    const cplx e[2] = { h->ref ? 0.0 : 1.0, h->ref ? 1.0 : 0.0 };
+    const cplx e[2] = { ref_b ? 0.0 : 1.0, ref_b ? 1.0 : 0.0 };
     if (!solve(&r, e, w)) {
       w[0] = e[0];
       w[1] = e[1];
     }
-    if (h->ref && cabs(w[1]) > 1e-9 * (cabs(w[0]) + cabs(w[1])) && rn->r11 > 0 && rn->r22 > 0) {
+    if (ref_b && cabs(w[1]) > 1e-9 * (cabs(w[0]) + cabs(w[1])) && rn->r11 > 0 && rn->r22 > 0) {
       const double s = sqrt(rn->r11 / rn->r22);
       out[0] = s * conj(w[0] / w[1]);
       out[1] = s;
@@ -1055,7 +1065,9 @@ void skim_combiner_update(SkimCombiner *c) {
         h->bw[0] = h->bd[0] = 1.0;
         h->bw[1] = h->bd[1] = conj(mw[1]);
       } else {
-        band_weight(c, h, &rn, gcorr, h->bd);  /* the digital modes: no station's */
+        /* the digital modes: no station's; the reference antenna the
+         * channel's, or the one its window was measured to hear better */
+        band_weight(c, &rn, gcorr, h->dref ? h->dref == 2 : h->ref != 0, h->bd);
         if (mode == SKIM_PHASE_MRC || mode == SKIM_PHASE_AUTO) {
           /* the waterfall and its sound hear the channel as its decoder
            * does: the station's weight where one is held, else the
@@ -1255,4 +1267,18 @@ gboolean skim_combiner_null_weight(const SkimCombiner *c, double *gain_db, doubl
 
 gboolean skim_combiner_group_corr(const SkimCombiner *c, guint group) {
   return group < c->ngroup && c->cfg.mode == SKIM_PHASE_AUTO && c->corr_on[group];
+}
+
+gboolean skim_combiner_group_info(const SkimCombiner *c, guint group, SkimCombinerGroupInfo *out) {
+  memset(out, 0, sizeof(*out));
+  out->coherence = out->ba_db = out->noise_ab_db = NAN;
+  if (!c || group >= c->ngroup)
+    return FALSE;
+  out->coherence = c->coh[group];
+  out->ref_b = c->ref_b[group] != 0;
+  out->corr = c->cfg.mode == SKIM_PHASE_MVDR || (c->cfg.mode == SKIM_PHASE_AUTO && c->corr_on[group]);
+  if (c->ba_g_s[group] >= REF_MIN_S) { out->ba_db = c->ba_g[group]; }
+  const Cov *r = &c->grp[group];
+  if (c->grp_ok && r->r11 > 0 && r->r22 > 0) { out->noise_ab_db = 10.0 * log10(r->r11 / r->r22); }
+  return TRUE;
 }

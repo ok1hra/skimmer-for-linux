@@ -132,6 +132,18 @@ void skim_combiner_set_manual(SkimCombiner *c, guint chan, gboolean on, double g
                               double phase_deg);
 void skim_combiner_clear_manual(SkimCombiner *c);
 
+/* The digital modes' reference antenna of one channel, told from outside —
+ * a digital window measured by itself (headless/win_snr.h: an FT8 window
+ * can prefer the other antenna than the band's CW stations, and holds no
+ * station the combiner could learn it from): 0 = A, 1 = B, −1 = the
+ * channel's group's, as without it. Only skim_combiner_digi_coef takes it
+ * (and the band-level coefficients where they are the same: MVDR), at the
+ * next update; the decoders' channels do not. A reset forgets it — the
+ * owner tells it again each update. skim_combiner_clear_digi_ref: every
+ * channel. */
+void skim_combiner_set_digi_ref(SkimCombiner *c, guint chan, int ref);
+void skim_combiner_clear_digi_ref(SkimCombiner *c);
+
 /* Hold the weights where they are ("adapt, then fix"): updates keep
  * measuring (the meters' numbers stay live) but no longer move a weight. */
 void skim_combiner_hold(SkimCombiner *c, gboolean hold);
@@ -260,6 +272,19 @@ gboolean skim_combiner_group_ref_b(const SkimCombiner *c, guint group);
 double   skim_combiner_ref_ba_db(const SkimCombiner *c);
 /* AUTO: the group's noise is taken as one source (a null is steered). */
 gboolean skim_combiner_group_corr(const SkimCombiner *c, guint group);
+
+/* A noise group as the data log keeps it ([datalog] phase): its coherence,
+ * its reference antenna and whether its noise's correlation is used (MVDR;
+ * AUTO where it stays one source), what the reference was decided from —
+ * its own stations' power on B against A (NAN: it holds too few, the
+ * band's is used: skim_combiner_ref_ba_db) and its noise on A against B,
+ * dB (NAN: none learnt). FALSE: no such group. */
+typedef struct {
+  double   coherence;
+  gboolean ref_b, corr;
+  double   ba_db, noise_ab_db;
+} SkimCombinerGroupInfo;
+gboolean skim_combiner_group_info(const SkimCombiner *c, guint group, SkimCombinerGroupInfo *out);
 
 /* The one weight y = a + g·e^{jφ}·b that takes the most out of the band's
  * noise as it is now, whatever the mode: the groups' cancellers

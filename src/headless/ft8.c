@@ -5,6 +5,7 @@
 #include "ft8.h"
 #include "digi_rx.h"
 #include "helper_run.h"
+#include "win_snr.h"
 
 #include <errno.h>
 #include <glib/gstdio.h>
@@ -254,8 +255,24 @@ gboolean skim_ft8_decode_file(const char *decoder, const char *dir, const char *
 /* ---- the whole ------------------------------------------------------------------- */
 
 typedef struct _Job Job;
+typedef struct _Slot Slot;
 
+/* a front end's cycles come back with its dial and its stream */
+typedef struct { Slot *s; guint src; } SrcRef;
+
+/* A cycle of a merged dial in hand (f->lock): which streams' jobs came,
+ * which ended, which decoded; the window's measure once both antennas
+ * gave theirs. Reported (SkimHdFt8Cycle) when all three decoded. */
+#define CYC_N 6
 typedef struct {
+  gint64   start_ms;
+  guint8   seen, done, ok;
+  gboolean win;
+  double   win_ba_db;
+  guint    win_bins;
+} Cyc;
+
+struct _Slot {
   SkimHdFt8  *f;
   SkimFt8Rx  *rx;
   guint       band;                     /* the receiver                          */
@@ -263,14 +280,27 @@ typedef struct {
   char        rx_name[16];              /* the receiver's band name (its row)    */
   SkimFt8Mode mode;
   double      dial_hz;
-  char       *work;                     /* its own work dir (threads run side by side) */
-  char       *keep;                     /* … or where its WAVs stay (keep_wav)   */
-  Job        *waiting;                  /* its cycle not yet started (f->lock)   */
-} Slot;
+  /* [SKIM_FT8_SRC_*]: the band's own IQ first; with div, antenna A's and B's */
+  char       *work[SKIM_FT8_NSRC];      /* a work dir a stream (threads run side by side) */
+  char       *keep[SKIM_FT8_NSRC];      /* … or where its WAVs stay (keep_wav)   */
+  Job        *waiting[SKIM_FT8_NSRC];   /* its cycle not yet started (f->lock)   */
+  SrcRef      ref[SKIM_FT8_NSRC];
+  guint       div;                      /* SKIM_FT8_DIV_* (its receiver's)       */
+  SkimFt8Rx  *rx_div[2];                /* antenna A's, antenna B's front end    */
+  /* f->lock: each antenna's window of its newest cycle (win_snr.h) */
+  gint64      ws_ms[2];
+  gboolean    ws_ok[2];
+  SkimWinSpec ws[2];
+  Cyc         cyc[CYC_N];
+  /* counted over the cycles all three streams decoded */
+  guint64     div_cycles, div_n[1 << SKIM_FT8_NSRC];
+  double      div_snr_ba, div_win_ba;   /* the last cycles' means (NAN: none)    */
+  gint64      div_since_ms;
+};
 
 struct _Job {
   gint64  start_ms;
-  guint   slot;
+  guint   slot, src;
   gint16 *pcm;
   guint   n;
   gboolean skip;                        /* a newer cycle of the slot came first  */
@@ -283,6 +313,7 @@ struct _SkimHdFt8 {
   guint    depth;
   double   lo_hz, hi_hz;
   SkimHdFt8SpotCb spot;
+  SkimHdFt8CycleCb cycle;
   gpointer user;
   Slot     slot[SKIM_FT8_MAX_SLOTS];
   guint    nslots;
@@ -327,23 +358,143 @@ static void job_done(SkimHdFt8 *f) {          /* lock held */
   if (f->pending && --f->pending == 0) { g_cond_broadcast(&f->idle); }
 }
 
+#define DIV_EMA 0.25                    /* the last cycles' means: about four cycles */
+static void ema(double *m, double v) {
+  if (isnan(v)) { return; }
+  *m = isnan(*m) ? v : *m + DIV_EMA * (v - *m);
+}
+
+/* The slot's entry for a cycle (lock held): the one there, or — create — the
+ * oldest, afresh. */
+static Cyc *cyc_get(Slot *s, gint64 start_ms, gboolean create) {
+  Cyc *old = &s->cyc[0];
+  for (guint k = 0; k < CYC_N; k++) {
+    if (s->cyc[k].start_ms == start_ms) { return &s->cyc[k]; }
+    if (s->cyc[k].start_ms < old->start_ms) { old = &s->cyc[k]; }
+  }
+  if (!create) { return NULL; }
+  memset(old, 0, sizeof(*old));
+  old->start_ms = start_ms;
+  old->win_ba_db = NAN;
+  return old;
+}
+
+static void cycle_head(const Slot *s, gint64 start_ms, SkimHdFt8Cycle *c) {
+  memset(c, 0, sizeof(*c));
+  c->band = s->band;
+  c->rx_name = s->rx_name;
+  c->mode = skim_ft8_mode_name(s->mode);
+  c->dial_hz = s->dial_hz;
+  c->lo_hz = s->dial_hz + s->f->lo_hz;
+  c->hi_hz = s->dial_hz + s->f->hi_hz;
+  c->start_ms = start_ms;
+  c->snr_ba_db = c->win_ba_db = NAN;
+}
+
 static void cycle_cb(gint64 start_ms, gint16 *pcm, guint n, gpointer user) {
-  Slot *s = user;
+  SrcRef *r = user;
+  Slot *s = r->s;
   SkimHdFt8 *f = s->f;
+  const guint src = r->src;
+  if (src != SKIM_FT8_SRC_SUM) {
+    /* an antenna's own cycle: its window, and with the other antenna's of
+     * the same cycle the measure of B against A */
+    SkimWinSpec sp;
+    double from, to;
+    skim_win_snr_span(skim_ft8_period_ms(s->mode), &from, &to);
+    const gboolean ok = skim_win_spec(pcm, n, SKIM_FT8_RATE, f->lo_hz, f->hi_hz, from, to, &sp);
+    SkimHdFt8Cycle rep;
+    gboolean tell = FALSE;
+    g_mutex_lock(&f->lock);
+    s->ws[src - 1] = sp;
+    s->ws_ok[src - 1] = ok;
+    s->ws_ms[src - 1] = start_ms;
+    if (s->ws_ms[0] == s->ws_ms[1]) {
+      double ba = NAN;
+      guint bins = 0;
+      if (s->ws_ok[0] && s->ws_ok[1]) { skim_win_snr_ba(&s->ws[0], &s->ws[1], &ba, &bins); }
+      ema(&s->div_win_ba, ba);
+      if (s->div == SKIM_FT8_DIV_MERGED) {      /* … again with what the three decoded */
+        Cyc *c = cyc_get(s, start_ms, TRUE);
+        c->win = TRUE;
+        c->win_ba_db = ba;
+        c->win_bins = bins;
+      }
+      cycle_head(s, start_ms, &rep);
+      rep.win_ba_db = ba;
+      rep.win_bins = bins;
+      tell = f->cycle != NULL;
+    }
+    g_mutex_unlock(&f->lock);
+    if (tell) { f->cycle(&rep, f->user); }
+    if (s->div != SKIM_FT8_DIV_MERGED) {        /* measured only: not decoded */
+      g_free(pcm);
+      return;
+    }
+  }
   Job *j = g_new0(Job, 1);
   j->start_ms = start_ms;
   j->slot = (guint)(s - f->slot);
+  j->src = src;
   j->pcm = pcm;
   j->n = n;
   g_mutex_lock(&f->lock);
-  if (s->waiting) {                             /* still queued: the machine is behind */
-    s->waiting->skip = TRUE;
+  if (s->waiting[src]) {                        /* still queued: the machine is behind */
+    s->waiting[src]->skip = TRUE;
     f->skipped++;
+    Cyc *c = cyc_get(s, s->waiting[src]->start_ms, FALSE);
+    if (c) { c->done |= (guint8)(1u << src); }  /* that cycle: not all three */
   }
-  s->waiting = j;
+  s->waiting[src] = j;
+  if (s->div == SKIM_FT8_DIV_MERGED) { cyc_get(s, start_ms, TRUE)->seen |= (guint8)(1u << src); }
   f->pending++;
   g_mutex_unlock(&f->lock);
   g_thread_pool_push(f->pool, j, NULL);
+}
+
+/* Merged decoding: the same message of the same cycle and dial, already
+ * kept from another stream (lock held). The decoder threads end in any
+ * order, a cycle's streams within a few cycles of each other. */
+static SkimFt8Decode *find_same(SkimHdFt8 *f, guint slot, const SkimFt8Decode *d) {
+  for (guint i = f->decodes->len; i-- > 0;) {
+    SkimFt8Decode *e = &g_array_index(f->decodes, SkimFt8Decode, i);
+    if (e->t_ms < d->t_ms - 120000) { break; }
+    if (e->t_ms == d->t_ms && e->slot == slot && strcmp(e->msg, d->msg) == 0) { return e; }
+  }
+  return NULL;
+}
+
+static int int_cmp(gconstpointer a, gconstpointer b) { return *(const int *)a - *(const int *)b; }
+
+/* A merged dial's cycle that all three streams decoded (lock held): what
+ * each found, into the counts and the report. */
+static void cycle_count(SkimHdFt8 *f, Slot *s, const Cyc *c, SkimHdFt8Cycle *rep) {
+  cycle_head(s, c->start_ms, rep);
+  rep->merged = TRUE;
+  rep->win_ba_db = c->win ? c->win_ba_db : NAN;
+  rep->win_bins = c->win ? c->win_bins : 0;
+  const guint slot = (guint)(s - f->slot);
+  int diff[512];
+  guint nd = 0;
+  for (guint i = f->decodes->len; i-- > 0;) {
+    const SkimFt8Decode *e = &g_array_index(f->decodes, SkimFt8Decode, i);
+    if (e->t_ms < c->start_ms - 120000) { break; }
+    if (e->t_ms != c->start_ms || e->slot != slot) { continue; }
+    rep->n[e->src & 7]++;
+    const guint ab = (1u << SKIM_FT8_SRC_A) | (1u << SKIM_FT8_SRC_B);
+    if ((e->src & ab) == ab && nd < G_N_ELEMENTS(diff)) {
+      diff[nd++] = e->snr_by[SKIM_FT8_SRC_B] - e->snr_by[SKIM_FT8_SRC_A];
+    }
+  }
+  rep->snr_n = nd;
+  if (nd >= 3) {
+    qsort(diff, nd, sizeof(int), int_cmp);
+    rep->snr_ba_db = nd & 1 ? diff[nd / 2] : 0.5 * (diff[nd / 2 - 1] + diff[nd / 2]);
+  }
+  s->div_cycles++;
+  for (guint k = 0; k < G_N_ELEMENTS(rep->n); k++) { s->div_n[k] += rep->n[k]; }
+  ema(&s->div_snr_ba, rep->snr_ba_db);
+  if (!s->div_since_ms) { s->div_since_ms = c->start_ms; }
 }
 
 static void expire(SkimHdFt8 *f) {             /* lock held */
@@ -377,7 +528,10 @@ static void decode_job(gpointer data, gpointer user) {
   g_mutex_lock(&f->lock);
   const gboolean skip = j->skip || g_cancellable_is_cancelled(f->cancel);
   Slot *s = &f->slot[j->slot];
-  if (s->waiting == j) { s->waiting = NULL; }
+  const guint src = j->src;
+  const guint8 bit = (guint8)(1u << src);
+  const gboolean merged = s->div == SKIM_FT8_DIV_MERGED;
+  if (s->waiting[src] == j) { s->waiting[src] = NULL; }
   if (skip) {
     job_done(f);
     g_mutex_unlock(&f->lock);
@@ -393,14 +547,14 @@ static void decode_job(gpointer data, gpointer user) {
   char *wav = NULL;
   if (!f->decoder) {
     set_error(f, "no decoder (ionospotter-ft8d) found — nothing is decoded");
-  } else if (!(wav = skim_ft8_write_wav(s->keep ? s->keep : s->work, j->start_ms, j->pcm, j->n,
-                                        &e))) {
+  } else if (!(wav = skim_ft8_write_wav(s->keep[src] ? s->keep[src] : s->work[src], j->start_ms,
+                                        j->pcm, j->n, &e))) {
     set_error(f, "%s", e->message);
     g_clear_error(&e);
   } else {
-    ok = skim_ft8_decode_file(f->decoder, s->work, wav, s->mode, f->depth, f->lo_hz, f->hi_hz,
+    ok = skim_ft8_decode_file(f->decoder, s->work[src], wav, s->mode, f->depth, f->lo_hz, f->hi_hz,
                               j->start_ms, j->slot, got, f->cancel, &e);
-    if (!s->keep) { g_unlink(wav); }
+    if (!s->keep[src]) { g_unlink(wav); }
     if (!ok) {
       if (!g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
         set_error(f, "%s %s: %s", s->name, skim_ft8_mode_name(s->mode), e->message);
@@ -411,32 +565,59 @@ static void decode_job(gpointer data, gpointer user) {
   g_free(wav);
 
   GArray *out = g_array_new(FALSE, TRUE, sizeof(Out));
+  SkimHdFt8Cycle rep;
+  gboolean tell = FALSE;
+  guint fresh_n = 0;
   g_mutex_lock(&f->lock);
   if (ok) {
     if (j->start_ms > f->newest_ms) { f->newest_ms = j->start_ms; }
     for (guint i = 0; i < got->len; i++) {
-      const SkimFt8Decode *d = &g_array_index(got, SkimFt8Decode, i);
-      g_array_append_val(f->decodes, *d);
-      /* the minute's history: every decode's SNR, each sender heard, and
-       * whether it appeared (none from this receiver in 10 min) */
-      const float snr = (float)d->snr;
-      g_array_append_val(f->min[s->band].snr, snr);
-      if (d->call[0] && d->grid[0]) {           /* its locator, for its later spots */
-        if (g_hash_table_size(f->grids) > 50000) { g_hash_table_remove_all(f->grids); }
-        g_hash_table_replace(f->grids, g_strdup(d->call), g_strdup(d->grid));
-      }
-      if (d->call[0]) {
-        g_hash_table_add(f->min[s->band].heard, g_strdup(d->call));
-        char *sk = g_strdup_printf("%s|%u", d->call, s->band);
-        gint64 *at = g_hash_table_lookup(f->seen, sk);
-        if (!at || d->t_ms - *at >= (gint64)SKIM_FT8_FOLD_S * 1000) { f->min[s->band].appeared++; }
-        if (!at) {
-          at = g_new(gint64, 1);
-          g_hash_table_insert(f->seen, sk, at);
-        } else {
-          g_free(sk);
+      SkimFt8Decode *nw = &g_array_index(got, SkimFt8Decode, i);
+      nw->src = bit;
+      nw->snr_by[src] = (gint8)CLAMP(nw->snr, -127, 127);
+      /* merged decoding: a message another stream of this cycle gave is the
+       * same message — who decoded it and its best SNR kept; one that was
+       * only an a-priori or doubtful decode there is spotted by this one */
+      SkimFt8Decode *same = merged ? find_same(f, j->slot, nw) : NULL;
+      gboolean clean = FALSE;
+      if (same) {
+        if (!(same->src & bit)) {
+          same->src |= bit;
+          same->snr_by[src] = nw->snr_by[src];
         }
-        *at = MAX(*at, d->t_ms);
+        if (nw->snr > same->snr) { same->snr = nw->snr; }
+        if ((same->ap || same->doubt) && !nw->ap && !nw->doubt) {
+          same->ap = same->doubt = FALSE;
+          clean = TRUE;
+        }
+        if (!clean) { continue; }
+      } else {
+        g_array_append_val(f->decodes, *nw);
+        fresh_n++;
+      }
+      const SkimFt8Decode *d = same ? same : nw;
+      if (!same) {
+        /* the minute's history: every decode's SNR, each sender heard, and
+         * whether it appeared (none from this receiver in 10 min) */
+        const float snr = (float)d->snr;
+        g_array_append_val(f->min[s->band].snr, snr);
+        if (d->call[0] && d->grid[0]) {         /* its locator, for its later spots */
+          if (g_hash_table_size(f->grids) > 50000) { g_hash_table_remove_all(f->grids); }
+          g_hash_table_replace(f->grids, g_strdup(d->call), g_strdup(d->grid));
+        }
+        if (d->call[0]) {
+          g_hash_table_add(f->min[s->band].heard, g_strdup(d->call));
+          char *sk = g_strdup_printf("%s|%u", d->call, s->band);
+          gint64 *at = g_hash_table_lookup(f->seen, sk);
+          if (!at || d->t_ms - *at >= (gint64)SKIM_FT8_FOLD_S * 1000) { f->min[s->band].appeared++; }
+          if (!at) {
+            at = g_new(gint64, 1);
+            g_hash_table_insert(f->seen, sk, at);
+          } else {
+            g_free(sk);
+          }
+          *at = MAX(*at, d->t_ms);
+        }
       }
       /* a spot: a valid sender, no AP decode, once a band and mode in 10 min */
       if (!d->call[0] || d->ap || d->doubt || !f->spot) { continue; }
@@ -465,16 +646,28 @@ static void decode_job(gpointer data, gpointer user) {
       g_array_append_val(out, o);
     }
     expire(f);
-    f->cycles++;
-    f->ndecodes += got->len;
+    if (src == SKIM_FT8_SRC_SUM) { f->cycles++; }
+    f->ndecodes += fresh_n;                       /* a message once, whoever decoded it */
     if (j->start_ms > f->last_cycle) {           /* the newest cycle: its dials' sum */
       f->last_cycle = j->start_ms;
-      f->last_decodes = got->len;
+      f->last_decodes = fresh_n;
     } else if (j->start_ms == f->last_cycle) {
-      f->last_decodes += got->len;
+      f->last_decodes += fresh_n;
     }
     f->spots += out->len;
     if (f->error && f->decoder) { g_clear_pointer(&f->error, g_free); }
+  }
+  if (merged) {                                  /* the cycle: all three decoded? */
+    Cyc *c = cyc_get(s, j->start_ms, FALSE);
+    if (c) {
+      const guint8 all = (1u << SKIM_FT8_NSRC) - 1, was = c->done;
+      c->done |= bit;
+      if (ok) { c->ok |= bit; }
+      if (was != all && c->done == all && c->ok == all) {
+        cycle_count(f, s, c, &rep);
+        tell = f->cycle != NULL;
+      }
+    }
   }
   g_mutex_unlock(&f->lock);
   for (guint i = 0; i < out->len; i++) {        /* outside the lock: the feed's own */
@@ -482,6 +675,7 @@ static void decode_job(gpointer data, gpointer user) {
     f->spot(o->call, skim_ft8_mode_name(s->mode), o->freq_hz, o->snr, o->cq, s->name, o->grid, o->t,
             o->msg, f->user);
   }
+  if (tell) { f->cycle(&rep, f->user); }
   g_array_unref(out);
   g_array_unref(got);
   g_mutex_lock(&f->lock);
@@ -504,6 +698,7 @@ SkimHdFt8 *skim_hd_ft8_new(const SkimHdFt8Config *cfg, guint nb, const char *con
   f->lo_hz = cfg->lo_hz;
   f->hi_hz = cfg->hi_hz;
   f->spot = cfg->spot;
+  f->cycle = cfg->cycle;
   f->user = cfg->user;
   f->dir = g_strdup(cfg->dir);
   f->work = g_build_filename(cfg->dir, "ft8", NULL);
@@ -540,20 +735,34 @@ SkimHdFt8 *skim_hd_ft8_new(const SkimHdFt8Config *cfg, guint nb, const char *con
       s->mode = d->mode;
       g_strlcpy(s->rx_name, names && names[b] ? names[b] : d->band, sizeof s->rx_name);
       s->dial_hz = d->dial_hz;
-      char sub[16];
-      g_snprintf(sub, sizeof sub, "%u", f->nslots);
-      s->work = g_build_filename(f->work, sub, NULL);
-      if (g_mkdir_with_parents(s->work, 0755) != 0) {
-        set_error(f, "%s: %s", s->work, g_strerror(errno));
-      }
-      if (cfg->keep_wav) {
-        char *kd = g_strdup_printf("%s-%s", d->band, skim_ft8_mode_name(d->mode));
-        s->keep = g_build_filename(cfg->keep_wav, kd, NULL);
-        g_free(kd);
-        g_mkdir_with_parents(s->keep, 0755);
+      s->div = cfg->band_div ? MIN((guint)cfg->band_div[b], (guint)SKIM_FT8_DIV_MERGED) : SKIM_FT8_DIV_OFF;
+      s->div_snr_ba = s->div_win_ba = NAN;
+      s->ws_ms[0] = -1;                          /* no cycle of either antenna yet */
+      s->ws_ms[1] = -2;
+      static const char *const SUF[SKIM_FT8_NSRC] = { "", "a", "b" };
+      for (guint k = 0; k < SKIM_FT8_NSRC; k++) {
+        s->ref[k].s = s;
+        s->ref[k].src = k;
+        if (k && s->div != SKIM_FT8_DIV_MERGED) { continue; }   /* decoded: its own dirs */
+        char sub[16];
+        g_snprintf(sub, sizeof sub, "%u%s", f->nslots, SUF[k]);
+        s->work[k] = g_build_filename(f->work, sub, NULL);
+        if (g_mkdir_with_parents(s->work[k], 0755) != 0) {
+          set_error(f, "%s: %s", s->work[k], g_strerror(errno));
+        }
+        if (cfg->keep_wav) {
+          char *kd = g_strdup_printf("%s-%s%s%s", d->band, skim_ft8_mode_name(d->mode), k ? "-" : "", SUF[k]);
+          s->keep[k] = g_build_filename(cfg->keep_wav, kd, NULL);
+          g_free(kd);
+          g_mkdir_with_parents(s->keep[k], 0755);
+        }
       }
       s->rx = skim_ft8_rx_new(rates[b], centres[b], d->dial_hz, d->mode, f->lo_hz, f->hi_hz,
-                              cycle_cb, s);
+                              cycle_cb, &s->ref[SKIM_FT8_SRC_SUM]);
+      for (guint k = 0; k < 2 && s->div; k++) {
+        s->rx_div[k] = skim_ft8_rx_new(rates[b], centres[b], d->dial_hz, d->mode, f->lo_hz, f->hi_hz,
+                                       cycle_cb, &s->ref[SKIM_FT8_SRC_A + k]);
+      }
       g_ptr_array_add(f->by_band[b], s);
       f->nslots++;
     }
@@ -608,8 +817,11 @@ void skim_hd_ft8_free(SkimHdFt8 *f) {
   g_thread_pool_free(f->pool, FALSE, TRUE);   /* queued jobs run and see the cancel */
   for (guint k = 0; k < f->nslots; k++) {
     skim_ft8_rx_free(f->slot[k].rx);
-    g_free(f->slot[k].work);
-    g_free(f->slot[k].keep);
+    for (guint x = 0; x < 2; x++) { skim_ft8_rx_free(f->slot[k].rx_div[x]); }
+    for (guint x = 0; x < SKIM_FT8_NSRC; x++) {
+      g_free(f->slot[k].work[x]);
+      g_free(f->slot[k].keep[x]);
+    }
   }
   for (guint b = 0; b < G_N_ELEMENTS(f->by_band); b++) {
     if (f->by_band[b]) { g_ptr_array_free(f->by_band[b], TRUE); }
@@ -644,6 +856,47 @@ void skim_hd_ft8_push_at(SkimHdFt8 *f, guint b, const float *iq, guint n, gint64
   }
 }
 
+void skim_hd_ft8_push_div(SkimHdFt8 *f, guint b, guint src, const float *iq, guint n, gint64 now) {
+  if (!f || b >= G_N_ELEMENTS(f->by_band) || !f->by_band[b] ||
+      (src != SKIM_FT8_SRC_A && src != SKIM_FT8_SRC_B)) {
+    return;
+  }
+  const guint p = (guint)g_atomic_int_get(&f->paused[b]);
+  for (guint k = 0; k < f->by_band[b]->len; k++) {
+    Slot *s = f->by_band[b]->pdata[k];
+    if (!s->div || (p & (s->mode == SKIM_FT8_MODE_FT4 ? 2u : 1u))) { continue; }
+    skim_ft8_rx_feed(s->rx_div[src - SKIM_FT8_SRC_A], iq, n, now);
+  }
+}
+
+guint skim_hd_ft8_band_div(SkimHdFt8 *f, guint b) {
+  if (!f || b >= G_N_ELEMENTS(f->by_band) || !f->by_band[b] || !f->by_band[b]->len) { return SKIM_FT8_DIV_OFF; }
+  return ((const Slot *)f->by_band[b]->pdata[0])->div;
+}
+
+/* receiver b's dials together (lock held) */
+static gboolean div_sum(SkimHdFt8 *f, guint b, SkimHdFt8Div *out) {
+  memset(out, 0, sizeof(*out));
+  for (guint k = 0; k < f->by_band[b]->len; k++) {
+    const Slot *s = f->by_band[b]->pdata[k];
+    if (!s->div) { continue; }
+    out->mode = s->div;
+    out->cycles += s->div_cycles;
+    for (guint x = 0; x < G_N_ELEMENTS(out->n); x++) { out->n[x] += s->div_n[x]; }
+    if (s->div_since_ms && (!out->since_ms || s->div_since_ms < out->since_ms)) { out->since_ms = s->div_since_ms; }
+  }
+  return out->mode != SKIM_FT8_DIV_OFF;
+}
+
+gboolean skim_hd_ft8_div(SkimHdFt8 *f, guint b, SkimHdFt8Div *out) {
+  memset(out, 0, sizeof(*out));
+  if (!f || b >= G_N_ELEMENTS(f->by_band) || !f->by_band[b]) { return FALSE; }
+  g_mutex_lock(&f->lock);
+  const gboolean ok = div_sum(f, b, out);
+  g_mutex_unlock(&f->lock);
+  return ok;
+}
+
 void skim_hd_ft8_pause(SkimHdFt8 *f, guint b, guint mask) {
   if (f && b < G_N_ELEMENTS(f->paused)) { g_atomic_int_set(&f->paused[b], (gint)mask); }
 }
@@ -664,16 +917,25 @@ char *skim_hd_ft8_status_json(SkimHdFt8 *f) {
                          f->ft8 ? "true" : "false", f->ft4 ? "true" : "false", f->depth,
                          f->lo_hz, f->hi_hz);
   g_string_append(s, ",\"dials\":[");
+  g_mutex_lock(&f->lock);
   for (guint k = 0; k < f->nslots; k++) {
     const Slot *x = &f->slot[k];
     g_string_append_printf(s, "%s{\"band\":", k ? "," : "");
     jstr(s, x->name);
     g_string_append(s, ",\"mode\":");
     jstr(s, skim_ft8_mode_name(x->mode));
-    g_string_append_printf(s, ",\"dial_hz\":%.0f,\"rx\":%u,\"lo_hz\":%.0f,\"hi_hz\":%.0f}",
+    g_string_append_printf(s, ",\"dial_hz\":%.0f,\"rx\":%u,\"lo_hz\":%.0f,\"hi_hz\":%.0f",
                            x->dial_hz, x->band, x->dial_hz + f->lo_hz, x->dial_hz + f->hi_hz);
+    if (x->div) {                                     /* both antennas: B against A here */
+      g_string_append(s, ",\"rx_band\":");
+      jstr(s, x->rx_name);
+      char sb[2][G_ASCII_DTOSTR_BUF_SIZE] = { "null", "null" };
+      if (!isnan(x->div_snr_ba)) { g_ascii_formatd(sb[0], sizeof sb[0], "%.1f", x->div_snr_ba); }
+      if (!isnan(x->div_win_ba)) { g_ascii_formatd(sb[1], sizeof sb[1], "%.1f", x->div_win_ba); }
+      g_string_append_printf(s, ",\"snr_ba_db\":%s,\"win_ba_db\":%s", sb[0], sb[1]);
+    }
+    g_string_append_c(s, '}');
   }
-  g_mutex_lock(&f->lock);
   /* per receiver (a row of the page's band table): the senders decoded on
    * its dials in the last 30 min, and the newest one */
   g_string_append(s, "],\"rx\":[");
@@ -706,6 +968,25 @@ char *skim_hd_ft8_status_json(SkimHdFt8 *f) {
     g_string_append_printf(s, ",\"stations\":%u,\"active_ft8\":%u,\"active_ft4\":%u,\"last\":",
                            g_hash_table_size(calls), g_hash_table_size(now_ft8), g_hash_table_size(now_ft4));
     jstr(s, last);
+    SkimHdFt8Div dv;                                  /* both antennas: what each stream gave */
+    if (div_sum(f, f->slot[k].band, &dv)) {
+      guint64 all = 0, by[SKIM_FT8_NSRC] = { 0 };
+      for (guint x = 1; x < G_N_ELEMENTS(dv.n); x++) {
+        all += dv.n[x];
+        for (guint y = 0; y < SKIM_FT8_NSRC; y++) { if (x & (1u << y)) { by[y] += dv.n[x]; } }
+      }
+      g_string_append_printf(s, ",\"div\":{\"mode\":\"%s\",\"cycles\":%" G_GUINT64_FORMAT
+                             ",\"all\":%" G_GUINT64_FORMAT ",\"sum\":%" G_GUINT64_FORMAT
+                             ",\"a\":%" G_GUINT64_FORMAT ",\"b\":%" G_GUINT64_FORMAT
+                             ",\"only_sum\":%" G_GUINT64_FORMAT ",\"only_a\":%" G_GUINT64_FORMAT
+                             ",\"only_b\":%" G_GUINT64_FORMAT ",\"since\":%" G_GINT64_FORMAT "}",
+                             dv.mode == SKIM_FT8_DIV_MERGED ? "merged" : "window", dv.cycles, all,
+                             by[SKIM_FT8_SRC_SUM], by[SKIM_FT8_SRC_A], by[SKIM_FT8_SRC_B],
+                             dv.n[1u << SKIM_FT8_SRC_SUM], dv.n[1u << SKIM_FT8_SRC_A],
+                             dv.n[1u << SKIM_FT8_SRC_B], dv.since_ms / 1000);
+    } else {
+      g_string_append(s, ",\"div\":null");
+    }
     g_string_append_c(s, '}');
     g_hash_table_unref(calls);
     g_hash_table_unref(now_ft8);
@@ -745,8 +1026,13 @@ char *skim_hd_ft8_decodes_json(SkimHdFt8 *f, double dial_hz, gint64 since_ms) {
     jstr(s, d->msg);
     g_string_append(s, ",\"call\":");
     jstr(s, d->call);
-    g_string_append_printf(s, ",\"cq\":%s,\"ap\":%s}", d->cq ? "true" : "false",
+    g_string_append_printf(s, ",\"cq\":%s,\"ap\":%s", d->cq ? "true" : "false",
                            d->ap ? "true" : "false");
+    if (x->div == SKIM_FT8_DIV_MERGED) {             /* who decoded it */
+      g_string_append_printf(s, ",\"src\":\"%s%s%s\"", d->src & (1u << SKIM_FT8_SRC_SUM) ? "s" : "",
+                             d->src & (1u << SKIM_FT8_SRC_A) ? "a" : "", d->src & (1u << SKIM_FT8_SRC_B) ? "b" : "");
+    }
+    g_string_append_c(s, '}');
   }
   g_mutex_unlock(&f->lock);
   g_string_append(s, "]}");

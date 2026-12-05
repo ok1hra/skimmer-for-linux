@@ -749,6 +749,81 @@ static double l2_sinr(gboolean layer2) {
   return 10.0 * log10(sig_y / noi_y);
 }
 
+/* The digital modes' reference antenna told from outside (a digital window
+ * measured by itself): the channel's digital coefficients go to that
+ * antenna, its neighbours stay; and the pipeline's part — the cycles'
+ * measures averaged, the antenna decided past ±2 dB after three of them. */
+static void check_digi_ref(void) {
+  printf("== the digital modes' reference antenna from a window's own measure\n");
+  const guint NC = 64, K = 20, RATE = 250;
+  SkimCombinerConfig cfg;
+  skim_combiner_config_default(&cfg);
+  cfg.mode = SKIM_PHASE_MRC;
+  SkimCombiner *c = skim_combiner_new(NC, RATE, &cfg);
+  GRand *r = g_rand_new_with_seed(5);
+  float a[2 * RATE], b[2 * RATE], y[2 * RATE];
+  float ca[3][2], cb[3][2], na[2], nb[2];
+  for (guint step = 0; step < 3; step++) {       /* the group's; told B; the group's again */
+    if (step == 1) { skim_combiner_set_digi_ref(c, K, 1); }
+    if (step == 2) { skim_combiner_set_digi_ref(c, K, -1); }
+    for (guint sec = 0; sec < 6; sec++) {
+      for (guint k = 0; k < NC; k++) {
+        for (guint n = 0; n < RATE; n++) {
+          const double complex xa = gauss(r, 1.0), xb = gauss(r, 4.0);   /* B's floor 6 dB up */
+          a[2 * n] = (float)creal(xa); a[2 * n + 1] = (float)cimag(xa);
+          b[2 * n] = (float)creal(xb); b[2 * n + 1] = (float)cimag(xb);
+        }
+        skim_combiner_process(c, k, a, b, y, RATE);
+      }
+      skim_combiner_update(c);
+    }
+    skim_combiner_digi_coef(c, K, ca[step], cb[step]);
+    if (step == 1) { skim_combiner_digi_coef(c, K + 1, na, nb); }
+  }
+  char what[200];
+  g_snprintf(what, sizeof(what), "untold, the channel's digital weight is antenna A (ca %.2f, |cb| %.2f)",
+             ca[0][0], hypot(cb[0][0], cb[0][1]));
+  check(what, fabs(ca[0][0] - 1.0) < 1e-3 && hypot(cb[0][0], cb[0][1]) < 1e-3);
+  g_snprintf(what, sizeof(what), "told B: antenna B alone, scaled to A's floor (|ca| %.2f, cb %.2f ≈ 0.5)",
+             hypot(ca[1][0], ca[1][1]), cb[1][0]);
+  check(what, hypot(ca[1][0], ca[1][1]) < 1e-3 && fabs(cb[1][0] - 0.5) < 0.05 && fabs(cb[1][1]) < 1e-3);
+  check("… its neighbour stays on A", fabs(na[0] - 1.0) < 1e-3 && hypot(nb[0], nb[1]) < 1e-3);
+  check("told −1 again: back to its group's (A)", fabs(ca[2][0] - 1.0) < 1e-3 && hypot(cb[2][0], cb[2][1]) < 1e-3);
+  g_rand_free(r);
+  skim_combiner_free(c);
+
+  SkimPipelineConfig pc = { 0 };
+  pc.chan_bw_hz = SPACING;
+  pc.phased = TRUE;
+  SkimCombinerConfig cc;
+  skim_combiner_config_default(&cc);
+  pc.phase = &cc;
+  SkimPipeline *p = skim_pipeline_new(&pc);
+  SkimPipelinePhaseWin w[SKIM_PIPELINE_WIN_MAX];
+  const double lo = 14074200, hi = 14077500;
+  skim_pipeline_phase_ref_hint(p, lo, hi, 6.0);
+  skim_pipeline_phase_ref_hint(p, lo, hi, NAN);            /* a cycle without a measure */
+  skim_pipeline_phase_ref_hint(p, lo, hi, 6.0);
+  guint n = skim_pipeline_phase_wins(p, w, G_N_ELEMENTS(w));
+  check("two cycles of +6 dB (and one without a measure): not decided yet",
+        n == 1 && w[0].n == 2 && w[0].ref == -1 && fabs(w[0].ba_db - 6.0) < 1e-9);
+  skim_pipeline_phase_ref_hint(p, lo, hi, 6.0);
+  skim_pipeline_phase_wins(p, w, G_N_ELEMENTS(w));
+  check("the third: antenna B", w[0].ref == 1);
+  for (guint k = 0; k < 4; k++) { skim_pipeline_phase_ref_hint(p, lo, hi, -1.0); }
+  skim_pipeline_phase_wins(p, w, G_N_ELEMENTS(w));
+  g_snprintf(what, sizeof(what), "four cycles of −1 dB: the mean %+.1f dB is inside ±2 — B stays", w[0].ba_db);
+  check(what, w[0].ref == 1 && fabs(w[0].ba_db) < 2.0);
+  for (guint k = 0; k < 6; k++) { skim_pipeline_phase_ref_hint(p, lo, hi, -6.0); }
+  skim_pipeline_phase_wins(p, w, G_N_ELEMENTS(w));
+  g_snprintf(what, sizeof(what), "six of −6 dB: the mean %+.1f dB — antenna A", w[0].ba_db);
+  check(what, w[0].ref == 0 && w[0].ba_db < -2.0);
+  skim_pipeline_phase_ref_hint(p, 7074200, 7077500, 3.0);
+  n = skim_pipeline_phase_wins(p, w, G_N_ELEMENTS(w));
+  check("another window is its own", n == 2 && w[1].n == 1 && w[1].ref == -1 && w[0].ref == 0);
+  skim_pipeline_free(p);
+}
+
 static void check_layer2_inchannel(void) {
   char what[200];
   printf("== layer 2 on its own case: an interferer in the station's channel only\n");
@@ -819,6 +894,7 @@ static void check_pipeline(void) {
   a = b = NULL;
   check_layer2();
   check_layer2_inchannel();
+  check_digi_ref();
   g_free(a);
   g_free(b);
 }

@@ -98,6 +98,26 @@ int main(void) {
         strstr(sp, "\n1796376217228\t14046.50\tOK1MCK\tCW\t41.6\t25.0\t20m\tlocal\t0\t\t\t\t\t\t\t\n") &&
         strstr(sp, "\n1796376218000\t7025.00\tOK1 X\tCW\t\t\t40m\tpeer1\t1\t3.2\t\t-1.5\t40\t0.200\t-2.0\t1\n"));
   g_free(sp);
+  /* phase-<band>.jsonl: a file a band, a line a call, the members inside */
+  skim_hd_datalog_phase(d, "40m", "state", "\"phase\":{\"mode\":\"auto\"},\"groups\":[],\"chans\":[]");
+  skim_hd_datalog_phase(d, "40m", "b_missing", "\"on\":true");
+  skim_hd_datalog_phase(d, "20m", "watchdog", NULL);
+  char *pj = slurp_glob(sd, "phase-40m.jsonl"), *pj2 = slurp_glob(sd, "phase-20m.jsonl");
+  check("phase: a file a band, each line its time, kind and members",
+        g_str_has_prefix(pj, "{\"t\":") && strstr(pj, ",\"kind\":\"state\",\"phase\":{\"mode\":\"auto\"},\"groups\":[],\"chans\":[]}\n") &&
+        strstr(pj, ",\"kind\":\"b_missing\",\"on\":true}\n") && !strstr(pj, "watchdog") &&
+        g_str_has_suffix(pj2, ",\"kind\":\"watchdog\"}\n"));
+  g_free(pj);
+  g_free(pj2);
+  char *root2 = g_dir_make_tmp("skim-dl2-XXXXXX", NULL);   /* its own: a session is named by the second */
+  SkimHdDatalog *d2 = skim_hd_datalog_new(root2, SKIM_DL_META, NULL);
+  skim_hd_datalog_phase(d2, "40m", "state", NULL);
+  char *none = g_build_filename(skim_hd_datalog_dir(d2), "phase-40m.jsonl", NULL);
+  check("… none without phase in what", !g_file_test(none, G_FILE_TEST_EXISTS));
+  g_free(none);
+  skim_hd_datalog_free(d2);
+  g_free(root2);
+  check("what \"phase\"", skim_hd_datalog_parse_what("phase", &w, &bad) && w == SKIM_DL_PHASE);
 
   GSocket *ls = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, NULL);
   GInetAddress *lo = g_inet_address_new_loopback(G_SOCKET_FAMILY_IPV4);
@@ -120,7 +140,7 @@ int main(void) {
         !strstr(rbn, "enter your call") && g_ascii_isdigit(rbn[0]) && strchr(rbn, '\t') - rbn == 13);
   g_free(rbn);
   char *j = skim_hd_datalog_json(d);
-  check("the status: dir, what, the reader's lines", strstr(j, "\"what\":\"meta,words,trace,tap,decodes,spots,rbn\"") &&
+  check("the status: dir, what, the reader's lines", strstr(j, "\"what\":\"meta,words,trace,tap,decodes,spots,rbn,phase\"") &&
         strstr(j, "\"lines\":4"));
   g_free(j);
   const gint64 t0 = g_get_monotonic_time();

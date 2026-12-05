@@ -279,6 +279,9 @@ typedef struct {
                                        * counts on both)                     */
   /* [phase] — the phased bands' combiner (docs/PHASING.md) */
   gint             phase_mode;        /* SkimPhaseMode (default auto)         */
+  gint             phase_digital;     /* FT8/FT4 on a phased band (ft8.h's
+                                       * SKIM_FT8_DIV_*): 0 combined (the
+                                       * default), 1 window, 2 merged        */
   double           phase_tc_s;
   double           phase_gate_db;
   double           phase_fixed_gain_db;

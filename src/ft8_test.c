@@ -42,6 +42,9 @@ typedef struct {
   double snr;                           /* dB in 2500 Hz                          */
   double dt;                            /* s after 0.5 s into its cycle            */
   guint  cycles;                        /* sent in this many cycles from the first */
+  /* a band on both antennas (air's div): the combination, A, B */
+  guint  skip;                          /* not in these streams (bits)             */
+  double db[3];                         /* dB more in each                         */
   int    t[128];
   guint  nt;
   double ph;
@@ -73,12 +76,13 @@ static double gauss(GRand *r) {
 
 /* IQ from base_s − 2 s for secs, in blocks of 1024 frames, each pushed with
  * the time of its last frame (one block in ten up to 30 ms late). Noise:
- * I and Q of unit variance over the rate. */
-static void air(SkimHdFt8 *f, double rate, gint64 base_s, double secs, Sig *sig, guint nsig,
-                guint seed) {
+ * I and Q of unit variance over the rate. div: a band on both antennas —
+ * the combination, antenna A's and B's own, each with its own noise. */
+static void air_div(SkimHdFt8 *f, double rate, gint64 base_s, double secs, Sig *sig, guint nsig,
+                    guint seed, gboolean div) {
   GRand *r = g_rand_new_with_seed(seed);
-  const guint blk = 1024;
-  float *iq = g_new(float, 2 * blk);
+  const guint blk = 1024, ns = div ? 3 : 1;
+  float *iq = g_new(float, 2 * blk), *iqx[2] = { g_new(float, 2 * blk), g_new(float, 2 * blk) };
   const guint64 total = (guint64)(secs * rate);
   for (guint k = 0; k < nsig; k++) {
     sig[k].ph = 0;
@@ -87,7 +91,11 @@ static void air(SkimHdFt8 *f, double rate, gint64 base_s, double secs, Sig *sig,
   for (guint64 f0 = 0; f0 < total; f0 += blk) {
     for (guint i = 0; i < blk; i++) {
       const double t = -2.0 + (double)(f0 + i) / rate;       /* s from base */
-      double re = gauss(r), im = gauss(r);
+      double re = gauss(r), im = gauss(r), xre[2] = { 0, 0 }, xim[2] = { 0, 0 };
+      for (guint x = 0; x + 1 < ns; x++) {
+        xre[x] = gauss(r);
+        xim[x] = gauss(r);
+      }
       for (guint k = 0; k < nsig; k++) {
         Sig *s = &sig[k];
         const double period = skim_ft8_period_ms(s->mode) / 1000.0;
@@ -101,19 +109,43 @@ static void air(SkimHdFt8 *f, double rate, gint64 base_s, double secs, Sig *sig,
         const double fr = s->rf + df * s->t[sym] - CENTRE;
         s->ph += 2 * G_PI * fr / rate;
         const double a = sqrt(pow(10, s->snr / 10) * 2500.0 * 2.0 / rate);
-        re += a * cos(s->ph);
-        im += a * sin(s->ph);
+        if (!(s->skip & 1u)) {
+          const double g = pow(10, s->db[0] / 20);
+          re += g * a * cos(s->ph);
+          im += g * a * sin(s->ph);
+        }
+        for (guint x = 0; x + 1 < ns; x++) {
+          if (s->skip & (2u << x)) { continue; }
+          const double g = pow(10, s->db[1 + x] / 20);
+          xre[x] += g * a * cos(s->ph);
+          xim[x] += g * a * sin(s->ph);
+        }
       }
       iq[2 * i] = (float)re;
       iq[2 * i + 1] = (float)im;
+      for (guint x = 0; x + 1 < ns; x++) {
+        iqx[x][2 * i] = (float)xre[x];
+        iqx[x][2 * i + 1] = (float)xim[x];
+      }
     }
     gint64 t_end = base_s * G_USEC_PER_SEC +
                    (gint64)((-2.0 + (double)(f0 + blk - 1) / rate) * 1e6);
     if (g_rand_int_range(r, 0, 10) == 0) { t_end += g_rand_int_range(r, 0, 30000); }
     skim_hd_ft8_push_at(f, 0, iq, blk, t_end);
+    if (div) {
+      skim_hd_ft8_push_div(f, 0, SKIM_FT8_SRC_A, iqx[0], blk, t_end);
+      skim_hd_ft8_push_div(f, 0, SKIM_FT8_SRC_B, iqx[1], blk, t_end);
+    }
   }
   g_free(iq);
+  g_free(iqx[0]);
+  g_free(iqx[1]);
   g_rand_free(r);
+}
+
+static void air(SkimHdFt8 *f, double rate, gint64 base_s, double secs, Sig *sig, guint nsig,
+                guint seed) {
+  air_div(f, rate, base_s, secs, sig, nsig, seed, FALSE);
 }
 
 /* ---- the spots ---------------------------------------------------------------------- */
@@ -260,6 +292,129 @@ static void end_to_end(double rate, const char *dir) {
   g_free(tag);
 }
 
+/* ---- a band on both antennas ------------------------------------------------------- */
+
+static GMutex cyc_lock;
+static SkimHdFt8Cycle cyc[8];
+static guint ncyc;
+
+static void cycle_cb(const SkimHdFt8Cycle *c, gpointer user) {
+  (void)user;
+  g_mutex_lock(&cyc_lock);
+  if (ncyc < G_N_ELEMENTS(cyc)) { cyc[ncyc++] = *c; }
+  g_mutex_unlock(&cyc_lock);
+}
+
+/* Merged decoding: the combination, antenna A and antenna B each decoded, a
+ * message kept and spotted once with who decoded it, and each cycle told
+ * with what every stream found. */
+static void merged(const char *dir) {
+  g_mutex_lock(&spot_lock);
+  g_string_truncate(spots, 0);
+  g_mutex_unlock(&spot_lock);
+  ncyc = 0;
+  const char *names[] = { "20m" };
+  const double centres[] = { CENTRE };
+  const guint8 div = SKIM_FT8_DIV_MERGED;
+  const SkimHdFt8Config cfg = { .ft8 = TRUE, .ft4 = FALSE, .depth = 2, .lo_hz = 200,
+                                .hi_hz = 3500, .threads = 3, .dir = dir, .decoder = ft8d,
+                                .spot = spot_cb, .band_div = &div, .cycle = cycle_cb };
+  SkimHdFt8 *f = skim_hd_ft8_new(&cfg, 1, names, centres, (const double[]){ 48000, 48000 });
+  check("merged: the receiver's dials take both antennas", skim_hd_ft8_band_div(f, 0) == SKIM_FT8_DIV_MERGED);
+  Sig sig[] = {
+    /* heard by all three; by antenna A alone; by B and the combination */
+    { .msg = "CQ OK1HRA JO70", .mode = SKIM_FT8_MODE_FT8, .rf = DIAL8 + 1000, .snr = -10, .cycles = 2 },
+    { .msg = "CQ DL1ABC JO62", .mode = SKIM_FT8_MODE_FT8, .rf = DIAL8 + 1800, .snr = -8, .cycles = 2, .skip = 1 | 4 },
+    { .msg = "CQ K1ABC FN42", .mode = SKIM_FT8_MODE_FT8, .rf = DIAL8 + 2500, .snr = -8, .cycles = 2, .skip = 2 },
+  };
+  const gint64 base_s = (g_get_real_time() / G_USEC_PER_SEC / 60) * 60 - 120;
+  air_div(f, 48000, base_s, 2.0 + 30.6, sig, G_N_ELEMENTS(sig), 11, TRUE);
+  skim_hd_ft8_drain(f);
+  char *all = skim_hd_ft8_decodes_json(f, 0, 0);
+  char *st = skim_hd_ft8_status_json(f);
+  g_print("     %s\n     %s\n", all, st);
+  check("merged: each message once a cycle, whoever decoded it (6 of 2 cycles, not 14)",
+        count(all, "\"msg\":") == 6 && count(all, "\"msg\":\"CQ OK1HRA JO70\"") == 2);
+  check("… with who decoded it: all three, A alone, B and the combination",
+        count(all, "\"msg\":\"CQ OK1HRA JO70\",\"call\":\"OK1HRA\",\"cq\":true,\"ap\":false,\"src\":\"sab\"") == 2 &&
+            count(all, "\"src\":\"a\"}") == 2 && count(all, "\"src\":\"sb\"}") == 2);
+  g_mutex_lock(&spot_lock);
+  const guint nspots = count(spots->str, ";");
+  g_mutex_unlock(&spot_lock);
+  double fr;
+  int snr;
+  char kind[8];
+  check("… each sender spotted once: the one only antenna A heard too",
+        nspots == 3 && spot_of("OK1HRA", "FT8", &fr, &snr, kind) && spot_of("DL1ABC", "FT8", &fr, &snr, kind) &&
+            spot_of("K1ABC", "FT8", &fr, &snr, kind));
+  g_mutex_lock(&cyc_lock);
+  guint nwin = 0, nmer = 0;
+  gboolean cok = TRUE;
+  for (guint k = 0; k < ncyc; k++) {
+    if (!cyc[k].merged) {                       /* the window's measure, at the cycle's end */
+      nwin++;
+      continue;
+    }
+    nmer++;
+    guint sum = 0;
+    for (guint x = 0; x < 8; x++) { sum += cyc[k].n[x]; }
+    cok &= cyc[k].merged && cyc[k].n[7] == 1 && cyc[k].n[1u << SKIM_FT8_SRC_A] == 1 &&
+           cyc[k].n[(1u << SKIM_FT8_SRC_SUM) | (1u << SKIM_FT8_SRC_B)] == 1 && sum == 3 &&
+           cyc[k].snr_n == 1 && isnan(cyc[k].snr_ba_db) && cyc[k].win_bins >= SKIM_FT8_NSRC &&
+           strcmp(cyc[k].mode, "FT8") == 0 && fabs(cyc[k].lo_hz - (DIAL8 + 200)) < 1;
+  }
+  cok &= nwin == 2 && nmer == 2;
+  g_mutex_unlock(&cyc_lock);
+  check("… each of the 2 cycles told measured, then decoded: 1 by all three, 1 by A alone, 1 by B and the combination", cok);
+  check("… the status counts them: 6 in all, the combination 4, A 4, B 4, only A 2",
+        strstr(st, "\"div\":{\"mode\":\"merged\",\"cycles\":2,\"all\":6,\"sum\":4,\"a\":4,\"b\":4,"
+                   "\"only_sum\":0,\"only_a\":2,\"only_b\":0,") &&
+            strstr(st, "\"cycles\":2,\"decodes\":6,") && strstr(st, "\"win_ba_db\":"));
+  SkimHdFt8Div dv;
+  check("… and skim_hd_ft8_div the same", skim_hd_ft8_div(f, 0, &dv) && dv.cycles == 2 && dv.n[7] == 2 &&
+                                             dv.n[2] == 2 && dv.n[5] == 2 && dv.since_ms == base_s * 1000);
+  g_free(all);
+  g_free(st);
+  skim_hd_ft8_free(f);
+}
+
+/* The window measured only: the stations 6 dB stronger on antenna B come
+ * out so, without decoding either antenna. */
+static void window(const char *dir) {
+  ncyc = 0;
+  const char *names[] = { "20m" };
+  const double centres[] = { CENTRE };
+  const guint8 div = SKIM_FT8_DIV_WINDOW;
+  const SkimHdFt8Config cfg = { .ft8 = TRUE, .ft4 = FALSE, .depth = 2, .lo_hz = 200,
+                                .hi_hz = 3500, .threads = 2, .dir = dir, .decoder = ft8d,
+                                .band_div = &div, .cycle = cycle_cb };
+  SkimHdFt8 *f = skim_hd_ft8_new(&cfg, 1, names, centres, (const double[]){ 48000, 48000 });
+  Sig sig[] = {
+    { .msg = "CQ OK1HRA JO70", .mode = SKIM_FT8_MODE_FT8, .rf = DIAL8 + 800, .snr = -6, .cycles = 2, .db = { 0, 0, 6 } },
+    { .msg = "CQ DL1ABC JO62", .mode = SKIM_FT8_MODE_FT8, .rf = DIAL8 + 1500, .snr = -4, .cycles = 2, .db = { 0, 0, 6 } },
+    { .msg = "CQ K1ABC FN42", .mode = SKIM_FT8_MODE_FT8, .rf = DIAL8 + 2300, .snr = -2, .cycles = 2, .db = { 0, 0, 6 } },
+  };
+  const gint64 base_s = (g_get_real_time() / G_USEC_PER_SEC / 60) * 60 - 120;
+  air_div(f, 48000, base_s, 2.0 + 30.6, sig, G_N_ELEMENTS(sig), 12, TRUE);
+  skim_hd_ft8_drain(f);
+  char *all = skim_hd_ft8_decodes_json(f, 0, 0);
+  char *st = skim_hd_ft8_status_json(f);
+  g_print("     %s\n", st);
+  g_mutex_lock(&cyc_lock);
+  char what[200];
+  g_snprintf(what, sizeof what, "window: 2 cycles measured, B %+.1f and %+.1f dB against A (6 ± 1.5), not merged",
+             ncyc > 0 ? cyc[0].win_ba_db : NAN, ncyc > 1 ? cyc[1].win_ba_db : NAN);
+  check(what, ncyc == 2 && !cyc[0].merged && fabs(cyc[0].win_ba_db - 6) <= 1.5 &&
+                  fabs(cyc[1].win_ba_db - 6) <= 1.5 && cyc[0].win_bins >= 6);
+  g_mutex_unlock(&cyc_lock);
+  check("… only the combination decoded: 6 messages, none says who",
+        count(all, "\"msg\":") == 6 && !strstr(all, "\"src\"") &&
+            strstr(st, "\"div\":{\"mode\":\"window\",\"cycles\":0,") && strstr(st, "\"rx_band\":\"20m\",\"snr_ba_db\":null,\"win_ba_db\":"));
+  g_free(all);
+  g_free(st);
+  skim_hd_ft8_free(f);
+}
+
 /* A decoder slower than the cycles: one at work, the rest wait, and each
  * newer cycle of the dial skips the one before it. */
 static void slow(const char *dir) {
@@ -383,6 +538,8 @@ int main(int argc, char **argv) {
   }
   end_to_end(48000, dir);
   end_to_end(192000, dir);
+  merged(dir);
+  window(dir);
   slow(dir);
   char *rm = g_strdup_printf("rm -rf '%s'", dir);
   if (system(rm) != 0) { g_printerr("could not remove %s\n", dir); }

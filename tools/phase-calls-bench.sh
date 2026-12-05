@@ -14,6 +14,12 @@
 #   MODES="a b mrc mvdr auto"  A alone, B alone, the phased modes
 #   JOBS=8                     replays side by side
 #   FT8=1                      the FT8 part too (needs ionospotter-ft8-replay)
+#   DIGI="window merged"       … and [phase] digital's two other ways, on the
+#                              pair as the product runs it (ionospotter-ft8-replay
+#                              --b): the combination on the antenna its own
+#                              window hears better, and each antenna decoded
+#                              beside it with the messages merged
+#   DIGI_PHASE=auto            the mode they run in
 #
 # The fixtures are not touched: each run works on links in its own
 # directory under OUTDIR (default: a new one under $TMPDIR), where every
@@ -31,6 +37,8 @@ ENGINES=${ENGINES:-v4}
 MODES=${MODES:-a b mrc mvdr auto}
 JOBS=${JOBS:-8}
 FT8=${FT8:-1}
+DIGI=${DIGI-window merged}
+DIGI_PHASE=${DIGI_PHASE:-auto}
 B=$(cd "$B" && pwd)
 D=$(cd "$D" && pwd)
 mkdir -p "$OUT"
@@ -85,6 +93,21 @@ run_ft8() {      # A-file what (a | b | <mode>) engine
   grep '^DEC ' "$w/out.txt" > "$w/fed"
 }
 
+# the pair as the product runs FT8/FT4 on both antennas ([phase] digital)
+run_digi() {     # A-file way (window | merged)
+  local a=$1 way=$2 base w
+  base=$(basename "${a%.cf32}")
+  w="$OUT/$base.ft8.$way"
+  mkdir -p "$w"
+  ln -sf "$a" "$w/a.cf32"
+  ln -sf "${a%.cf32}-b.cf32" "$w/a-b.cf32"
+  cp "$a.meta" "$w/a.cf32.meta"
+  ( cd "$w" && "$B/ionospotter-ft8-replay" a.cf32 --b a-b.cf32 --phase "$DIGI_PHASE" --digital "$way" \
+      > out.txt 2> err.txt )
+  grep '^SPOT ' "$w/out.txt" | awk '{ print $2 }' | sort -u > "$w/calls"
+  grep '^DEC ' "$w/out.txt" > "$w/fed"
+}
+
 wait_slot() { while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done; }
 
 echo "phase-calls-bench: ${#pairs[@]} pairs of $D, engines $ENGINES, modes $MODES → $OUT"
@@ -104,27 +127,31 @@ if [ "$FT8" = 1 ] && [ -x "$B/ionospotter-ft8-replay" ]; then
     for what in $MODES; do
       case $what in a|b) wait_slot; run_ft8 "$a" "$what" "$eng1" & ;; esac
     done
+    for way in $DIGI; do
+      wait_slot
+      run_digi "$a" "$way" &
+    done
   done
   wait
 fi
 
 # ---- the report -------------------------------------------------------------------
 count() { [ -f "$1" ] && wc -l < "$1" || echo 0; }
-report() {       # tag (engine, or "ft8") file (calls | fed) title
-  local tag=$1 file=$2 title=$3 m a base
+report() {       # tag (engine, or "ft8") file (calls | fed) title [columns]
+  local tag=$1 file=$2 title=$3 cols=${4:-$MODES} m a base
   echo
   echo "== $title"
   printf '%-34s' "pair"
-  for m in $MODES; do printf '%7s' "$m"; done
+  for m in $cols; do printf '%7s' "$m"; done
   echo
   for a in "${pairs[@]}"; do
     base=$(basename "${a%.cf32}")
     printf '%-34s' "$base"
-    for m in $MODES; do printf '%7s' "$(count "$OUT/$base.$tag.$m/$file")"; done
+    for m in $cols; do printf '%7s' "$(count "$OUT/$base.$tag.$m/$file")"; done
     echo
   done
   printf '%-34s' "all pairs (a call once a pair)"
-  for m in $MODES; do
+  for m in $cols; do
     local t=0
     for a in "${pairs[@]}"; do
       base=$(basename "${a%.cf32}")
@@ -169,9 +196,22 @@ for eng in $ENGINES; do
   done
 done
 if [ "$FT8" = 1 ] && [ -x "$B/ionospotter-ft8-replay" ]; then
-  report ft8 calls "FT8 / FT4: senders decoded from the band's own IQ"
-  report ft8 fed "FT8 / FT4: messages decoded"
+  report ft8 calls "FT8 / FT4: senders decoded from the band's own IQ" "$MODES $DIGI"
+  report ft8 fed "FT8 / FT4: messages decoded" "$MODES $DIGI"
   single ft8
+  if [ -n "$DIGI" ]; then
+    echo
+    echo "-- window, merged: [phase] digital in mode $DIGI_PHASE — the combination on the antenna the FT8/FT4 window"
+    echo "   itself hears better; each antenna decoded beside the combination, a message once. What the windows decided:"
+    for a in "${pairs[@]}"; do
+      base=$(basename "${a%.cf32}")
+      for way in $DIGI; do
+        [ -f "$OUT/$base.ft8.$way/out.txt" ] || continue
+        grep '^# window' "$OUT/$base.ft8.$way/out.txt" | sed -e "s/^# /   $(printf '%-30s' "$base") /"
+        break
+      done
+    done
+  fi
 fi
 echo
 echo "every replay's output: $OUT"

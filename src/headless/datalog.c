@@ -40,6 +40,7 @@ struct _SkimHdDatalog {
   FILE      *meta;
   FILE      *spots;
   char       spots_day[9];
+  GHashTable *phase;                   /* band → FILE* (phase-<band>.jsonl)   */
   GPtrArray *rbn;                      /* Rbn*                                */
   char      *call;
   gint       stop;
@@ -70,6 +71,7 @@ SkimHdDatalog *skim_hd_datalog_new(const char *dir, guint what, GError **error) 
   g_mutex_init(&d->lock);
   d->rbn = g_ptr_array_new();
   d->cancel = g_cancellable_new();
+  d->phase = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
   if (what & SKIM_DL_META) {
     char *p = g_build_filename(sdir, "meta.jsonl", NULL);
     d->meta = open_line(p);
@@ -144,6 +146,27 @@ void skim_hd_datalog_spot(SkimHdDatalog *d, gint64 t_ms, const char *call, const
   g_mutex_unlock(&d->lock);
   g_string_free(o, TRUE);
   g_free(day);
+}
+
+void skim_hd_datalog_phase(SkimHdDatalog *d, const char *band, const char *kind,
+                           const char *members) {
+  if (!d || !(d->what & SKIM_DL_PHASE) || !band || !*band) { return; }
+  g_mutex_lock(&d->lock);
+  FILE *f = NULL;
+  if (!g_hash_table_lookup_extended(d->phase, band, NULL, (gpointer *)&f)) {
+    char *name = g_strdup_printf("phase-%s.jsonl", band);
+    for (char *c = name; *c; c++) { if (*c == '/' || *c == '\\') { *c = '_'; } }
+    char *p = g_build_filename(d->dir, name, NULL);
+    f = open_line(p);                             /* NULL stays: said once   */
+    g_hash_table_insert(d->phase, g_strdup(band), f);
+    g_free(p);
+    g_free(name);
+  }
+  if (f) {
+    fprintf(f, "{\"t\":%" G_GINT64_FORMAT ",\"kind\":\"%s\"%s%s}\n", g_get_real_time() / 1000, kind,
+            members && members[0] ? "," : "", members && members[0] ? members : "");
+  }
+  g_mutex_unlock(&d->lock);
 }
 
 /* ---- the RBN's telnet feed ---------------------------------------------------- */
@@ -318,6 +341,11 @@ void skim_hd_datalog_free(SkimHdDatalog *d) {
   g_ptr_array_unref(d->rbn);
   if (d->meta) { fclose(d->meta); }
   if (d->spots) { fclose(d->spots); }
+  GHashTableIter it;
+  gpointer f;
+  g_hash_table_iter_init(&it, d->phase);
+  while (g_hash_table_iter_next(&it, NULL, &f)) { if (f) { fclose(f); } }
+  g_hash_table_unref(d->phase);
   g_mutex_clear(&d->lock);
   g_object_unref(d->cancel);
   g_free(d->call);
