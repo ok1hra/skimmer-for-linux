@@ -1270,12 +1270,12 @@ header.has-banner nav, header.has-banner .brand-tip { cursor: auto; }
  * ladder), CW left plain; a digital mode's message over the phasing columns;
  * the band's phasing as an icon in A↔B */
 .dxc td.c-mode.mc { color: #0b0f14; font-weight: 700; }
-.dxc td.mc-rtty { background: color-mix(in srgb, var(--m-rtty) 80%, transparent); }
-.dxc td.mc-ft8 { background: color-mix(in srgb, var(--m-ft8) 80%, transparent); }
-.dxc td.mc-ft4 { background: color-mix(in srgb, var(--m-ft4) 80%, transparent); }
-.dxc td.mc-js8 { background: color-mix(in srgb, var(--m-js8) 80%, transparent); }
-.dxc td.mc-wspr { background: color-mix(in srgb, var(--m-wspr) 80%, transparent); }
-.dxc td.mc-jtty { background: color-mix(in srgb, var(--m-jtty) 80%, transparent); }
+.dxc tbody tr td.mc-rtty { background: color-mix(in srgb, var(--m-rtty) 80%, transparent); }
+.dxc tbody tr td.mc-ft8 { background: color-mix(in srgb, var(--m-ft8) 80%, transparent); }
+.dxc tbody tr td.mc-ft4 { background: color-mix(in srgb, var(--m-ft4) 80%, transparent); }
+.dxc tbody tr td.mc-js8 { background: color-mix(in srgb, var(--m-js8) 80%, transparent); }
+.dxc tbody tr td.mc-wspr { background: color-mix(in srgb, var(--m-wspr) 80%, transparent); }
+.dxc tbody tr td.mc-jtty { background: color-mix(in srgb, var(--m-jtty) 80%, transparent); }
 .dxc td.c-msg { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: ui-monospace, monospace; font-size: .85em; color: var(--mut); }
 .dxc .c-ab .ph-mrc path, .dxc .c-ab .ph-mvdr path { fill: none; stroke: currentColor; stroke-width: 1.5;
